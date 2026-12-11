@@ -120,6 +120,9 @@ export default function App() {
   const armoryRef = useRef(false);
   const accountRef = useRef<string | null>(null);
   const authOpenRef = useRef(false);
+  // bumped when the (async-loaded) Telegram SDK arrives so Telegram-only UI
+  // — locked callsign, touch hints — flips on without a manual refresh
+  const [, setTgSdkTick] = useState(0);
 
   if (!gameRef.current) gameRef.current = new Game();
   if (!inputRef.current) inputRef.current = new Input();
@@ -361,6 +364,11 @@ export default function App() {
       globalBoardRef.current = asScores;
       refreshScores(loadScores());
     });
+    // The Telegram SDK loads asynchronously so it can never block boot —
+    // re-render once it arrives to apply isTelegram()-dependent UI.
+    const onTgSdk = () => setTgSdkTick((n) => n + 1);
+    window.addEventListener('telegram-sdk-ready', onTgSdk);
+    return () => window.removeEventListener('telegram-sdk-ready', onTgSdk);
   }, [refreshScores]);
 
   /* ------------------------------------------------------------- actions */

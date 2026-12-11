@@ -15,8 +15,19 @@
   </head>
   <body>
     <div id="root"></div>
-    <!-- Telegram Mini App SDK (safe no-op outside Telegram) -->
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <!-- Telegram Mini App SDK (safe no-op outside Telegram). Loaded async so a
+         slow or absent network can never block the game from booting; the app
+         listens for 'telegram-sdk-ready' and re-renders when it arrives. -->
+    <script>
+      (function () {
+        var s = document.createElement('script');
+        s.src = 'https://telegram.org/js/telegram-web-app.js';
+        s.async = true;
+        s.onload = function () { window.dispatchEvent(new Event('telegram-sdk-ready')); };
+        s.onerror = function () { /* offline — Telegram features simply no-op */ };
+        document.head.appendChild(s);
+      })();
+    </script>
     <script>
       var isNative = !!(window.Capacitor || navigator.userAgent.indexOf('Electron') !== -1);
       // Dev server has no sw.js (it is only emitted for production builds) —
