@@ -16,7 +16,8 @@
     "android:apk:release": "npm run android:sync && cd android && ./gradlew assembleRelease",
     "electron:dev": "npm run build:app && electron .",
     "win:exe": "npm run build:app && electron-builder --win --publish never",
-    "linux:app": "npm run build:app && electron-builder --linux AppImage --publish never"
+    "linux:app": "npm run build:app && electron-builder --linux AppImage --publish never",
+    "verify:phase3": "node verify-phase3.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^7.0.0",
@@ -39,6 +40,7 @@
     "cross-env": "^10.1.0",
     "electron": "^33.4.11",
     "electron-builder": "^25.1.8",
+    "esbuild": "^0.28.2",
     "tailwindcss": "4.1.17",
     "typescript": "5.9.3",
     "vite": "7.3.2",
