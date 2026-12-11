@@ -19,7 +19,7 @@ const VERSION = '__SW_VERSION__';
 const SHELL_CACHE = `stormblade-shell-${VERSION}`;
 const EXT_CACHE = `stormblade-ext-${VERSION}`;
 
-const SHELL = ['./', './index.html', './icon.svg', './manifest.json'];
+const SHELL = ['./', './index.html', './icon.svg', './manifest.json', './icons/icon-192.png', './icons/icon-512.png'];
 
 /** Cross-origin resources worth keeping offline (Telegram Mini App SDK). */
 const EXT_URLS = ['https://telegram.org/js/telegram-web-app.js'];
