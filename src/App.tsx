@@ -8,16 +8,19 @@ import { isTelegram, tgBackButton, tgInit, tgLoadScores, tgSaveScores, tgUserNam
 import { altGemCostOf, coinCostOf, gemPriceOf, heroById, mapById, swordById, swordPowerOf } from './game/skins';
 import {
   coinsForScore,
-  defaultProfile,
   fetchGlobalScores,
+  loadAccountSnapshot,
   loadGuestProfile,
   loadProfile,
-  saveGuestProfile,
+  mergeAccountState,
   mergeProfile,
   pullCloudProfile,
   pushGlobalScore,
   resolveName,
+  saveAccountSnapshot,
+  saveGuestProfile,
   saveProfileEverywhere,
+  saveServerSnapshot,
   type Profile,
 } from './game/meta';
 import { ArmoryScreen, AuthScreen, DailyScreen, GameOverScreen, HudLayer, PauseScreen } from './components/Ui';
@@ -217,30 +220,22 @@ export default function App() {
       const res = await loginAccount(u, p);
       if (!res.ok) return res.error;
       // Signing in must NEVER carry the guest wallet into the account.
-      // Stash the device profile, then load THIS ACCOUNT's own progress.
-      if (!accountRef.current) saveGuestProfile(profileRef.current);
+      // Stash the device profile (or, when switching accounts, the outgoing
+      // account's progress), then load THIS ACCOUNT's own progress.
+      if (accountRef.current) saveAccountSnapshot(accountRef.current, profileRef.current);
+      else saveGuestProfile(profileRef.current);
       accountRef.current = res.account.user;
       setAccount(res.account.display);
 
       const sp = res.profile as Partial<Profile> | null | undefined;
+      // keep a recoverable copy of exactly what the server returned, then
+      // merge it with this device's signed-in snapshot (which may be newer —
+      // see mergeAccountState for the conflict rules).
+      if (sp) saveServerSnapshot(res.account.user, sp);
+      const snapshot = loadAccountSnapshot(res.account.user);
       updateProfile((prev) => {
-        const fresh = defaultProfile();
-        const next: Profile = {
-          ...fresh,
-          // language is a device preference, not account progress
-          lang: prev.lang,
-          name: res.account.display,
-        };
-        if (sp) {
-          next.coins = Math.max(0, Number(sp.coins) || 0);
-          next.gems = Math.max(0, Number(sp.gems) || 0);
-          next.ownedHeroes = [...new Set([...fresh.ownedHeroes, ...((sp.ownedHeroes as string[]) || [])])];
-          next.ownedSwords = [...new Set([...fresh.ownedSwords, ...((sp.ownedSwords as string[]) || [])])];
-          next.ownedMaps = [...new Set([...fresh.ownedMaps, ...((sp.ownedMaps as string[]) || [])])];
-          if (sp.hero && next.ownedHeroes.includes(sp.hero as string)) next.hero = sp.hero as string;
-          if (sp.sword && next.ownedSwords.includes(sp.sword as string)) next.sword = sp.sword as string;
-          if (sp.map && next.ownedMaps.includes(sp.map as string)) next.map = sp.map as string;
-        }
+        // language is a device preference, not account progress
+        const next = mergeAccountState(sp, snapshot, prev.lang, res.account.display);
         void syncProfileUp(next);
         return next;
       });
@@ -256,12 +251,18 @@ export default function App() {
     async (u: string, p: string) => {
       const res = await registerAccount(u, p);
       if (!res.ok) return res.error;
-      // a brand-new account starts from zero — the guest wallet stays behind
-      if (!accountRef.current) saveGuestProfile(profileRef.current);
+      // the guest wallet stays behind — but if a previous account was
+      // active on this device, preserve its progress before switching
+      if (accountRef.current) saveAccountSnapshot(accountRef.current, profileRef.current);
+      else saveGuestProfile(profileRef.current);
       accountRef.current = res.account.user;
       setAccount(res.account.display);
+      // A re-registered name may still have a recoverable local snapshot —
+      // merge it instead of discarding. A genuinely new name has no snapshot
+      // and starts fresh, exactly as before.
+      const snapshot = loadAccountSnapshot(res.account.user);
       updateProfile((prev) => {
-        const next: Profile = { ...defaultProfile(), lang: prev.lang, name: res.account.display };
+        const next = mergeAccountState(null, snapshot, prev.lang, res.account.display);
         void syncProfileUp(next);
         return next;
       });
@@ -319,8 +320,14 @@ export default function App() {
 
   const doLogout = useCallback(() => {
     sfx.ui();
-    // make sure the account keeps its final state before we detach
-    if (accountRef.current) void syncProfileUp(profileRef.current);
+    if (accountRef.current) {
+      // Preserve the account's final progress BEFORE the guest wallet takes
+      // over the active profile. If the final push below fails (offline),
+      // the next sign-in recovers this snapshot instead of losing progress.
+      saveAccountSnapshot(accountRef.current, profileRef.current);
+      // make sure the account keeps its final state before we detach
+      void syncProfileUp(profileRef.current);
+    }
     authLogout();
     accountRef.current = null;
     setAccount(null);
