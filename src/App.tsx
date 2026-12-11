@@ -98,6 +98,8 @@ export default function App() {
   const overTimerRef = useRef(0);
   const qualityRef = useRef(2);
   const globalBoardRef = useRef<HighScore[]>([]);
+  /** which mode the cached global rows belong to — rows are never mixed across modes */
+  const globalModeRef = useRef<'battle' | 'race' | 'rush' | 'word' | null>(null);
 
   const profileRef = useRef<Profile>(loadProfile());
 
@@ -161,16 +163,23 @@ export default function App() {
   /** Displayed board = registered accounts + this device's runs + any global rows. */
   const refreshScores = useCallback((local: HighScore[], mode: 'battle' | 'race' | 'rush' | 'word' = 'battle') => {
     const accounts = accountBoard(mode) as HighScore[];
-    // Offline build: fall back to whatever this device knows.
+    // Local board (this device's runs + on-device accounts) — always
+    // available, kept completely separate from the global server board.
+    const deviceBoard = mergeBoards(accounts, local);
+    // Offline build: the local board is the only board.
     if (!isOnline()) {
-      setScores(mergeBoards(accounts, local));
+      setScores(deviceBoard);
       return;
     }
-    // Online build: the SERVER is the single source of truth. Mixing in stale
-    // local rows is what made the phone and PC boards disagree.
-    setScores(globalBoardRef.current);
+    // Online build: the SERVER is the single source of truth, so local rows
+    // are never mixed into it (mixing stale rows is what made the phone and
+    // PC boards disagree). But when the server is unreachable — offline
+    // launch, dropped connection — its rows are simply absent, so the local
+    // board stays visible instead of an empty list.
+    const haveGlobal = globalModeRef.current === mode && globalBoardRef.current.length > 0;
+    setScores(haveGlobal ? globalBoardRef.current : deviceBoard);
     void fetchOnlineBoard(mode).then((rows) => {
-      if (!rows) return;
+      if (!rows) return; // offline — keep showing the local board
       const online: HighScore[] = rows.map((r) => ({
         name: r.name || 'Wanderer',
         score: r.score,
@@ -182,6 +191,7 @@ export default function App() {
         platform: (r as { platform?: HighScore['platform'] }).platform,
       }));
       globalBoardRef.current = online;
+      globalModeRef.current = mode;
       setScores(online);
     });
   }, []);
@@ -362,6 +372,7 @@ export default function App() {
         .filter((s) => s && typeof s.score === 'number')
         .map((s) => ({ name: s.name || 'Wanderer', score: s.score, wave: s.wave || 1, kills: 0, date: 0 }));
       globalBoardRef.current = asScores;
+      globalModeRef.current = 'battle'; // fetchGlobalScores() always pulls battle
       refreshScores(loadScores());
     });
     // The Telegram SDK loads asynchronously so it can never block boot —
