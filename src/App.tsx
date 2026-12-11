@@ -39,10 +39,12 @@ import {
   currentAccount,
   detectPlatform,
   fetchOnlineBoard,
+  flushPendingSubmissions,
   isOnline,
   loginAccount,
   logout as authLogout,
   mergeAccounts,
+  newRunId,
   pullCloudAccounts,
   recordRun,
   registerAccount,
@@ -239,6 +241,9 @@ export default function App() {
         void syncProfileUp(next);
         return next;
       });
+      // sign-in proved connectivity and refreshed the token — replay any
+      // runs that were queued while we were offline
+      void flushPendingSubmissions();
       sfx.heal();
       closeAuth();
       refreshScores(loadScores(gameMode), gameMode);
@@ -266,6 +271,7 @@ export default function App() {
         void syncProfileUp(next);
         return next;
       });
+      void flushPendingSubmissions();
       sfx.overcharge();
       closeAuth();
       refreshScores(loadScores(gameMode), gameMode);
@@ -308,10 +314,16 @@ export default function App() {
 
   /* ------------------------------------------------------ connectivity */
   useEffect(() => {
-    const on = () => setNetOnline(true);
+    const on = () => {
+      setNetOnline(true);
+      // reconnecting — replay any runs that were saved while offline
+      void flushPendingSubmissions();
+    };
     const off = () => setNetOnline(false);
     window.addEventListener('online', on);
     window.addEventListener('offline', off);
+    // also try once at boot in case connectivity was restored earlier
+    void flushPendingSubmissions();
     return () => {
       window.removeEventListener('online', on);
       window.removeEventListener('offline', off);
@@ -620,13 +632,16 @@ export default function App() {
         updateProfile((p) => ({ ...p, gems: (p.gems || 0) + game.gemsCollected }));
       }
 
-      // push to the shared online board so every player competes together
+      // push to the shared online board so every player competes together —
+      // the unique runId lets the offline queue replay it without duplicates
+      const runId = newRunId();
       void submitOnlineScore(
         mode,
         score,
         mode === 'word' ? game.wordsDone : mode === 'rush' ? broken : mode === 'race' ? sector : wave,
         bladeId,
         mode === 'word' ? game.wordsFailed : kills,
+        runId,
       );
       void pushGlobalScore({ name, score, wave, mode });
       // let the death explosion breathe before the panel drops in

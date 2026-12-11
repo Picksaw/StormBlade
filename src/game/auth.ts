@@ -218,22 +218,156 @@ export function detectPlatform(): Platform {
   }
 }
 
-/** Push a finished run to the shared server board. */
+/* ------------------------------------------------------- offline queue */
+/**
+ * Runs that could not reach the server (offline, dropped connection, or a
+ * transient server error) are queued here with a unique run ID and replayed
+ * when connectivity returns. The queue is per-device, bounded, and an entry
+ * only leaves it once the server acknowledged the run — or permanently
+ * rejected it — so nothing is submitted twice and nothing is lost.
+ */
+const PENDING_KEY = 'stormblade.pending.v1';
+const PENDING_CAP = 50;
+
+export interface PendingRun {
+  /** unique id for this finished run — prevents duplicate submissions */
+  id: string;
+  at: number;
+  user: string;
+  token: string;
+  mode: RunMode;
+  score: number;
+  wave: number;
+  blade?: string;
+  kills?: number;
+  platform: Platform;
+}
+
+function readPending(): PendingRun[] {
+  try {
+    const raw = localStorage.getItem(PENDING_KEY);
+    if (!raw) return [];
+    const list = JSON.parse(raw);
+    return Array.isArray(list)
+      ? (list as PendingRun[]).filter((r) => r && typeof r.id === 'string' && typeof r.score === 'number')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePending(list: PendingRun[]) {
+  try {
+    localStorage.setItem(PENDING_KEY, JSON.stringify(list.slice(-PENDING_CAP)));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Unique id for one finished run (client-side dedupe key). */
+export function newRunId(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  } catch {
+    /* fall through */
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function enqueuePending(run: PendingRun) {
+  const list = readPending().filter((r) => r.id !== run.id);
+  list.push(run);
+  writePending(list);
+}
+
+/** A (re)login rotates the server token — refresh it on queued runs so they can still land. */
+function refreshPendingTokens(user: string, token: string) {
+  if (!token) return;
+  const list = readPending();
+  let changed = false;
+  for (const r of list) {
+    if (r.user === user && r.token !== token) {
+      r.token = token;
+      changed = true;
+    }
+  }
+  if (changed) writePending(list);
+}
+
+let flushing = false;
+/**
+ * Replay queued runs. Safe to call any time (boot, reconnect, after a
+ * successful submit) — concurrent calls are coalesced.
+ */
+export async function flushPendingSubmissions(): Promise<void> {
+  if (flushing || !LEADERBOARD_API) return;
+  flushing = true;
+  try {
+    const list = readPending();
+    if (!list.length) return;
+    const settled = new Set<string>(); // acknowledged or permanently rejected
+    for (const run of list) {
+      try {
+        const res = await api('/submit', {
+          user: run.user,
+          token: run.token,
+          mode: run.mode,
+          score: run.score,
+          wave: run.wave,
+          blade: run.blade,
+          kills: run.kills,
+          platform: run.platform,
+          runId: run.id,
+        });
+        if (res.ok) settled.add(run.id);
+        else if (res.error !== 'server') settled.add(run.id); // permanent rejection (bad_token / no_user / bad_score) — drop so it cannot loop forever
+        // error === 'server' → transient, retry on the next flush
+      } catch {
+        /* still offline — keep the entry */
+      }
+    }
+    if (settled.size) {
+      // re-read: entries may have been queued while we were flushing
+      writePending(readPending().filter((r) => !settled.has(r.id)));
+    }
+  } finally {
+    flushing = false;
+  }
+}
+
+/** Push a finished run to the shared server board (queued for replay if offline). */
 export async function submitOnlineScore(
   mode: RunMode,
   score: number,
   wave: number,
   blade?: string,
   kills?: number,
+  runId?: string,
 ) {
   if (!LEADERBOARD_API) return;
   const user = loadSession();
   const token = getToken();
-  if (!user || !token) return;
+  if (!user || !token) return; // guest runs live on the local board only
+  const id = runId || newRunId();
+  const payload = { user, token, mode, score, wave, blade, kills, platform: detectPlatform() };
   try {
-    await api('/submit', { user, token, mode, score, wave, blade, kills, platform: detectPlatform() });
+    const res = await api('/submit', { ...payload, runId: id });
+    if (res.ok) {
+      // this run landed — clear it if it was queued earlier, then try any
+      // older runs still waiting so the board catches up on reconnect
+      const pending = readPending();
+      if (pending.some((r) => r.id === id)) {
+        writePending(pending.filter((r) => r.id !== id));
+      }
+      void flushPendingSubmissions();
+      return;
+    }
+    // The server answered: 'server' errors are transient (queue + retry),
+    // anything else (bad_token / no_user / bad_score) would never succeed.
+    if (res.error === 'server') enqueuePending({ id, at: Date.now(), ...payload });
   } catch {
-    /* offline — the local board already has it */
+    // offline / network failure — queue the run; flushed on reconnect
+    enqueuePending({ id, at: Date.now(), ...payload });
   }
 }
 
@@ -279,6 +413,7 @@ export async function registerAccount(rawName: string, pw: string): Promise<Auth
       const res = await api('/register', { user: rawName.trim(), pass: pw });
       if (!res.ok) return { ok: false, error: res.error || 'server' };
       setToken(String(res.token || ''));
+      refreshPendingTokens(key, String(res.token || ''));
     } catch {
       return { ok: false, error: 'offline' };
     }
@@ -316,6 +451,7 @@ export async function loginAccount(rawName: string, pw: string): Promise<AuthRes
       const res = await api('/login', { user: rawName.trim(), pass: pw });
       if (!res.ok) return { ok: false, error: res.error || 'server' };
       setToken(String(res.token || ''));
+      refreshPendingTokens(key, String(res.token || ''));
       const best = (res.best || {}) as { battle?: number; race?: number; rush?: number };
       const acc: Account = accounts[key] ?? {
         user: key,
