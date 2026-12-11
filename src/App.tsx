@@ -125,6 +125,9 @@ export default function App() {
   // bumped when the (async-loaded) Telegram SDK arrives so Telegram-only UI
   // — locked callsign, touch hints — flips on without a manual refresh
   const [, setTgSdkTick] = useState(0);
+  // actual network availability — tracked live, independent of whether an
+  // API URL is compiled into the build
+  const [netOnline, setNetOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false);
 
   if (!gameRef.current) gameRef.current = new Game();
   if (!inputRef.current) inputRef.current = new Input();
@@ -301,6 +304,18 @@ export default function App() {
   );
 
   const dailyReady = daily.picks.filter((id) => canClaim(daily, id)).length;
+
+  /* ------------------------------------------------------ connectivity */
+  useEffect(() => {
+    const on = () => setNetOnline(true);
+    const off = () => setNetOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
+  }, []);
 
   const doLogout = useCallback(() => {
     sfx.ui();
@@ -942,7 +957,7 @@ export default function App() {
                   onLogin={doLogin}
                   onRegister={doRegister}
                   lang={lang}
-                  online={isOnline()}
+                  status={isOnline() ? (netOnline ? 'online' : 'no-network') : 'no-api'}
                 />
               </div>
             </div>
