@@ -128,6 +128,129 @@ export function mergeProfile(local: Profile, cloudRaw: string | null, tgName: st
   return merged;
 }
 
+/* -------------------------------------------------
+ * Recoverable account snapshots.
+ *
+ * A signed-in profile is about to be overwritten whenever the player
+ * signs out or switches accounts (the guest wallet takes over the
+ * active profile slot). Before that happens the account's state is
+ * preserved under a per-account key, and the raw profile returned by
+ * the server at sign-in is kept the same way. Both copies stay on the
+ * device until superseded — a failed sync or an offline logout can
+ * therefore never silently discard account progress.
+ * ----------------------------------------------- */
+
+const accSnapKey = (user: string) => `stormblade.profile.acc.${user}`;
+const srvSnapKey = (user: string) => `stormblade.profile.srv.${user}`;
+
+export interface ProfileSnapshot {
+  v: 1;
+  /** device wall-clock time this snapshot was written */
+  at: number;
+  profile: Profile;
+}
+
+function readSnapshot(key: string): ProfileSnapshot | null {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const s = JSON.parse(raw) as ProfileSnapshot;
+    if (!s || typeof s.at !== 'number' || !s.profile || typeof s.profile !== 'object') return null;
+    return { v: 1, at: s.at, profile: { ...defaultProfile(), ...s.profile } };
+  } catch {
+    return null;
+  }
+}
+
+function writeSnapshot(key: string, profile: Profile) {
+  try {
+    const snap: ProfileSnapshot = { v: 1, at: Date.now(), profile };
+    localStorage.setItem(key, JSON.stringify(snap));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Preserve this device's signed-in progress for `user` (sign-out / account switch). */
+export function saveAccountSnapshot(user: string, p: Profile) {
+  writeSnapshot(accSnapKey(user), p);
+}
+
+/** The latest recoverable signed-in progress for `user` on this device, if any. */
+export function loadAccountSnapshot(user: string): ProfileSnapshot | null {
+  return readSnapshot(accSnapKey(user));
+}
+
+/** Keep a recoverable copy of the profile the server returned at sign-in. */
+export function saveServerSnapshot(user: string, p: Partial<Profile>) {
+  writeSnapshot(srvSnapKey(user), { ...defaultProfile(), ...p });
+}
+
+/**
+ * Merge the recoverable account states into the profile to sign in with.
+ *
+ * @param server     profile blob returned by the server at sign-in (may be null)
+ * @param snapshot   this device's latest signed-in snapshot (may be null)
+ * @param deviceLang language is a device preference, never account progress
+ * @param displayName canonical account display name
+ *
+ * Conflict rules — deliberately NOT a max() merge, because coins and gems
+ * can be spent and a max would resurrect currency the player already used:
+ *  - ownedHeroes / ownedSwords / ownedMaps: union of every source, so
+ *    purchases are never lost
+ *  - coins / gems / equipped gear: the local snapshot wins when present —
+ *    it is this device's most recent signed-in state, including offline
+ *    play and spending. Without a snapshot the server state is used.
+ *  - both raw inputs remain stored under their own keys, so this merge
+ *    destroys nothing; it only picks what the active profile shows.
+ */
+export function mergeAccountState(
+  server: Partial<Profile> | null | undefined,
+  snapshot: ProfileSnapshot | null,
+  deviceLang: Lang,
+  displayName: string,
+): Profile {
+  const base = defaultProfile();
+  const srv: Partial<Profile> | null = server ? { ...server } : null;
+  const snap: Partial<Profile> | null = snapshot ? { ...snapshot.profile } : null;
+  const primary: Partial<Profile> = snap ?? srv ?? {};
+
+  const mergeList = (a: string[] | undefined, b: string[] | undefined, c: string[] | undefined) =>
+    [...new Set([...(a ?? []), ...(b ?? []), ...(c ?? [])])].filter(
+      (id) => typeof id === 'string' && id.length > 0,
+    );
+
+  const ownedHeroes = mergeList(base.ownedHeroes, srv?.ownedHeroes, snap?.ownedHeroes);
+  const ownedSwords = mergeList(base.ownedSwords, srv?.ownedSwords, snap?.ownedSwords);
+  const ownedMaps = mergeList(base.ownedMaps, srv?.ownedMaps, snap?.ownedMaps);
+
+  const pick = (candidates: (string | undefined)[], owned: string[], valid: { id: string }[]) => {
+    for (const c of candidates) {
+      if (c && owned.includes(c) && valid.some((s) => s.id === c)) return c;
+    }
+    return null;
+  };
+  const hero = pick([snap?.hero, srv?.hero, base.hero], ownedHeroes, HERO_SKINS) ?? base.hero;
+  const sword = pick([snap?.sword, srv?.sword, base.sword], ownedSwords, SWORD_SKINS) ?? base.sword;
+  const map = pick([snap?.map, srv?.map, base.map], ownedMaps, MAP_SKINS) ?? base.map;
+
+  const money = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+
+  return {
+    coins: money(primary.coins ?? base.coins),
+    gems: money(primary.gems ?? base.gems),
+    name: displayName,
+    hero,
+    sword,
+    map,
+    ownedHeroes,
+    ownedSwords,
+    ownedMaps,
+    lang: deviceLang,
+  };
+}
+
 export function resolveName(p: Profile): string {
   const n = (p.name || tgUserName() || 'Wanderer').trim();
   return n || 'Wanderer';

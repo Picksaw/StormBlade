@@ -15,13 +15,39 @@
   </head>
   <body>
     <div id="root"></div>
-    <!-- Telegram Mini App SDK (safe no-op outside Telegram) -->
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <!-- Telegram Mini App SDK (safe no-op outside Telegram). Loaded async so a
+         slow or absent network can never block the game from booting; the app
+         listens for 'telegram-sdk-ready' and re-renders when it arrives. -->
+    <script>
+      (function () {
+        var s = document.createElement('script');
+        s.src = 'https://telegram.org/js/telegram-web-app.js';
+        s.async = true;
+        s.onload = function () { window.dispatchEvent(new Event('telegram-sdk-ready')); };
+        s.onerror = function () { /* offline — Telegram features simply no-op */ };
+        document.head.appendChild(s);
+      })();
+    </script>
     <script>
       var isNative = !!(window.Capacitor || navigator.userAgent.indexOf('Electron') !== -1);
-      if ('serviceWorker' in navigator && location.protocol !== 'file:' && !isNative) {
+      // Only skip in the Vite dev server (it injects /@vite/client and serves
+      // no sw.js). Production served from localhost — WampServer, tests —
+      // must still register, because localhost is a secure context.
+      var isViteDev = !!document.querySelector('script[src*="@vite/client"]');
+      if ('serviceWorker' in navigator && location.protocol !== 'file:' && !isNative && !isViteDev) {
         window.addEventListener('load', () => {
-          navigator.serviceWorker.register("./sw.js").catch(() => {});
+          navigator.serviceWorker
+            .register("./sw.js")
+            .then((reg) => {
+              // Check for a new build on every visit — but never while the
+              // very first install is still running (an update() mid-install
+              // can abort the install in Chromium).
+              if (reg.active) return reg.update().catch(() => {});
+            })
+            .catch((err) => {
+              // surfaced for diagnostics/tests; harmless in production
+              window.__serviceWorkerRegistrationError = String(err);
+            });
         });
       }
     </script>

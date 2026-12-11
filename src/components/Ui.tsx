@@ -1577,15 +1577,21 @@ export function AuthScreen({
   onLogin,
   onRegister,
   lang,
-  online,
+  status,
 }: {
   onClose: () => void;
   onLogin: (u: string, p: string) => Promise<string | null>;
   onRegister: (u: string, p: string) => Promise<string | null>;
   lang: Lang;
-  online?: boolean;
+  /**
+   * 'online'     — API configured and the device has connectivity
+   * 'no-network' — API configured but the device is offline right now
+   * 'no-api'     — build without a leaderboard server (local-only board)
+   */
+  status?: 'online' | 'no-network' | 'no-api';
 }) {
   const t = STR[lang];
+  const online = status === 'online';
   const [tab, setTab] = useState<'login' | 'register'>('login');
   const [user, setUser] = useState('');
   const [pass, setPass] = useState('');
@@ -1683,7 +1689,7 @@ export function AuthScreen({
             }`}
           >
             <span className={`h-2 w-2 shrink-0 rounded-full ${online ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-            {online ? t.authOnline : t.authOffline}
+            {status === 'online' ? t.authOnline : status === 'no-network' ? t.authNoNetwork : t.authOffline}
           </div>
           {err && (
             <div className="animate-pop rounded-lg border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-[11px] font-semibold text-rose-300">

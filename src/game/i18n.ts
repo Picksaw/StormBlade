@@ -201,10 +201,13 @@ export interface Strings {
   err_pw_long: string;
   err_no_user: string;
   err_bad_pw: string;
+  err_offline: string;
+  err_server: string;
   boardGlobal: string;
   boardGuestNote: string;
   authOnline: string;
   authOffline: string;
+  authNoNetwork: string;
   modeWord: string;
   wordStrategy: string;
   wordSolved: string;
@@ -506,10 +509,13 @@ export const STR: Record<Lang, Strings> = {
     err_pw_long: 'Password is too long.',
     err_no_user: 'No account with that username.',
     err_bad_pw: 'Incorrect password.',
+    err_offline: 'Could not reach the server — check your internet connection and try again.',
+    err_server: 'Server error — please try again in a moment.',
     boardGlobal: 'CHAMPIONS',
     boardGuestNote: 'SIGN IN TO SAVE YOUR SCORE',
     authOnline: 'ONLINE — you compete against every player worldwide',
     authOffline: 'OFFLINE MODE — scores stay on this device. Deploy the worker to go global.',
+    authNoNetwork: 'NO CONNECTION — signing in needs internet. Your guest save stays on this device.',
     modeWord: 'LEXICON',
     wordStrategy:
       'A word appears in the centre. Teleport onto the scattered letters to spell it — IN ORDER. Grabbed the wrong one? SLASH the red eraser rune to delete it. Phase 1 = 3 letters, Phase 2 = 4, Phase 3 = 5, Phase 4 = all mixed. Each phase rolls a random arena. No orbs, no combat — pure precision teleporting.',
@@ -813,10 +819,13 @@ export const STR: Record<Lang, Strings> = {
     err_pw_long: 'رمز عبور خیلی طولانی است.',
     err_no_user: 'حسابی با این نام کاربری یافت نشد.',
     err_bad_pw: 'رمز عبور اشتباه است.',
+    err_offline: 'اتصال به سرور برقرار نشد — اینترنت خود را بررسی کن و دوباره تلاش کن.',
+    err_server: 'خطای سرور — لطفاً کمی بعد دوباره تلاش کن.',
     boardGlobal: 'قهرمانان',
     boardGuestNote: 'برای ثبت امتیاز وارد شو',
     authOnline: 'آنلاین — با همه بازیکنان جهان رقابت می‌کنی',
     authOffline: 'حالت آفلاین — امتیازها فقط روی این دستگاه می‌ماند.',
+    authNoNetwork: 'اتصالی نیست — ورود به حساب به اینترنت نیاز دارد. ذخیره مهمان شما روی همین دستگاه می‌ماند.',
     modeWord: 'واژه‌یاب',
     wordStrategy:
       'یک واژه در مرکز میدان ظاهر می‌شود. با جهش روی حروف پراکنده، آن را به‌ترتیب کامل کن. حرف اشتباه گرفتی؟ روی نشان قرمز برش بزن تا پاک شود. مرحله ۱ = ۳ حرف، مرحله ۲ = ۴ حرف، مرحله ۳ = ۵ حرف، مرحله ۴ = ترکیبی. هر مرحله میدان تصادفی دارد.',

@@ -43,8 +43,9 @@ export const tg = (): TelegramWebApp | null => window.Telegram?.WebApp ?? null;
 export const isTelegram = () => tg() != null;
 
 let ready = false;
-/** Call once on boot. Expands the mini app and reports the stable viewport height. */
-export function tgInit(onViewport?: (heightPx: number) => void) {
+let pendingViewport: ((heightPx: number) => void) | undefined;
+
+function runTgInit() {
   const w = tg();
   if (!w || ready) return;
   ready = true;
@@ -53,13 +54,25 @@ export function tgInit(onViewport?: (heightPx: number) => void) {
     w.expand();
     const emit = () => {
       const h = w.viewportStableHeight ?? window.innerHeight;
-      if (h > 0) onViewport?.(h);
+      if (h > 0) pendingViewport?.(h);
     };
     emit();
     w.onEvent('viewportChanged', emit);
   } catch {
     /* older clients — ignore */
   }
+}
+
+/**
+ * Call once on boot. Expands the mini app and reports the stable viewport
+ * height. The SDK itself is loaded asynchronously (so it can never block
+ * boot) — if it arrives after this call, the init runs as soon as it does.
+ */
+export function tgInit(onViewport?: (heightPx: number) => void) {
+  pendingViewport = onViewport;
+  runTgInit();
+  if (ready) return;
+  window.addEventListener('telegram-sdk-ready', runTgInit, { once: true });
 }
 
 let lastHaptic = 0;

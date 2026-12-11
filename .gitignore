@@ -91,3 +91,6 @@ android/app/release/
 # Operating System Files
 .DS_Store
 Thumbs.db
+
+# esbuild scratch bundles from early harness iterations
+.verify-bundle/

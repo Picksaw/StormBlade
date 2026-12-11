@@ -8,16 +8,19 @@ import { isTelegram, tgBackButton, tgInit, tgLoadScores, tgSaveScores, tgUserNam
 import { altGemCostOf, coinCostOf, gemPriceOf, heroById, mapById, swordById, swordPowerOf } from './game/skins';
 import {
   coinsForScore,
-  defaultProfile,
   fetchGlobalScores,
+  loadAccountSnapshot,
   loadGuestProfile,
   loadProfile,
-  saveGuestProfile,
+  mergeAccountState,
   mergeProfile,
   pullCloudProfile,
   pushGlobalScore,
   resolveName,
+  saveAccountSnapshot,
+  saveGuestProfile,
   saveProfileEverywhere,
+  saveServerSnapshot,
   type Profile,
 } from './game/meta';
 import { ArmoryScreen, AuthScreen, DailyScreen, GameOverScreen, HudLayer, PauseScreen } from './components/Ui';
@@ -36,10 +39,12 @@ import {
   currentAccount,
   detectPlatform,
   fetchOnlineBoard,
+  flushPendingSubmissions,
   isOnline,
   loginAccount,
   logout as authLogout,
   mergeAccounts,
+  newRunId,
   pullCloudAccounts,
   recordRun,
   registerAccount,
@@ -98,6 +103,8 @@ export default function App() {
   const overTimerRef = useRef(0);
   const qualityRef = useRef(2);
   const globalBoardRef = useRef<HighScore[]>([]);
+  /** which mode the cached global rows belong to — rows are never mixed across modes */
+  const globalModeRef = useRef<'battle' | 'race' | 'rush' | 'word' | null>(null);
 
   const profileRef = useRef<Profile>(loadProfile());
 
@@ -120,6 +127,12 @@ export default function App() {
   const armoryRef = useRef(false);
   const accountRef = useRef<string | null>(null);
   const authOpenRef = useRef(false);
+  // bumped when the (async-loaded) Telegram SDK arrives so Telegram-only UI
+  // — locked callsign, touch hints — flips on without a manual refresh
+  const [, setTgSdkTick] = useState(0);
+  // actual network availability — tracked live, independent of whether an
+  // API URL is compiled into the build
+  const [netOnline, setNetOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false);
 
   if (!gameRef.current) gameRef.current = new Game();
   if (!inputRef.current) inputRef.current = new Input();
@@ -158,16 +171,23 @@ export default function App() {
   /** Displayed board = registered accounts + this device's runs + any global rows. */
   const refreshScores = useCallback((local: HighScore[], mode: 'battle' | 'race' | 'rush' | 'word' = 'battle') => {
     const accounts = accountBoard(mode) as HighScore[];
-    // Offline build: fall back to whatever this device knows.
+    // Local board (this device's runs + on-device accounts) — always
+    // available, kept completely separate from the global server board.
+    const deviceBoard = mergeBoards(accounts, local);
+    // Offline build: the local board is the only board.
     if (!isOnline()) {
-      setScores(mergeBoards(accounts, local));
+      setScores(deviceBoard);
       return;
     }
-    // Online build: the SERVER is the single source of truth. Mixing in stale
-    // local rows is what made the phone and PC boards disagree.
-    setScores(globalBoardRef.current);
+    // Online build: the SERVER is the single source of truth, so local rows
+    // are never mixed into it (mixing stale rows is what made the phone and
+    // PC boards disagree). But when the server is unreachable — offline
+    // launch, dropped connection — its rows are simply absent, so the local
+    // board stays visible instead of an empty list.
+    const haveGlobal = globalModeRef.current === mode && globalBoardRef.current.length > 0;
+    setScores(haveGlobal ? globalBoardRef.current : deviceBoard);
     void fetchOnlineBoard(mode).then((rows) => {
-      if (!rows) return;
+      if (!rows) return; // offline — keep showing the local board
       const online: HighScore[] = rows.map((r) => ({
         name: r.name || 'Wanderer',
         score: r.score,
@@ -179,6 +199,7 @@ export default function App() {
         platform: (r as { platform?: HighScore['platform'] }).platform,
       }));
       globalBoardRef.current = online;
+      globalModeRef.current = mode;
       setScores(online);
     });
   }, []);
@@ -201,33 +222,28 @@ export default function App() {
       const res = await loginAccount(u, p);
       if (!res.ok) return res.error;
       // Signing in must NEVER carry the guest wallet into the account.
-      // Stash the device profile, then load THIS ACCOUNT's own progress.
-      if (!accountRef.current) saveGuestProfile(profileRef.current);
+      // Stash the device profile (or, when switching accounts, the outgoing
+      // account's progress), then load THIS ACCOUNT's own progress.
+      if (accountRef.current) saveAccountSnapshot(accountRef.current, profileRef.current);
+      else saveGuestProfile(profileRef.current);
       accountRef.current = res.account.user;
       setAccount(res.account.display);
 
       const sp = res.profile as Partial<Profile> | null | undefined;
+      // keep a recoverable copy of exactly what the server returned, then
+      // merge it with this device's signed-in snapshot (which may be newer —
+      // see mergeAccountState for the conflict rules).
+      if (sp) saveServerSnapshot(res.account.user, sp);
+      const snapshot = loadAccountSnapshot(res.account.user);
       updateProfile((prev) => {
-        const fresh = defaultProfile();
-        const next: Profile = {
-          ...fresh,
-          // language is a device preference, not account progress
-          lang: prev.lang,
-          name: res.account.display,
-        };
-        if (sp) {
-          next.coins = Math.max(0, Number(sp.coins) || 0);
-          next.gems = Math.max(0, Number(sp.gems) || 0);
-          next.ownedHeroes = [...new Set([...fresh.ownedHeroes, ...((sp.ownedHeroes as string[]) || [])])];
-          next.ownedSwords = [...new Set([...fresh.ownedSwords, ...((sp.ownedSwords as string[]) || [])])];
-          next.ownedMaps = [...new Set([...fresh.ownedMaps, ...((sp.ownedMaps as string[]) || [])])];
-          if (sp.hero && next.ownedHeroes.includes(sp.hero as string)) next.hero = sp.hero as string;
-          if (sp.sword && next.ownedSwords.includes(sp.sword as string)) next.sword = sp.sword as string;
-          if (sp.map && next.ownedMaps.includes(sp.map as string)) next.map = sp.map as string;
-        }
+        // language is a device preference, not account progress
+        const next = mergeAccountState(sp, snapshot, prev.lang, res.account.display);
         void syncProfileUp(next);
         return next;
       });
+      // sign-in proved connectivity and refreshed the token — replay any
+      // runs that were queued while we were offline
+      void flushPendingSubmissions();
       sfx.heal();
       closeAuth();
       refreshScores(loadScores(gameMode), gameMode);
@@ -240,15 +256,22 @@ export default function App() {
     async (u: string, p: string) => {
       const res = await registerAccount(u, p);
       if (!res.ok) return res.error;
-      // a brand-new account starts from zero — the guest wallet stays behind
-      if (!accountRef.current) saveGuestProfile(profileRef.current);
+      // the guest wallet stays behind — but if a previous account was
+      // active on this device, preserve its progress before switching
+      if (accountRef.current) saveAccountSnapshot(accountRef.current, profileRef.current);
+      else saveGuestProfile(profileRef.current);
       accountRef.current = res.account.user;
       setAccount(res.account.display);
+      // A re-registered name may still have a recoverable local snapshot —
+      // merge it instead of discarding. A genuinely new name has no snapshot
+      // and starts fresh, exactly as before.
+      const snapshot = loadAccountSnapshot(res.account.user);
       updateProfile((prev) => {
-        const next: Profile = { ...defaultProfile(), lang: prev.lang, name: res.account.display };
+        const next = mergeAccountState(null, snapshot, prev.lang, res.account.display);
         void syncProfileUp(next);
         return next;
       });
+      void flushPendingSubmissions();
       sfx.overcharge();
       closeAuth();
       refreshScores(loadScores(gameMode), gameMode);
@@ -289,10 +312,34 @@ export default function App() {
 
   const dailyReady = daily.picks.filter((id) => canClaim(daily, id)).length;
 
+  /* ------------------------------------------------------ connectivity */
+  useEffect(() => {
+    const on = () => {
+      setNetOnline(true);
+      // reconnecting — replay any runs that were saved while offline
+      void flushPendingSubmissions();
+    };
+    const off = () => setNetOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    // also try once at boot in case connectivity was restored earlier
+    void flushPendingSubmissions();
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
+  }, []);
+
   const doLogout = useCallback(() => {
     sfx.ui();
-    // make sure the account keeps its final state before we detach
-    if (accountRef.current) void syncProfileUp(profileRef.current);
+    if (accountRef.current) {
+      // Preserve the account's final progress BEFORE the guest wallet takes
+      // over the active profile. If the final push below fails (offline),
+      // the next sign-in recovers this snapshot instead of losing progress.
+      saveAccountSnapshot(accountRef.current, profileRef.current);
+      // make sure the account keeps its final state before we detach
+      void syncProfileUp(profileRef.current);
+    }
     authLogout();
     accountRef.current = null;
     setAccount(null);
@@ -359,8 +406,14 @@ export default function App() {
         .filter((s) => s && typeof s.score === 'number')
         .map((s) => ({ name: s.name || 'Wanderer', score: s.score, wave: s.wave || 1, kills: 0, date: 0 }));
       globalBoardRef.current = asScores;
+      globalModeRef.current = 'battle'; // fetchGlobalScores() always pulls battle
       refreshScores(loadScores());
     });
+    // The Telegram SDK loads asynchronously so it can never block boot —
+    // re-render once it arrives to apply isTelegram()-dependent UI.
+    const onTgSdk = () => setTgSdkTick((n) => n + 1);
+    window.addEventListener('telegram-sdk-ready', onTgSdk);
+    return () => window.removeEventListener('telegram-sdk-ready', onTgSdk);
   }, [refreshScores]);
 
   /* ------------------------------------------------------------- actions */
@@ -579,13 +632,16 @@ export default function App() {
         updateProfile((p) => ({ ...p, gems: (p.gems || 0) + game.gemsCollected }));
       }
 
-      // push to the shared online board so every player competes together
+      // push to the shared online board so every player competes together —
+      // the unique runId lets the offline queue replay it without duplicates
+      const runId = newRunId();
       void submitOnlineScore(
         mode,
         score,
         mode === 'word' ? game.wordsDone : mode === 'rush' ? broken : mode === 'race' ? sector : wave,
         bladeId,
         mode === 'word' ? game.wordsFailed : kills,
+        runId,
       );
       void pushGlobalScore({ name, score, wave, mode });
       // let the death explosion breathe before the panel drops in
@@ -923,7 +979,7 @@ export default function App() {
                   onLogin={doLogin}
                   onRegister={doRegister}
                   lang={lang}
-                  online={isOnline()}
+                  status={isOnline() ? (netOnline ? 'online' : 'no-network') : 'no-api'}
                 />
               </div>
             </div>

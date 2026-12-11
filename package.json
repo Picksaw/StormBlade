@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "icons": "node scripts/generate-icons.mjs",
     "build:app": "cross-env APP_TARGET=app vite build",
     "android:add": "npm run build:app && npx cap add android",
     "android:sync": "npm run build:app && npx cap sync android",
@@ -15,18 +16,24 @@
     "android:apk:release": "npm run android:sync && cd android && ./gradlew assembleRelease",
     "electron:dev": "npm run build:app && electron .",
     "win:exe": "npm run build:app && electron-builder --win --publish never",
-    "linux:app": "npm run build:app && electron-builder --linux AppImage --publish never"
+    "linux:app": "npm run build:app && electron-builder --linux AppImage --publish never",
+    "verify:phase3": "node verify-phase3.mjs",
+    "test:e2e": "node testing/e2e.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^7.0.0",
     "@capacitor/cli": "^7.0.0",
     "@capacitor/core": "^7.0.0",
+    "@fontsource/chakra-petch": "^5.3.1",
+    "@fontsource/vazirmatn": "^5.3.1",
     "clsx": "2.1.1",
     "react": "19.2.6",
     "react-dom": "19.2.6",
     "tailwind-merge": "3.4.0"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "@sparticuz/chromium": "^158.0.1",
     "@tailwindcss/vite": "4.1.17",
     "@types/node": "22.19.17",
     "@types/react": "19.2.7",
@@ -35,6 +42,8 @@
     "cross-env": "^10.1.0",
     "electron": "^33.4.11",
     "electron-builder": "^25.1.8",
+    "esbuild": "^0.28.2",
+    "playwright": "^1.66.0",
     "tailwindcss": "4.1.17",
     "typescript": "5.9.3",
     "vite": "7.3.2",

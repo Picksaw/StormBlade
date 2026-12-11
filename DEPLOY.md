@@ -1,8 +1,8 @@
 # STORMBLADE — Deployment Guide
 **Picksaw Studio**
 
-The game builds to a **single self-contained `dist/index.html`** (~486 KB) with all
-JavaScript, CSS and assets inlined. No external files, no server, no build step at
+The game builds to a **single self-contained `dist/index.html`** (~660 KB) with all
+JavaScript, CSS and fonts inlined. No external files, no server, no build step at
 runtime — which means it works from literally any static host, any sub-folder, and
 even straight off a USB stick.
 
@@ -119,5 +119,7 @@ rebuild and redeploy.
 The single-file build has no path dependencies, so a blank page almost always
 means the workflow didn't publish.
 
-**Changes not appearing** — hard-refresh (Ctrl+F5). The service worker caches
-aggressively for offline play.
+**Changes not appearing** — normally nothing to do: navigations are
+network-first and the service worker cache is stamped with a build hash, so a
+new deploy is picked up automatically. A hard-refresh (Ctrl+F5) is only needed
+if a browser is holding onto a very old service worker.
