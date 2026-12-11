@@ -17,7 +17,8 @@
     "electron:dev": "npm run build:app && electron .",
     "win:exe": "npm run build:app && electron-builder --win --publish never",
     "linux:app": "npm run build:app && electron-builder --linux AppImage --publish never",
-    "verify:phase3": "node verify-phase3.mjs"
+    "verify:phase3": "node verify-phase3.mjs",
+    "test:e2e": "node testing/e2e.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^7.0.0",
@@ -32,6 +33,7 @@
   },
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",
+    "@sparticuz/chromium": "^158.0.1",
     "@tailwindcss/vite": "4.1.17",
     "@types/node": "22.19.17",
     "@types/react": "19.2.7",
@@ -41,6 +43,7 @@
     "electron": "^33.4.11",
     "electron-builder": "^25.1.8",
     "esbuild": "^0.28.2",
+    "playwright": "^1.66.0",
     "tailwindcss": "4.1.17",
     "typescript": "5.9.3",
     "vite": "7.3.2",

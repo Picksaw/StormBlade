@@ -24,32 +24,49 @@ const SHELL = ['./', './index.html', './icon.svg', './manifest.json', './icons/i
 /** Cross-origin resources worth keeping offline (Telegram Mini App SDK). */
 const EXT_URLS = ['https://telegram.org/js/telegram-web-app.js'];
 
+// Diagnostics: lets tests ping a (possibly stuck) worker to prove its
+// event loop is alive. Harmless in production.
+self.addEventListener('message', (e) => {
+  if (e.data && e.data.type === 'ping' && e.source) {
+    e.source.postMessage({ type: 'pong', at: Date.now() });
+  }
+});
+
 self.addEventListener('install', (e) => {
   e.waitUntil(
     (async () => {
+      // Precache SEQUENTIALLY: parallel cache.put/addAll transactions can
+      // wedge Chromium's CacheStorage lock in some builds, leaving the
+      // worker stuck in 'installing'.
       const shell = await caches.open(SHELL_CACHE);
-      await shell.addAll(SHELL);
-      // Best-effort: a failed extension fetch must not fail the install.
-      const ext = await caches.open(EXT_CACHE);
-      await Promise.allSettled(
-        EXT_URLS.map((u) =>
-          fetch(u, { mode: 'no-cors', redirect: 'follow' }).then((r) => ext.put(u, r)),
-        ),
-      );
+      for (const url of SHELL) {
+        const resp = await fetch(url);
+        if (resp && resp.ok) await shell.put(url, resp);
+      }
+      // NOTE: the Telegram SDK is deliberately NOT fetched here — install
+      // must complete fast even when telegram.org is slow or unreachable,
+      // otherwise activation (and offline support) would be delayed.
+      // The SDK is cached lazily by the fetch handler below on first use.
+      await caches.open(EXT_CACHE); // create the cache up-front
+      // skipWaiting inside waitUntil: the activation transition is only
+      // requested once every install step has finished (requesting it
+      // earlier can race the install-completion bookkeeping).
+      await self.skipWaiting();
     })(),
   );
-  self.skipWaiting();
 });
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     (async () => {
       const keys = await caches.keys();
-      await Promise.all(
-        keys
-          .filter((k) => k.startsWith('stormblade-') && k !== SHELL_CACHE && k !== EXT_CACHE)
-          .map((k) => caches.delete(k)),
-      );
+      // SEQUENTIAL deletes — parallel deletes of different caches can
+      // deadlock the CacheStorage lock and wedge activation.
+      for (const k of keys) {
+        if (k.startsWith('stormblade-') && k !== SHELL_CACHE && k !== EXT_CACHE) {
+          await caches.delete(k);
+        }
+      }
       await self.clients.claim();
     })(),
   );
