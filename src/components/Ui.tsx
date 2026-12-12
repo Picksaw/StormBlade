@@ -1379,7 +1379,7 @@ export function ArmoryScreen({
                   onAction={() => (profile.ownedSwords.includes(s.id) ? onEquip('sword', s.id) : onBuy('sword', s.id))}
                   equipBtn={t.equipBtn}
                   equippedWord={t.equipped}
-                  desc={t[s.powerKey as keyof Strings]}
+                  desc={t[s.powerKey as keyof Strings] as string}
                   gemCost={gemPriceOf(s.id)}
                   gems={profile.gems || 0}
                   altGemCost={altGemCostOf(s.id)}
