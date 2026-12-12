@@ -630,6 +630,7 @@ export function StartScreen({
               {scores.length > 3 ? (
                 <ScoreTable
                   scores={scores.slice(3, 10)}
+                  rankOffset={3}
                   noLegends={t.emptyBoard}
                   showBlade={mode !== 'word'}
                   wordMode={mode === 'word'}
