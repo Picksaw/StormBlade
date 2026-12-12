@@ -1287,37 +1287,112 @@ export class Renderer {
   private drawMechTelegraphs(game: Game) {
     const ctx = this.ctx;
     const time = game.time;
-    // ground danger zones (heavy strike slam markers)
+    // ground danger zones — styled per kind
     for (const z of game.zones) {
       const k = clamp(z.t / z.dur, 0, 1);
       const pulse = 0.7 + Math.sin(time * 12) * 0.3;
       ctx.save();
-      ctx.globalAlpha = 0.18 + k * 0.28;
-      ctx.fillStyle = '#ff2e55';
-      ctx.beginPath();
-      ctx.arc(z.x, z.y, z.r * (0.75 + k * 0.25), 0, TAU);
-      ctx.fill();
-      ctx.globalAlpha = 0.6 + pulse * 0.4;
-      ctx.strokeStyle = '#ff4d6d';
-      ctx.lineWidth = 3;
-      ctx.setLineDash([10, 8]);
-      ctx.lineDashOffset = -time * 60;
-      ctx.beginPath();
-      ctx.arc(z.x, z.y, z.r, 0, TAU);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      // countdown ring — shrinks onto the impact point
-      ctx.globalAlpha = 0.95;
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(z.x, z.y, z.r * (1 - k) * 0.9 + 8, 0, TAU);
-      ctx.stroke();
+      if (z.kind === 'field') {
+        // persistent burning field
+        const fade = z.t > z.dur - 1 ? clamp((z.dur - z.t), 0, 1) : 1;
+        ctx.globalAlpha = 0.3 * fade;
+        const fg = ctx.createRadialGradient(z.x, z.y, z.r * 0.2, z.x, z.y, z.r);
+        fg.addColorStop(0, '#ffd166');
+        fg.addColorStop(0.6, '#ff5c38');
+        fg.addColorStop(1, 'rgba(120,20,10,0)');
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.r, 0, TAU);
+        ctx.fill();
+        ctx.globalAlpha = 0.75 * fade;
+        ctx.strokeStyle = '#ff8a3d';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([8, 7]);
+        ctx.lineDashOffset = -time * 40;
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.r, 0, TAU);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else if (z.kind === 'trap') {
+        const armed = z.t >= (z.arm ?? 0.45);
+        if (!armed) {
+          // faint arming glyph — readable if you look, easy to miss if you don't
+          ctx.globalAlpha = 0.3;
+          ctx.strokeStyle = '#a97bff';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(z.x, z.y - z.r * 0.5);
+          ctx.lineTo(z.x + z.r * 0.5, z.y);
+          ctx.lineTo(z.x, z.y + z.r * 0.5);
+          ctx.lineTo(z.x - z.r * 0.5, z.y);
+          ctx.closePath();
+          ctx.stroke();
+        } else {
+          // armed — blinking danger
+          ctx.globalAlpha = 0.45 + Math.sin(time * 16) * 0.35;
+          ctx.strokeStyle = '#ff4d6d';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(z.x, z.y, z.r, 0, TAU);
+          ctx.stroke();
+          ctx.globalAlpha = 0.2;
+          ctx.fillStyle = '#ff2e55';
+          ctx.beginPath();
+          ctx.arc(z.x, z.y, z.r, 0, TAU);
+          ctx.fill();
+        }
+      } else {
+        // slam / burst: countdown markers
+        const burst = z.kind === 'burst';
+        ctx.globalAlpha = 0.18 + k * 0.28;
+        ctx.fillStyle = burst ? '#ff7a2e' : '#ff2e55';
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.r * (0.75 + k * 0.25), 0, TAU);
+        ctx.fill();
+        ctx.globalAlpha = 0.6 + pulse * 0.4;
+        ctx.strokeStyle = burst ? '#ff8a3d' : '#ff4d6d';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([10, 8]);
+        ctx.lineDashOffset = -time * 60;
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.r, 0, TAU);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // countdown ring — shrinks onto the impact point
+        ctx.globalAlpha = 0.95;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.r * (1 - k) * 0.9 + 8, 0, TAU);
+        ctx.stroke();
+      }
       ctx.restore();
     }
-    // strike lanes for the teleport boss's warning phase
+    // arena confinement circle (walls breathing in)
     for (const e of game.enemies) {
-      if (e.hp <= 0 || e.mech !== 'teleport_behind' || (e.mechPhase ?? -1) !== 2 || e.hidden) continue;
+      if (e.hp > 0 && e.mech === 'arena_confinement' && (e.mechPhase ?? 0) === 0 && (e.mechA ?? 0) > 0) {
+        const r = e.mechA;
+        ctx.save();
+        ctx.globalAlpha = 0.7 + Math.sin(time * 6) * 0.2;
+        ctx.strokeStyle = '#ff4d6d';
+        ctx.lineWidth = 4;
+        ctx.setLineDash([16, 12]);
+        ctx.lineDashOffset = -time * 50;
+        ctx.beginPath();
+        ctx.arc(game.W / 2, game.H / 2, r, 0, TAU);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 0.08;
+        ctx.fillStyle = '#ff2e55';
+        ctx.beginPath();
+        ctx.arc(game.W / 2, game.H / 2, r, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    // strike lanes for locked-direction telegraphs
+    for (const e of game.enemies) {
+      if (e.hp <= 0 || (e.laneT ?? 0) <= 0 || e.hidden) continue;
       const len = Math.max(game.W, game.H);
       const x2 = e.x + e.aimX * len;
       const y2 = e.y + e.aimY * len;
@@ -2257,8 +2332,14 @@ export class Renderer {
       ctx.fill();
     }
     // mechanic readability cues
-    if (e.mech === 'counter_stance' && !e.rage && (e.mechPhase ?? 0) === 0) {
-      // guard: rotating dashed ward — attacks here are rejected
+    const mphase = e.mechPhase ?? 0;
+    const guarding =
+      !e.rage &&
+      ((e.mech === 'counter_stance' && mphase === 0) ||
+        (e.mech === 'parry_duel' && mphase === 1) ||
+        (e.mech === 'projectile_deflection' && mphase === 1));
+    if (guarding) {
+      // rotating dashed ward — attacks here are rejected + answered
       ctx.save();
       ctx.strokeStyle = '#9be9ff';
       ctx.lineWidth = 3;
@@ -2281,6 +2362,104 @@ export class Renderer {
       ctx.arc(0, 0, e.r * 1.7, 0, TAU);
       ctx.stroke();
       ctx.restore();
+    }
+    if (e.mech === 'armor_break' && mphase === 0 && !e.rage) {
+      // steel plating — attacks are heavily reduced until it cracks
+      ctx.save();
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = '#5b6478';
+      ctx.strokeStyle = '#9be9ff';
+      ctx.lineWidth = 2;
+      for (const oy of [-0.5, -0.08, 0.34]) {
+        ctx.fillRect(-e.r * 0.78, e.r * oy, e.r * 1.56, e.r * 0.3);
+        ctx.strokeRect(-e.r * 0.78, e.r * oy, e.r * 1.56, e.r * 0.3);
+      }
+      ctx.restore();
+    }
+    if (e.mech === 'weak_point_rotation' || e.mech === 'moving_weak_points') {
+      // orbiting damage cores — hit through them for bonus damage
+      ctx.save();
+      ctx.rotate(-(e.angle + Math.PI / 2)); // world-aligned with bossReceiveMult
+      const or = e.r * 1.55;
+      const drawOrb = (a: number) => {
+        const ox = Math.cos(a) * or;
+        const oy = Math.sin(a) * or;
+        ctx.globalAlpha = 0.35;
+        ctx.fillStyle = '#7dffb2';
+        ctx.beginPath();
+        ctx.arc(ox, oy, 13, 0, TAU);
+        ctx.fill();
+        ctx.globalAlpha = 0.95;
+        ctx.beginPath();
+        ctx.arc(ox, oy, 6.5, 0, TAU);
+        ctx.fill();
+      };
+      drawOrb(e.mechA ?? 0);
+      if (e.mech === 'moving_weak_points') drawOrb(e.mechB ?? 0);
+      ctx.restore();
+    }
+    if (e.mech === 'healing_phase' && mphase === 2) {
+      // healing channel — burst it to cancel
+      ctx.save();
+      ctx.strokeStyle = '#7dffb2';
+      ctx.lineWidth = 4;
+      ctx.globalAlpha = 0.55 + Math.sin(time * 8) * 0.35;
+      ctx.beginPath();
+      ctx.arc(0, 0, e.r * 1.9, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (e.mech === 'overdrive' && mphase === 2) {
+      // glass-cannon fury aura — takes 125% damage
+      ctx.save();
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = 0.5 + Math.sin(time * 12) * 0.3;
+      ctx.beginPath();
+      ctx.arc(0, 0, e.r * 1.6, 0, TAU);
+      ctx.stroke();
+      ctx.globalAlpha = 0.25;
+      ctx.beginPath();
+      ctx.arc(0, 0, e.r * 2.1, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (e.mech === 'stance_switching' && (mphase === 1 || mphase === 2) && !e.rage) {
+      // stance tell — blue turtle / red snap
+      ctx.save();
+      ctx.strokeStyle = mphase === 1 ? '#9be9ff' : '#ff4d6d';
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = 0.6 + Math.sin(time * 7) * 0.3;
+      ctx.beginPath();
+      ctx.arc(0, 0, e.r * 1.6, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (e.mech === 'false_vulnerability' && !e.rage) {
+      if (mphase === 1) {
+        // FAKE opening: loud erratic crackle — attacking it is answered
+        ctx.save();
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 3;
+        ctx.globalAlpha = 0.35 + Math.abs(Math.sin(time * 21) * Math.sin(time * 7)) * 0.65;
+        ctx.setLineDash([6, 10]);
+        ctx.lineDashOffset = time * 90;
+        ctx.beginPath();
+        ctx.arc(0, 0, e.r * 1.7, 0, TAU);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      } else if (mphase === 2) {
+        // REAL opening: quiet, steady, dim — hit it now
+        ctx.save();
+        ctx.globalAlpha = 0.3;
+        ctx.strokeStyle = '#9be9ff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, e.r * 1.5, 0, TAU);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
   }
 
