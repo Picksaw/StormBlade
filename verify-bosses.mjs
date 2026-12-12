@@ -271,5 +271,151 @@ t('every 5th wave shows the boss alert (wave 5 included)', () => {
   assert.strictEqual(g.waveBannerText, `${STR.en.bossAlert} — ${STR.en.waveLabel} 5`);
 });
 
+/* ───────────────────── 7. Stage C showcase mechanics ───────────────────── */
+console.log('stage C mechanics:');
+const hd = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+
+t('heavy strike: zone locks the player, delays, then hits — wind is a damage window', () => {
+  const g = freshGame();
+  const b = spawnBoss(g, 5);
+  assert.strictEqual(b.mech, 'heavy_strike');
+  let frames = 0;
+  while (g.zones.length === 0 && frames++ < 60 * 8) g.update(1 / 60, fakeInput());
+  assert.ok(g.zones.length > 0, 'no danger zone appeared');
+  const z = g.zones[0];
+  assert.strictEqual(z.kind, 'slam');
+  assert.ok(z.dur > 0.8, 'telegraph too short to react to');
+  assert.ok(hd(z.x, z.y, g.px, g.py) < 1, 'zone did not lock onto the player');
+  assert.strictEqual(z.dmg, b.dmg, 'zone damage not tied to boss damage');
+  // during the wind-up the boss is freely hittable (the punish window)
+  const bhp = b.hp;
+  g.hurtEnemy(b, 5, 0, 0, 0);
+  assert.ok(b.hp < bhp, 'wind-up was not a damage window');
+  // standing in it: no early damage, then it fires
+  const hp0 = g.hp;
+  for (let i = 0; i < 10; i++) g.update(1 / 60, fakeInput());
+  assert.strictEqual(g.hp, hp0, 'zone damaged before its delay elapsed');
+  frames = 0;
+  while (g.zones.length > 0 && frames++ < 60 * 8) g.update(1 / 60, fakeInput());
+  assert.ok(g.hp < hp0, 'standing in the zone took no damage');
+  assert.ok([0, 1, 2].includes(b.mechPhase), `boss stuck in phase ${b.mechPhase}`);
+});
+
+t('counter stance: guard rejects hits and answers with a counter-punish', () => {
+  const g = freshGame();
+  const b = spawnBoss(g, 25);
+  assert.strictEqual(b.mech, 'counter_stance');
+  assert.strictEqual(b.mechPhase ?? -1, 0, 'must open in guard');
+  assert.ok((b.invulnT ?? 0) > 0, 'guard not armed at spawn');
+  const hp0 = b.hp;
+  const projs0 = g.projs.length;
+  g.hurtEnemy(b, 50, 500, 500, 0);
+  assert.strictEqual(b.hp, hp0, 'guard did not reject the hit');
+  assert.ok(g.projs.length > projs0, 'no counter-punish projectiles fired');
+});
+
+t('counter stance: opening phase allows damage', () => {
+  const g = freshGame();
+  const b = spawnBoss(g, 25);
+  b.mechPhase = 1;
+  b.invulnT = 0;
+  const hp0 = b.hp;
+  g.hurtEnemy(b, 50, 500, 500, 0);
+  assert.ok(b.hp < hp0, 'opening did not allow damage');
+});
+
+t('teleport: reappears behind the player with a locked strike lane', () => {
+  const g = freshGame();
+  const b = spawnBoss(g, 55);
+  assert.strictEqual(b.mech, 'teleport_behind');
+  assert.strictEqual(g.aimX, 0);
+  assert.strictEqual(g.aimY, -1); // facing "up" — behind = below
+  let frames = 0;
+  while ((b.mechPhase ?? 0) !== 2 && frames++ < 60 * 12) g.update(1 / 60, fakeInput());
+  assert.strictEqual(b.mechPhase, 2, `never reached the warning phase (phase ${b.mechPhase})`);
+  assert.strictEqual(b.hidden, false, 'still hidden during the warning');
+  // behind the player: opposite the aim direction
+  const behindDot = (b.x - g.px) * g.aimX + (b.y - g.py) * g.aimY;
+  assert.ok(behindDot < -80, `not behind the player (dot ${behindDot})`);
+  const d = hd(b.x, b.y, g.px, g.py);
+  assert.ok(d >= 120 && d <= 260, `bad teleport distance ${d}`);
+  assert.ok(b.x > 0 && b.x < g.W && b.y > 0 && b.y < g.H, 'teleported out of bounds');
+  // the locked lane points straight back at the player
+  const toP = hd(b.x, b.y, g.px, g.py);
+  const laneDot = (b.aimX * (g.px - b.x) + b.aimY * (g.py - b.y)) / toP;
+  assert.ok(laneDot > 0.95, `lane not aimed at the player (${laneDot})`);
+});
+
+t('teleport: clean dodge opens the counter window; throw doubles + consumes it', () => {
+  const g = freshGame();
+  const b = spawnBoss(g, 55);
+  let frames = 0;
+  while ((b.mechPhase ?? 0) !== 2 && frames++ < 60 * 12) g.update(1 / 60, fakeInput());
+  assert.strictEqual(b.mechPhase, 2);
+  // ride into the strike, then stand clear so the lunge misses
+  while ((b.mechPhase ?? 0) !== 4 && frames++ < 60 * 12) {
+    if ((b.mechPhase ?? 0) === 3) {
+      g.px = 60;
+      g.py = g.H - 60;
+    }
+    g.update(1 / 60, fakeInput());
+  }
+  assert.strictEqual(b.mechPhase, 4, `dodge did not open the window (phase ${b.mechPhase})`);
+  assert.ok((b.counterT ?? 0) > 0, 'counter window not armed');
+  // throw the sword through the boss during the window
+  const hp0 = b.hp;
+  g.swordPower = { dmg: 1, blinkCd: 1, slashCd: 1 };
+  g.sw.state = 'flying';
+  g.sw.x = b.x - 40;
+  g.sw.y = b.y;
+  g.sw.vx = 400;
+  g.sw.vy = 0;
+  g.sw.hits = new Set();
+  g.sw.travelled = 0;
+  g.sw.maxDist = 500;
+  g.sw.id++;
+  g.sw.trail = [];
+  g.update(1 / 60, fakeInput());
+  const dealt = hp0 - b.hp;
+  assert.ok(dealt >= 5.999, `counter hit dealt ${dealt}, expected 2× sword (6)`);
+  assert.strictEqual(b.counterT ?? -1, 0, 'window not consumed');
+});
+
+t('teleport: a vanished boss cannot be damaged', () => {
+  const g = freshGame();
+  const b = spawnBoss(g, 55);
+  let frames = 0;
+  while ((b.mechPhase ?? 0) !== 1 && frames++ < 60 * 12) g.update(1 / 60, fakeInput());
+  assert.strictEqual(b.mechPhase, 1);
+  assert.strictEqual(b.hidden, true);
+  const hp0 = b.hp;
+  g.hurtEnemy(b, 9999, 0, 0, 0, true);
+  assert.strictEqual(b.hp, hp0, 'hidden boss took damage');
+});
+
+t('danger zones are cleared by reset', () => {
+  const g = freshGame();
+  spawnBoss(g, 5);
+  let frames = 0;
+  while (g.zones.length === 0 && frames++ < 60 * 8) g.update(1 / 60, fakeInput());
+  assert.ok(g.zones.length > 0, 'no zone to clean up');
+  g.reset();
+  assert.strictEqual(g.zones.length, 0, 'zones survived reset');
+});
+
+t('boss death clears its danger zones', () => {
+  const g = freshGame();
+  const b = spawnBoss(g, 5);
+  let frames = 0;
+  while (g.zones.length === 0 && frames++ < 60 * 8) g.update(1 / 60, fakeInput());
+  assert.ok(g.zones.length > 0, 'no zone to clean up');
+  b.invulnT = 0;
+  b.hidden = false;
+  b.hp = 1;
+  g.hurtEnemy(b, 999, 0, 0, 0, true);
+  assert.ok(b.hp <= 0, 'boss not dead');
+  assert.strictEqual(g.zones.length, 0, 'zones survived boss death');
+});
+
 console.log(`\n${passed} assertions passed${process.exitCode ? ' (WITH FAILURES)' : ''}`);
 rmSync(outDir, { recursive: true, force: true });
