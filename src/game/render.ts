@@ -1302,8 +1302,9 @@ export class Renderer {
 
     const flash = e.hitFlash;
     const ms = this.mapSkin;
-    const accent =
-      ms.id !== 'storm'
+    const accent = isBoss(e.kind) && e.app
+      ? e.app.accent
+      : ms.id !== 'storm'
         ? ms.enemyAccent
         : e.kind === 'hound'
           ? '#ff8a3d'
@@ -1441,140 +1442,8 @@ export class Renderer {
         ctx.ellipse(sx * e.r * 0.32, -e.r * 0.65, e.r * 0.16, e.r * 0.1, sx * 0.5, 0, TAU);
         ctx.fill();
       }
-    } else if (e.kind === 'boss_warden') {
-      ctx.globalCompositeOperation = 'lighter';
-      this.blob(0, 0, e.r * 2.5, ms.enemyGlow, 0.5);
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = flash > 0.1 ? '#ffffff' : ms.enemyBody;
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.moveTo(0, -e.r * 1.8);
-      ctx.lineTo(e.r * 0.9, -e.r * 0.4);
-      ctx.lineTo(e.r * 0.7, e.r * 0.95);
-      ctx.lineTo(-e.r * 0.7, e.r * 0.95);
-      ctx.lineTo(-e.r * 0.9, -e.r * 0.4);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.strokeStyle = '#ffd166';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(-e.r * 0.5, -e.r * 1.8);
-      ctx.lineTo(-e.r * 0.3, -e.r * 2.2);
-      ctx.lineTo(0, -e.r * 1.9);
-      ctx.lineTo(e.r * 0.3, -e.r * 2.2);
-      ctx.lineTo(e.r * 0.5, -e.r * 1.8);
-      ctx.stroke();
-      ctx.fillStyle = flash > 0.1 ? '#000' : '#ffffff';
-      for (const sx of [-1, 1]) {
-        ctx.beginPath();
-        ctx.arc(sx * e.r * 0.3, -e.r * 0.6, e.r * 0.15, 0, TAU);
-        ctx.fill();
-      }
-    } else if (e.kind === 'boss_gargoyle') {
-      ctx.globalCompositeOperation = 'lighter';
-      this.blob(0, 0, e.r * 2.6, ms.enemyGlow, 0.55);
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = flash > 0.1 ? '#ffffff' : ms.enemyBody;
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.moveTo(0, -e.r * 1.9);
-      ctx.lineTo(e.r * 1.1, -e.r * 0.2);
-      ctx.lineTo(e.r * 0.6, e.r * 0.9);
-      ctx.lineTo(-e.r * 0.6, e.r * 0.9);
-      ctx.lineTo(-e.r * 1.1, -e.r * 0.2);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(-e.r * 0.5, -e.r * 1.5);
-      ctx.lineTo(-e.r * 0.9, -e.r * 2.3);
-      ctx.moveTo(e.r * 0.5, -e.r * 1.5);
-      ctx.lineTo(e.r * 0.9, -e.r * 2.3);
-      ctx.stroke();
-      ctx.fillStyle = flash > 0.1 ? '#000' : '#ff385c';
-      for (const sx of [-1, 1]) {
-        ctx.beginPath();
-        ctx.ellipse(sx * e.r * 0.35, -e.r * 0.7, e.r * 0.18, e.r * 0.1, sx * 0.4, 0, TAU);
-        ctx.fill();
-      }
-    } else if (e.kind === 'boss_serpent') {
-      ctx.globalCompositeOperation = 'lighter';
-      this.blob(0, 0, e.r * 2.8, ms.enemyGlow, 0.55);
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = flash > 0.1 ? '#ffffff' : ms.enemyBody;
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(0, -e.r * 2.1);
-      ctx.quadraticCurveTo(e.r * 1.2, -e.r * 0.8, e.r * 0.8, e.r * 0.95);
-      ctx.lineTo(-e.r * 0.8, e.r * 0.95);
-      ctx.quadraticCurveTo(-e.r * 1.2, -e.r * 0.8, 0, -e.r * 2.1);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = flash > 0.1 ? '#000' : '#c9a6ff';
-      for (const sx of [-1, 1]) {
-        ctx.beginPath();
-        ctx.arc(sx * e.r * 0.35, -e.r * 0.8, e.r * 0.16, 0, TAU);
-        ctx.fill();
-      }
-    } else if (e.kind === 'boss_colossus') {
-      ctx.globalCompositeOperation = 'lighter';
-      this.blob(0, 0, e.r * 2.8, '#ff5e3a', 0.6);
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = flash > 0.1 ? '#ffffff' : ms.enemyBody;
-      ctx.strokeStyle = '#ff5e3a';
-      ctx.lineWidth = 4.5;
-      ctx.beginPath();
-      const spikes = 11;
-      for (let i = 0; i <= spikes; i++) {
-        const a = (i / spikes) * TAU;
-        const rr = e.r * (i % 2 === 0 ? 1.15 : 0.85);
-        const x = Math.cos(a) * rr;
-        const y = Math.sin(a) * rr * 1.05;
-        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = flash > 0.1 ? '#000' : '#ffd166';
-      for (const sx of [-1, 1]) {
-        ctx.beginPath();
-        ctx.arc(sx * e.r * 0.35, -e.r * 0.5, e.r * 0.18, 0, TAU);
-        ctx.fill();
-      }
-    } else if (e.kind === 'boss_sovereign') {
-      ctx.globalCompositeOperation = 'lighter';
-      this.blob(0, 0, e.r * 3.2, '#ffd166', 0.65);
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = flash > 0.1 ? '#ffffff' : ms.enemyBody;
-      ctx.strokeStyle = '#ffd166';
-      ctx.lineWidth = 4.5;
-      ctx.beginPath();
-      ctx.moveTo(0, -e.r * 2.1);
-      ctx.lineTo(e.r * 1.1, -e.r * 0.5);
-      ctx.lineTo(e.r * 0.8, e.r * 0.95);
-      ctx.lineTo(-e.r * 0.8, e.r * 0.95);
-      ctx.lineTo(-e.r * 1.1, -e.r * 0.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(0, -e.r * 0.4, e.r * 1.3, 0, TAU);
-      ctx.stroke();
-      ctx.fillStyle = flash > 0.1 ? '#000' : '#ffffff';
-      for (const sx of [-1, 1]) {
-        ctx.beginPath();
-        ctx.arc(sx * e.r * 0.35, -e.r * 0.7, e.r * 0.18, 0, TAU);
-        ctx.fill();
-      }
+    } else if (isBoss(e.kind)) {
+      this.drawBoss(ctx, e, ms, flash);
     } else {
       // snapper / hound: angular beast
       const long = e.kind === 'hound' ? 1.5 : 1.15;
@@ -2179,6 +2048,155 @@ export class Renderer {
     ctx.stroke();
   }
 
+  /**
+   * Bosses are appearance-driven: silhouette, palette, ornament and chest
+   * glyph come from e.app (randomized per run, fixed for the encounter).
+   * Cosmetic only — no effect on combat. Falls back to the legacy
+   * chassis look when no appearance was assigned.
+   */
+  private drawBoss(ctx: CanvasRenderingContext2D, e: Enemy, ms: MapSkin, flash: number) {
+    const app = e.app;
+    const fallbackBody =
+      e.kind === 'boss_warden' ? 0 : e.kind === 'boss_gargoyle' ? 1 : e.kind === 'boss_serpent' ? 2 : e.kind === 'boss_colossus' ? 3 : 4;
+    const fallbackAccent =
+      e.kind === 'boss_warden' ? '#7af5ff' : e.kind === 'boss_gargoyle' ? '#ad87ff' : e.kind === 'boss_serpent' ? '#c9a6ff' : e.kind === 'boss_colossus' ? '#ff5e3a' : '#ffd166';
+    const fallbackEye =
+      e.kind === 'boss_warden' ? '#ffffff' : e.kind === 'boss_gargoyle' ? '#ff385c' : e.kind === 'boss_serpent' ? '#c9a6ff' : e.kind === 'boss_colossus' ? '#ffd166' : '#ffffff';
+    const body = app ? app.body : fallbackBody;
+    const accent = app ? app.accent : fallbackAccent;
+    const glow = app ? app.glow : ms.enemyGlow;
+    const eye = app ? app.eye : fallbackEye;
+    const trim = app ? app.trim : accent;
+    const glyphColor = app ? app.glyphColor : trim;
+
+    // aura
+    const glowR = [2.5, 2.6, 2.8, 2.8, 3.2][body] ?? 2.7;
+    ctx.globalCompositeOperation = 'lighter';
+    this.blob(0, 0, e.r * glowR, glow, 0.55);
+    ctx.globalCompositeOperation = 'source-over';
+
+    // body silhouette
+    ctx.fillStyle = flash > 0.1 ? '#ffffff' : ms.enemyBody;
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    if (body === 0) {
+      ctx.moveTo(0, -e.r * 1.8);
+      ctx.lineTo(e.r * 0.9, -e.r * 0.4);
+      ctx.lineTo(e.r * 0.7, e.r * 0.95);
+      ctx.lineTo(-e.r * 0.7, e.r * 0.95);
+      ctx.lineTo(-e.r * 0.9, -e.r * 0.4);
+      ctx.closePath();
+    } else if (body === 1) {
+      ctx.moveTo(0, -e.r * 1.9);
+      ctx.lineTo(e.r * 1.1, -e.r * 0.2);
+      ctx.lineTo(e.r * 0.6, e.r * 0.9);
+      ctx.lineTo(-e.r * 0.6, e.r * 0.9);
+      ctx.lineTo(-e.r * 1.1, -e.r * 0.2);
+      ctx.closePath();
+    } else if (body === 2) {
+      ctx.moveTo(0, -e.r * 2.1);
+      ctx.quadraticCurveTo(e.r * 1.2, -e.r * 0.8, e.r * 0.8, e.r * 0.95);
+      ctx.lineTo(-e.r * 0.8, e.r * 0.95);
+      ctx.quadraticCurveTo(-e.r * 1.2, -e.r * 0.8, 0, -e.r * 2.1);
+      ctx.closePath();
+    } else if (body === 3) {
+      const spikes = 11;
+      for (let i = 0; i <= spikes; i++) {
+        const a = (i / spikes) * TAU;
+        const rr = e.r * (i % 2 === 0 ? 1.15 : 0.85);
+        const x = Math.cos(a) * rr;
+        const y = Math.sin(a) * rr * 1.05;
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+    } else {
+      ctx.moveTo(0, -e.r * 2.1);
+      ctx.lineTo(e.r * 1.1, -e.r * 0.5);
+      ctx.lineTo(e.r * 0.8, e.r * 0.95);
+      ctx.lineTo(-e.r * 0.8, e.r * 0.95);
+      ctx.lineTo(-e.r * 1.1, -e.r * 0.5);
+      ctx.closePath();
+    }
+    ctx.fill();
+    ctx.stroke();
+
+    // head ornament — cosmetic identity
+    const orn = app ? app.ornament : 0;
+    if (orn === 1) {
+      ctx.strokeStyle = trim;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-e.r * 0.5, -e.r * 1.8);
+      ctx.lineTo(-e.r * 0.3, -e.r * 2.2);
+      ctx.lineTo(0, -e.r * 1.9);
+      ctx.lineTo(e.r * 0.3, -e.r * 2.2);
+      ctx.lineTo(e.r * 0.5, -e.r * 1.8);
+      ctx.stroke();
+    } else if (orn === 2) {
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-e.r * 0.5, -e.r * 1.5);
+      ctx.lineTo(-e.r * 0.9, -e.r * 2.3);
+      ctx.moveTo(e.r * 0.5, -e.r * 1.5);
+      ctx.lineTo(e.r * 0.9, -e.r * 2.3);
+      ctx.stroke();
+    } else if (orn === 3) {
+      ctx.strokeStyle = trim;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, -e.r * 0.4, e.r * 1.3, 0, TAU);
+      ctx.stroke();
+    }
+
+    // chest glyph — weapon/shield emblem (procedural, cosmetic only)
+    const glyph = app ? app.glyph : 0;
+    if (glyph > 0) {
+      ctx.save();
+      ctx.translate(0, e.r * 0.15);
+      const s = e.r * 0.42;
+      ctx.strokeStyle = glyphColor;
+      ctx.fillStyle = glyphColor;
+      ctx.lineWidth = Math.max(2, e.r * 0.08);
+      ctx.globalAlpha = flash > 0.1 ? 0.4 : 0.85;
+      if (glyph === 1) {
+        // sword: blade, crossguard, pommel
+        ctx.beginPath();
+        ctx.moveTo(0, -s * 1.4);
+        ctx.lineTo(0, s * 0.8);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.7, s * 0.35);
+        ctx.lineTo(s * 0.7, s * 0.35);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, s * 0.95, s * 0.18, 0, TAU);
+        ctx.fill();
+      } else {
+        // shield: rounded crest outline
+        ctx.beginPath();
+        ctx.moveTo(0, -s * 1.1);
+        ctx.lineTo(s * 0.85, -s * 0.55);
+        ctx.lineTo(s * 0.7, s * 0.5);
+        ctx.quadraticCurveTo(0, s * 1.3, -s * 0.7, s * 0.5);
+        ctx.lineTo(-s * 0.85, -s * 0.55);
+        ctx.closePath();
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      ctx.restore();
+    }
+
+    // eyes
+    ctx.fillStyle = flash > 0.1 ? '#000000' : eye;
+    for (const sx of [-1, 1]) {
+      ctx.beginPath();
+      ctx.ellipse(sx * e.r * 0.33, -e.r * 0.6, e.r * 0.16, e.r * 0.1, sx * 0.45, 0, TAU);
+      ctx.fill();
+    }
+  }
+
   private drawBossBar(game: Game) {
     const boss = game.enemies.find((e) => isBoss(e.kind));
     if (!boss || game.state !== 'playing') return;
@@ -2191,7 +2209,7 @@ export class Renderer {
 
     ctx.save();
     const t = this.t();
-    const name =
+    const chassis =
       boss.kind === 'boss_warden'
         ? t.boss_warden
         : boss.kind === 'boss_gargoyle'
@@ -2201,6 +2219,8 @@ export class Renderer {
             : boss.kind === 'boss_colossus'
               ? t.boss_colossus
               : t.boss_sovereign;
+    // mechanic-specific name leads; chassis identity stays secondary
+    const name = boss.mech ? t.bossMech[boss.mech] : chassis;
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
@@ -2210,6 +2230,14 @@ export class Renderer {
     ctx.strokeText(name, W / 2, y - 4);
     ctx.fillStyle = '#ff4d6d';
     ctx.fillText(name, W / 2, y - 4);
+
+    // chassis identity — small, dim, under the bar
+    ctx.textBaseline = 'top';
+    ctx.font = `700 9px ${CANVAS_FONT}`;
+    ctx.lineWidth = 4;
+    ctx.strokeText(chassis, W / 2, y + barH + 6);
+    ctx.fillStyle = 'rgba(255,255,255,0.42)';
+    ctx.fillText(chassis, W / 2, y + barH + 6);
 
     // bar background
     ctx.fillStyle = 'rgba(10,4,14,0.85)';
