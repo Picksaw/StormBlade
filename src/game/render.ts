@@ -301,6 +301,7 @@ export class Renderer {
     if (game.scrolling) this.drawObstacles(game);
     if (game.mode === 'rush') this.drawBladeDrops(game);
     this.drawTether(game);
+    this.drawMechTelegraphs(game);
     for (const e of game.enemies) if (e.hp > 0) this.drawEnemy(ctx, e, game.time);
     this.drawProjectiles(game);
     this.drawPlayer(game, input);
@@ -1282,6 +1283,66 @@ export class Renderer {
   }
 
   // ------------------------------------------------------------ characters
+  /** Boss mechanic telegraphs: ground danger zones + strike lanes. */
+  private drawMechTelegraphs(game: Game) {
+    const ctx = this.ctx;
+    const time = game.time;
+    // ground danger zones (heavy strike slam markers)
+    for (const z of game.zones) {
+      const k = clamp(z.t / z.dur, 0, 1);
+      const pulse = 0.7 + Math.sin(time * 12) * 0.3;
+      ctx.save();
+      ctx.globalAlpha = 0.18 + k * 0.28;
+      ctx.fillStyle = '#ff2e55';
+      ctx.beginPath();
+      ctx.arc(z.x, z.y, z.r * (0.75 + k * 0.25), 0, TAU);
+      ctx.fill();
+      ctx.globalAlpha = 0.6 + pulse * 0.4;
+      ctx.strokeStyle = '#ff4d6d';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([10, 8]);
+      ctx.lineDashOffset = -time * 60;
+      ctx.beginPath();
+      ctx.arc(z.x, z.y, z.r, 0, TAU);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // countdown ring — shrinks onto the impact point
+      ctx.globalAlpha = 0.95;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(z.x, z.y, z.r * (1 - k) * 0.9 + 8, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+    // strike lanes for the teleport boss's warning phase
+    for (const e of game.enemies) {
+      if (e.hp <= 0 || e.mech !== 'teleport_behind' || (e.mechPhase ?? -1) !== 2 || e.hidden) continue;
+      const len = Math.max(game.W, game.H);
+      const x2 = e.x + e.aimX * len;
+      const y2 = e.y + e.aimY * len;
+      ctx.save();
+      const grad = ctx.createLinearGradient(e.x, e.y, x2, y2);
+      grad.addColorStop(0, 'rgba(255,46,85,0.5)');
+      grad.addColorStop(1, 'rgba(255,46,85,0)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 64;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(e.x, e.y);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      // origin ring — pulsing warning at the boss
+      ctx.globalAlpha = 0.55 + Math.sin(time * 14) * 0.4;
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, e.r + 14, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   private drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, time: number) {
     const spawnK = e.state === 'spawn' ? clamp(e.t / 0.45, 0, 1) : 1;
     const sq = 1 + e.squash * 0.35;
@@ -1443,7 +1504,7 @@ export class Renderer {
         ctx.fill();
       }
     } else if (isBoss(e.kind)) {
-      this.drawBoss(ctx, e, ms, flash);
+      this.drawBoss(ctx, e, ms, flash, time);
     } else {
       // snapper / hound: angular beast
       const long = e.kind === 'hound' ? 1.5 : 1.15;
@@ -2054,7 +2115,7 @@ export class Renderer {
    * Cosmetic only — no effect on combat. Falls back to the legacy
    * chassis look when no appearance was assigned.
    */
-  private drawBoss(ctx: CanvasRenderingContext2D, e: Enemy, ms: MapSkin, flash: number) {
+  private drawBoss(ctx: CanvasRenderingContext2D, e: Enemy, ms: MapSkin, flash: number, time: number) {
     const app = e.app;
     const fallbackBody =
       e.kind === 'boss_warden' ? 0 : e.kind === 'boss_gargoyle' ? 1 : e.kind === 'boss_serpent' ? 2 : e.kind === 'boss_colossus' ? 3 : 4;
@@ -2194,6 +2255,32 @@ export class Renderer {
       ctx.beginPath();
       ctx.ellipse(sx * e.r * 0.33, -e.r * 0.6, e.r * 0.16, e.r * 0.1, sx * 0.45, 0, TAU);
       ctx.fill();
+    }
+    // mechanic readability cues
+    if (e.mech === 'counter_stance' && !e.rage && (e.mechPhase ?? 0) === 0) {
+      // guard: rotating dashed ward — attacks here are rejected
+      ctx.save();
+      ctx.strokeStyle = '#9be9ff';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([12, 9]);
+      ctx.lineDashOffset = -time * 55;
+      ctx.globalAlpha = 0.7 + Math.sin(time * 6) * 0.3;
+      ctx.beginPath();
+      ctx.arc(0, 0, e.r * 1.5, 0, TAU);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+    if ((e.counterT ?? 0) > 0) {
+      // counter window: throw your sword through this ring for bonus damage
+      ctx.save();
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = 4;
+      ctx.globalAlpha = 0.6 + Math.sin(time * 10) * 0.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, e.r * 1.7, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
     }
   }
 
