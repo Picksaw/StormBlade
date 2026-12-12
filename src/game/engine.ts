@@ -4,7 +4,7 @@ import { coinsForScore } from './meta';
 import { STR, type Lang } from './i18n';
 import { alphabetFor, wordPool, type WordLen } from './words';
 import { DEFAULT_POWER, MAP_SKINS, RUSH_BLADES, rushBladeById, type MapSkin, type RushBlade, type SwordPower } from './skins';
-import { appearanceFor, BOSS_HP_EXP, mechanicForWave, type BossAppearance, type MechanicId } from './bosses';
+import { appearanceFor, BOSS_HP_EXP, BOSS_HP_MULT, mechanicForWave, type BossAppearance, type MechanicId } from './bosses';
 import { tgHaptic } from './telegram';
 import type { Input } from './input';
 
@@ -934,13 +934,13 @@ export class Game {
   spawnEnemy(kind: EnemyKind, x: number, y: number) {
     const d = DEFS[kind];
     const boss = isBoss(kind);
-    // Boss HP = baseHp × swordDmg^BOSS_HP_EXP × cycleBonus (sub-linear).
-    // A stronger sword still shortens the fight meaningfully, while the
-    // starting 1× weapon keeps roughly its ~25-35 hit budget.
+    // Boss HP = baseHp × BOSS_HP_MULT × swordDmg^BOSS_HP_EXP × cycleBonus.
+    // Reviewed model: every boss takes ≥30 slash strikes with every sword;
+    // stronger blades still shorten the fight meaningfully.
     // Cycle adds +40% per full 50-wave loop so repeat bosses stay challenging.
     const cycle = boss ? Math.max(0, Math.floor((this.wave - 1) / 50)) : 0;
     const scale = boss
-      ? Math.pow(this.swordPower.dmg, BOSS_HP_EXP) * (1 + cycle * 0.4)
+      ? BOSS_HP_MULT * Math.pow(this.swordPower.dmg, BOSS_HP_EXP) * (1 + cycle * 0.4)
       : 1 + (this.wave - 1) * 0.1 + Math.pow(this.wave - 1, 1.1) * 0.03;
     const extraDmg = Math.floor((this.wave - 1) / 10);
     const e: Enemy = {

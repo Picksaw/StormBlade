@@ -150,14 +150,19 @@ export function mechanicForWave(wave: number): BossMechanic {
 }
 
 /**
- * Boss HP = baseHp × swordDmg^BOSS_HP_EXP × cycleBonus.
- * 0.6 was the initial test model; 0.87 is the reviewed value: at 0.6 the
- * 10× end-game blade killed wave bosses in ~9 hits (trivial). At 0.87 the
- * roster spans ≈25 hits (0.5× blade) → ≈23 (1× starter) → ≈20 (2.5× mid)
- * → ≈17 (10× legend): stronger swords still shorten the fight
- * meaningfully, but no sword skips the encounter.
+ * Boss HP = baseHp × BOSS_HP_MULT × swordDmg^BOSS_HP_EXP × cycleBonus.
+ *
+ * Review targets (slash strikes to kill, wave-5 warden):
+ *   0.5× = 41 · 1× = 39 · 2.5× = 35 · 10× = 31   — floor of 30 strikes
+ *   on EVERY boss with EVERY sword, while stronger blades still shave
+ *   ~20% off the fight. The old 0.6 curve let the 10× legend kill wave
+ *   bosses in ~9 hits; 0.87 still bottomed out at 17. This pair is the
+ *   reviewed "no boss melts" model.
  */
-export const BOSS_HP_EXP = 0.87;
+export const BOSS_HP_EXP = 0.9;
+/** Global boss HP multiplier — lifts the lowest chassis (warden 45)
+ *  above the 30-strike floor at the strongest sword. */
+export const BOSS_HP_MULT = 1.7;
 
 /* ------------------------------------------------------------------ looks */
 

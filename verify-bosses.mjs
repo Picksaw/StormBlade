@@ -153,19 +153,24 @@ t('appearance is cosmetic-only (fixed key set, no stats)', () => {
 });
 
 /* ───────────────────────── 3. HP model ───────────────────────── */
-console.log('boss HP model (BOSS_HP_EXP):');
-t('spawn HP = round(base × swordDmg^BOSS_HP_EXP) at wave 5', () => {
-  assert.strictEqual(bosses.BOSS_HP_EXP, 0.87);
+console.log('boss HP model (BOSS_HP_MULT × BOSS_HP_EXP):');
+t('spawn HP = round(base × MULT × swordDmg^EXP) at wave 5', () => {
+  assert.strictEqual(bosses.BOSS_HP_EXP, 0.9);
+  assert.strictEqual(bosses.BOSS_HP_MULT, 1.7);
   for (const dmg of [1, 2.5, 10]) {
     const g = freshGame();
     g.swordPower = { dmg, blinkCd: 1, slashCd: 1 };
     const b = spawnBoss(g, 5);
-    assert.strictEqual(b.hp, Math.round(45 * Math.pow(dmg, bosses.BOSS_HP_EXP)), `sword ${dmg}×`);
+    assert.strictEqual(
+      b.hp,
+      Math.round(45 * bosses.BOSS_HP_MULT * Math.pow(dmg, bosses.BOSS_HP_EXP)),
+      `sword ${dmg}×`
+    );
     assert.strictEqual(b.mech, 'heavy_strike');
     assert.ok(b.app, 'appearance assigned at spawn');
   }
 });
-t('hit-count bands: every sword gets its own bar, no sword melts a boss', () => {
+t('hit-count bands: ≥30 strikes with EVERY sword, stronger blades still faster', () => {
   const hits = [];
   for (const dmg of [1, 2.5, 10]) {
     const g = freshGame();
@@ -176,10 +181,10 @@ t('hit-count bands: every sword gets its own bar, no sword melts a boss', () => 
   }
   const [basic, mid, legendary] = hits;
   console.log(`    hits to kill (warden, wave 5): ${basic} / ${mid} / ${legendary}`);
-  assert.ok(basic >= 18 && basic <= 32, `basic hits ${basic} outside 18–32`);
+  assert.ok(basic >= 30 && basic <= 45, `basic hits ${basic} outside 30–45`);
   assert.ok(basic > mid && mid > legendary, 'stronger blades must still shorten the fight');
-  assert.ok(legendary <= Math.floor(basic * 0.78), `legendary ${legendary} still trivializes the fight vs basic ${basic}`);
-  assert.ok(legendary >= 13, `legendary ${legendary} turns the boss into a damage sponge`);
+  assert.ok(legendary <= Math.floor(basic * 0.85), `legendary ${legendary} barely shorter than basic ${basic}`);
+  assert.ok(legendary >= 30, `legendary ${legendary} kills the boss under the 30-strike floor`);
 });
 
 /* ─────────────────── 4. protected sequences ─────────────────── */
@@ -435,7 +440,7 @@ t('HP scaling: weak blades slog, the 10× legend needs a real fight', () => {
   console.log(`    roster hits: 0.5×=${weak} 1×=${basic} 2.5×=${mid} 10×=${max}`);
   assert.ok(weak > basic, 'weak blade must take longer than the starter');
   assert.ok(basic > mid && mid > max, 'stronger blades must still shorten the fight');
-  assert.ok(max >= 13 && max <= 20, `10× blade ${max} hits outside 13–20`);
+  assert.ok(max >= 30 && max <= 40, `10× blade ${max} hits outside the 30–40 floor band`);
 });
 
 t('all 50 mechanics: 15s idle + strafing sims, no throws, no stuck states', () => {
