@@ -9,8 +9,11 @@
  *                  differs between runs, stays fixed for the whole encounter
  *                  and can NEVER affect combat statistics: the object holds
  *                  colors and cosmetic indices only.
- *  · BOSS_HP_EXP — sub-linear weapon scaling exponent for boss HP
- *                  (initial test model, tunable pending balance testing).
+ *  · BOSS_HP_EXP — sub-linear weapon scaling exponent for boss HP.
+ *                  Tuned so the end-game 10× blade still needs a real
+ *                  fight (wave bosses ≈17 hits) while the starter stays
+ *                  ≈23 and weak blades ≈25 — every sword gets its own
+ *                  boss health bar, but no sword melts a boss.
  */
 
 export type MechanicId =
@@ -148,11 +151,13 @@ export function mechanicForWave(wave: number): BossMechanic {
 
 /**
  * Boss HP = baseHp × swordDmg^BOSS_HP_EXP × cycleBonus.
- * 0.6 < 1 → stronger swords still shorten the fight meaningfully, while
- * the starting weapon keeps roughly today's ~25–35 hit budget.
- * INITIAL TEST MODEL — pending hit-count and gameplay validation.
+ * 0.6 was the initial test model; 0.87 is the reviewed value: at 0.6 the
+ * 10× end-game blade killed wave bosses in ~9 hits (trivial). At 0.87 the
+ * roster spans ≈25 hits (0.5× blade) → ≈23 (1× starter) → ≈20 (2.5× mid)
+ * → ≈17 (10× legend): stronger swords still shorten the fight
+ * meaningfully, but no sword skips the encounter.
  */
-export const BOSS_HP_EXP = 0.6;
+export const BOSS_HP_EXP = 0.87;
 
 /* ------------------------------------------------------------------ looks */
 
