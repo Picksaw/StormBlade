@@ -4,6 +4,7 @@ import { coinsForScore } from './meta';
 import { STR, type Lang } from './i18n';
 import { alphabetFor, wordPool, type WordLen } from './words';
 import { DEFAULT_POWER, MAP_SKINS, RUSH_BLADES, rushBladeById, type MapSkin, type RushBlade, type SwordPower } from './skins';
+import { appearanceFor, BOSS_HP_EXP, mechanicForWave, type BossAppearance, type MechanicId } from './bosses';
 import { tgHaptic } from './telegram';
 import type { Input } from './input';
 
@@ -83,6 +84,14 @@ export interface Enemy {
   /** Boss rage phase: stands still, fires patterns, lasts 7s. */
   rage?: boolean;
   rageT?: number;
+  /** Rage fires once per encounter; enrage pressure persists afterwards. */
+  rageDone?: boolean;
+  /** Wave-keyed encounter mechanic (bosses only). */
+  mech?: MechanicId;
+  /** Randomized visual identity — display only, never affects combat. */
+  app?: BossAppearance;
+  /** Protected mechanic sequence: every damage source is rejected while > 0. */
+  invulnT?: number;
 }
 
 export interface Particle {
@@ -460,6 +469,8 @@ export class Game {
   waveBanner = 0;
   waveBannerText = '';
   intermission = 0;
+  /** Per-run seed for cosmetic boss appearance (never affects combat). */
+  runSeed = 0;
 
   // fx
   trauma = 0;
@@ -551,6 +562,7 @@ export class Game {
     this.score = 0;
     this.kills = 0;
     this.wave = 0;
+    this.runSeed = (Math.random() * 0xffffffff) >>> 0;
     this.combo = 0;
     this.bestCombo = 0;
     this.comboTimer = 0;
@@ -827,7 +839,7 @@ export class Game {
     this.wave++;
     this.queue = this.buildWave(this.wave);
     this.spawnCd = 0.15;
-    const isBossWave = this.wave % 10 === 0;
+    const isBossWave = this.wave % 5 === 0;
     if (isBossWave) {
       this.waveBannerText = `${this.t().bossAlert} — ${this.t().waveLabel} ${this.wave}`;
       this.waveBanner = 3.2;
@@ -877,13 +889,13 @@ export class Game {
   spawnEnemy(kind: EnemyKind, x: number, y: number) {
     const d = DEFS[kind];
     const boss = isBoss(kind);
-    // Boss HP = baseHp × swordDmg × cycleBonus.
-    // baseHp is tuned so a 1x sword needs ~25-35 hits (each hit does ~2-3 dmg).
-    // A 5x sword means boss gets 5× HP but you also hit 5× harder → same fight length.
+    // Boss HP = baseHp × swordDmg^BOSS_HP_EXP × cycleBonus (sub-linear).
+    // A stronger sword still shortens the fight meaningfully, while the
+    // starting 1× weapon keeps roughly its ~25-35 hit budget.
     // Cycle adds +40% per full 50-wave loop so repeat bosses stay challenging.
     const cycle = boss ? Math.max(0, Math.floor((this.wave - 1) / 50)) : 0;
     const scale = boss
-      ? this.swordPower.dmg * (1 + cycle * 0.4)
+      ? Math.pow(this.swordPower.dmg, BOSS_HP_EXP) * (1 + cycle * 0.4)
       : 1 + (this.wave - 1) * 0.1 + Math.pow(this.wave - 1, 1.1) * 0.03;
     const extraDmg = Math.floor((this.wave - 1) / 10);
     const e: Enemy = {
@@ -912,6 +924,12 @@ export class Game {
       squash: 0,
       legPhase: Math.random() * TAU,
     };
+    if (boss) {
+      // Mechanic is keyed to the wave (deterministic across runs);
+      // appearance is seeded by run+wave (varies between runs, fixed here).
+      e.mech = mechanicForWave(this.wave).id;
+      e.app = appearanceFor(this.runSeed, this.wave);
+    }
     this.enemies.push(e);
     this.ring(x, y, d.r * (boss ? 5.5 : 3.4), this.mapSkin.ringColor, boss ? 0.6 : 0.4, boss ? 6 : 3);
     this.motes(x, y, boss ? 20 : 8, this.mapSkin.sparkColor, 90, 7);
@@ -922,8 +940,34 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- combat
+  /**
+   * True when a boss is inside a protected mechanic sequence.
+   * EVERY damage source must funnel through this check (hurtEnemy and
+   * rawDamage) so protected bosses can never be worn down or killed.
+   */
+  private protectedBoss(e: Enemy): boolean {
+    if (!isBoss(e.kind) || (e.invulnT ?? 0) <= 0) return false;
+    // clear, quiet rejection feedback — no damage numbers, no hit sound
+    this.spark(e.x, e.y, 4, '#8a93b5', 160, 2);
+    this.ring(e.x, e.y, e.r * 1.4, '#8a93b5', 0.25, 2);
+    return true;
+  }
+
+  /**
+   * Sole HP-reduction path for side effects (DoT ticks, smite, aura, lava…).
+   * Respects protected sequences and performs the kill check itself.
+   */
+  private rawDamage(e: Enemy, dmg: number): boolean {
+    if (e.hp <= 0) return false;
+    if (this.protectedBoss(e)) return false;
+    e.hp -= dmg;
+    if (e.hp <= 0) this.killEnemy(e);
+    return true;
+  }
+
   hurtEnemy(e: Enemy, dmg: number, fromX: number, fromY: number, kb: number, big = false) {
     if (e.hp <= 0) return;
+    if (this.protectedBoss(e)) return;
     e.hp -= dmg;
     e.hitFlash = 1;
     e.squash = 0.55;
@@ -1797,6 +1841,8 @@ export class Game {
       e.hitFlash = Math.max(0, e.hitFlash - dt * 5);
       e.squash = Math.max(0, e.squash - dt * 3);
       e.contactCd = Math.max(0, e.contactCd - dt);
+      if (e.invulnT) e.invulnT = Math.max(0, e.invulnT - dt);
+      const guarded = isBoss(e.kind) && (e.invulnT ?? 0) > 0;
       e.wob += dt * 6;
       const d = dist(e.x, e.y, this.px, this.py) || 1;
       const dx = (this.px - e.x) / d;
@@ -1810,8 +1856,9 @@ export class Game {
           e.state = 'chase';
           e.t = 0;
         }
-      } else if (this.freezeT > 0 || (e.frozenT ?? 0) > 0) {
+      } else if (!guarded && (this.freezeT > 0 || (e.frozenT ?? 0) > 0)) {
         // frozen enemies stay frozen in place (FROST orb or a frost blade)
+        // — protected bosses ignore control effects while a sequence runs
         e.vx *= 1 - 10 * dt;
         e.vy *= 1 - 10 * dt;
         e.x += e.vx * dt;
@@ -2052,9 +2099,13 @@ export class Game {
           }
         }
       } else if (isBoss(e.kind)) {
-        // ── RAGE PHASE: at 50% HP the boss freezes and fires patterns for 7s
-        if (!e.rage && e.hp <= e.maxHp * 0.5 && e.hp > 0) {
+        // ── RAGE PHASE: ONE 7s pattern phase at 50% HP (rageDone guards the
+        //    old bug where the condition re-fired every frame below half HP,
+        //    locking the boss into permanent rage). After it ends the boss
+        //    returns to normal AI with lasting enrage pressure (speed).
+        if (!e.rageDone && !e.rage && e.hp <= e.maxHp * 0.5 && e.hp > 0) {
           e.rage = true;
+          e.rageDone = true;
           e.rageT = 7;
           e.vx = 0;
           e.vy = 0;
@@ -2150,6 +2201,9 @@ export class Game {
             e.state = 'chase';
             e.t = 0;
             e.cd = rand(2, 1);
+            // lasting pressure: the second half stays faster without
+            // re-entering the rage phase or touching HP
+            e.speed *= 1.15;
           }
           // skip normal AI during rage
         } else if (e.kind === 'boss_warden') {
@@ -3251,7 +3305,8 @@ export class Game {
       this.motes(e.x, e.y, 3, '#ff8a3d', 70, 6);
     } else if (el === 'frost') {
       // FROST blades lock the beast solid for a tiered duration
-      const fz = this.swordPower.freeze || 0;
+      // bosses shrug off hard control — mechanics must stay relevant
+      const fz = (this.swordPower.freeze || 0) * (isBoss(e.kind) ? 0.4 : 1);
       if (fz > 0) {
         e.frozenT = Math.max(e.frozenT ?? 0, fz);
         e.vx = 0;
@@ -3274,9 +3329,8 @@ export class Game {
       }
       if (best) {
         this.bolt(e.x, e.y, best.x, best.y, '#bff6ff', 2.4, 18, 0.16);
-        best.hp -= dmg * 0.45;
         best.hitFlash = 1;
-        if (best.hp <= 0) this.killEnemy(best);
+        this.rawDamage(best, dmg * 0.45);
       }
     } else if (el === 'void') {
       // VOID SINGULARITY — rips every nearby beast toward the impact point.
@@ -3295,9 +3349,8 @@ export class Game {
         o.vy = Math.sin(a) * force;
         pulled++;
         if (o.id !== e.id) {
-          o.hp -= dmg * 0.3;
           o.hitFlash = 1;
-          if (o.hp <= 0) this.killEnemy(o);
+          this.rawDamage(o, dmg * 0.3);
         }
       }
       this.ring(cx, cy, 260, '#d46bff', 0.45, 5);
@@ -3308,7 +3361,7 @@ export class Game {
       // HOLY SMITE — a pillar of light lands on the target for bonus damage,
       // splashing anything beside it. Heals you on a big smite.
       const bonus = dmg * 0.75;
-      e.hp -= bonus;
+      this.rawDamage(e, bonus);
       this.bolt(e.x, e.y - 260, e.x, e.y, '#fff3cd', 6, 8, 0.22);
       this.bolt(e.x, e.y - 260, e.x, e.y, '#ffffff', 2.5, 4, 0.22);
       this.ring(e.x, e.y, 120, '#fff3cd', 0.4, 4);
@@ -3317,10 +3370,9 @@ export class Game {
       for (const o of this.enemies) {
         if (o.hp <= 0 || o.id === e.id) continue;
         if (dist(o.x, o.y, e.x, e.y) < 110) {
-          o.hp -= bonus * 0.5;
           o.hitFlash = 1;
           splashed++;
-          if (o.hp <= 0) this.killEnemy(o);
+          this.rawDamage(o, bonus * 0.5);
         }
       }
       if (splashed >= 2 && this.hp < this.maxHp && Math.random() < 0.35) {
@@ -3329,7 +3381,7 @@ export class Game {
         sfx.heal();
         this.emitHud();
       }
-      if (e.hp <= 0) this.killEnemy(e);
+      // kill check already happened inside rawDamage
     }
   }
 
@@ -3375,12 +3427,13 @@ export class Game {
         for (const e of this.enemies) {
           if (e.hp <= 0 || e.state === 'spawn') continue;
           if (dist(e.x, e.y, p.x, p.y) < p.r + e.r) {
-            e.hp -= dmg;
             e.hitFlash = Math.max(e.hitFlash, 0.6);
-            e.burnT = Math.max(e.burnT ?? 0, 1.5);
-            e.burnDmg = Math.max(e.burnDmg ?? 0, dmg * 0.3);
             this.spark(e.x, e.y, 2, '#ff8a3d', 120, 2);
-            if (e.hp <= 0) this.killEnemy(e);
+            if (this.rawDamage(e, dmg)) {
+              // burn only sticks when the hit actually landed
+              e.burnT = Math.max(e.burnT ?? 0, 1.5);
+              e.burnDmg = Math.max(e.burnDmg ?? 0, dmg * 0.3);
+            }
           }
         }
         // in Blade Rush the lava chews through obstacles too
@@ -3399,47 +3452,43 @@ export class Game {
     const auraR = this.swordPower.aura ?? 0;
     for (const e of this.enemies) {
       if (e.hp <= 0) continue;
+      const guarded = isBoss(e.kind) && (e.invulnT ?? 0) > 0;
       e.tickT = (e.tickT ?? 0) + dt;
       const tick = e.tickT >= 0.5;
       if (tick) e.tickT = 0;
       if (e.poisonT && e.poisonT > 0) {
         e.poisonT -= dt;
         if (tick) {
-          e.hp -= e.poisonDmg ?? 1;
-          this.motes(e.x, e.y, 1, '#80ff52', 40, 5);
-          if (e.hp <= 0) {
-            this.killEnemy(e);
-            continue;
-          }
+          if (this.rawDamage(e, e.poisonDmg ?? 1)) this.motes(e.x, e.y, 1, '#80ff52', 40, 5);
+          if (e.hp <= 0) continue;
         }
       }
       if (e.burnT && e.burnT > 0) {
         e.burnT -= dt;
         if (tick) {
-          e.hp -= e.burnDmg ?? 1;
-          this.motes(e.x, e.y, 1, '#ff8a3d', 50, 5);
-          if (e.hp <= 0) {
-            this.killEnemy(e);
-            continue;
-          }
+          if (this.rawDamage(e, e.burnDmg ?? 1)) this.motes(e.x, e.y, 1, '#ff8a3d', 50, 5);
+          if (e.hp <= 0) continue;
         }
       }
       if (e.frozenT && e.frozenT > 0) {
         e.frozenT -= dt;
-        e.vx = 0;
-        e.vy = 0;
-        if (Math.random() < dt * 6) this.spark(e.x, e.y, 1, '#dff3ff', 40, 2);
+        if (!guarded) {
+          e.vx = 0;
+          e.vy = 0;
+          if (Math.random() < dt * 6) this.spark(e.x, e.y, 1, '#dff3ff', 40, 2);
+        }
       } else if (e.chillT && e.chillT > 0) {
         e.chillT -= dt;
-        e.vx *= 1 - 2.4 * dt;
-        e.vy *= 1 - 2.4 * dt;
-        if (Math.random() < dt * 3) this.spark(e.x, e.y, 1, '#bfe9ff', 40, 1.8);
+        if (!guarded) {
+          e.vx *= 1 - 2.4 * dt;
+          e.vy *= 1 - 2.4 * dt;
+          if (Math.random() < dt * 3) this.spark(e.x, e.y, 1, '#bfe9ff', 40, 1.8);
+        }
       }
       if (auraR > 0 && tick && dist(e.x, e.y, this.px, this.py) < auraR) {
-        e.hp -= Math.max(0.5, this.swordPower.dmg * 0.4);
         e.hitFlash = Math.max(e.hitFlash, 0.5);
         this.spark(e.x, e.y, 2, '#ffe9a8', 120, 2);
-        if (e.hp <= 0) this.killEnemy(e);
+        this.rawDamage(e, Math.max(0.5, this.swordPower.dmg * 0.4));
       }
     }
   }
