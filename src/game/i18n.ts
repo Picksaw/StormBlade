@@ -141,6 +141,11 @@ export interface Strings {
   bossDefeated: string;
   /** Display name per encounter mechanic (boss HP bar) — keyed by wave. */
   bossMech: Record<MechanicId, string>;
+  /** Mechanic telegraph cues (short, shown above the boss). */
+  mechGuard: string;
+  mechOpening: string;
+  mechCounter: string;
+  mechBehind: string;
   apkBtn: string;
   apkTitle: string;
   apkSub: string;
@@ -445,6 +450,10 @@ export const STR: Record<Lang, Strings> = {
     boss_sovereign: 'GOD OF THE STORM',
     bossAlert: 'WARNING: BOSS APPROACHING',
     bossDefeated: 'BOSS SLAIN +{n}',
+    mechGuard: 'GUARD',
+    mechOpening: 'OPENING',
+    mechCounter: 'COUNTER',
+    mechBehind: 'BEHIND!',
     bossMech: {
       heavy_strike: 'HEAVY STRIKE',
       double_slash: 'DOUBLE SLASH',
@@ -807,6 +816,10 @@ export const STR: Record<Lang, Strings> = {
     boss_sovereign: 'خدای طوفان',
     bossAlert: 'هشدار: ورود غول قدرتمند',
     bossDefeated: 'شکست غول +{n}',
+    mechGuard: 'دفاع',
+    mechOpening: 'آسیب‌پذیر',
+    mechCounter: 'ضدحمله',
+    mechBehind: 'پشت سرت!',
     bossMech: {
       heavy_strike: 'ضربه سنگین',
       double_slash: 'ضربه دوتایی',

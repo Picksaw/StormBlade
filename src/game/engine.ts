@@ -92,6 +92,16 @@ export interface Enemy {
   app?: BossAppearance;
   /** Protected mechanic sequence: every damage source is rejected while > 0. */
   invulnT?: number;
+  /** Mechanic sub-state: phase index (meaning is per-mechanic). */
+  mechPhase?: number;
+  /** Mechanic phase timer (seconds). */
+  mechT?: number;
+  /** Mechanic scratch flag (e.g. "player was hit during this strike"). */
+  mechFlag?: boolean;
+  /** Active counter window for the player (seconds remaining). */
+  counterT?: number;
+  /** Boss has vanished (teleport) — untargetable and undrawn. */
+  hidden?: boolean;
 }
 
 export interface Particle {
@@ -174,6 +184,19 @@ export interface SpawnMark {
   t: number;
   dur: number;
   kind: EnemyKind;
+}
+
+/** Telegraphed ground danger zone (boss mechanics) — fires after `dur`. */
+export interface DangerZone {
+  x: number;
+  y: number;
+  r: number;
+  t: number;
+  dur: number;
+  dmg: number;
+  /** Owning enemy id — cleared if the boss dies. */
+  owner: number;
+  kind: 'slam';
 }
 
 export interface SideSword {
@@ -445,6 +468,7 @@ export class Game {
 
   enemies: Enemy[] = [];
   projs: Proj[] = [];
+  zones: DangerZone[] = [];
   particles: Particle[] = [];
   rings: Ring[] = [];
   bolts: Bolt[] = [];
@@ -550,6 +574,7 @@ export class Game {
     this.sw.hits.clear();
     this.enemies.length = 0;
     this.projs.length = 0;
+    this.zones.length = 0;
     this.particles.length = 0;
     this.rings.length = 0;
     this.bolts.length = 0;
@@ -929,6 +954,18 @@ export class Game {
       // appearance is seeded by run+wave (varies between runs, fixed here).
       e.mech = mechanicForWave(this.wave).id;
       e.app = appearanceFor(this.runSeed, this.wave);
+      e.mechPhase = 0;
+      e.mechT = 0;
+      e.mechFlag = false;
+      e.counterT = 0;
+      e.hidden = false;
+      // per-mechanic opening timers
+      if (e.mech === 'teleport_behind') e.mechT = rand(4.5, 3.5);
+      else if (e.mech === 'counter_stance') {
+        e.mechT = rand(3.2, 2.4); // initial guard
+        e.invulnT = 0.25;
+        e.cd = 0; // cd doubles as the punish cooldown
+      } else if (e.mech === 'heavy_strike') e.cd = rand(2.6, 1.8);
     }
     this.enemies.push(e);
     this.ring(x, y, d.r * (boss ? 5.5 : 3.4), this.mapSkin.ringColor, boss ? 0.6 : 0.4, boss ? 6 : 3);
@@ -958,7 +995,7 @@ export class Game {
    * Respects protected sequences and performs the kill check itself.
    */
   private rawDamage(e: Enemy, dmg: number): boolean {
-    if (e.hp <= 0) return false;
+    if (e.hp <= 0 || e.hidden) return false;
     if (this.protectedBoss(e)) return false;
     e.hp -= dmg;
     if (e.hp <= 0) this.killEnemy(e);
@@ -966,8 +1003,12 @@ export class Game {
   }
 
   hurtEnemy(e: Enemy, dmg: number, fromX: number, fromY: number, kb: number, big = false) {
-    if (e.hp <= 0) return;
-    if (this.protectedBoss(e)) return;
+    if (e.hp <= 0 || e.hidden) return;
+    if (this.protectedBoss(e)) {
+      // a rejected attack is exactly what the counter-stance boss wants
+      if (e.mech === 'counter_stance') this.counterPunish(e);
+      return;
+    }
     e.hp -= dmg;
     e.hitFlash = 1;
     e.squash = 0.55;
@@ -1018,6 +1059,8 @@ export class Game {
     }
     if (isBossEnemy) {
       this.bossKills++;
+      // mechanic-owned ground markers die with the boss
+      for (let i = this.zones.length - 1; i >= 0; i--) if (this.zones[i].owner === e.id) this.zones.splice(i, 1);
       this.text(e.x, e.y - 48, this.t().bossDefeated.replace('{n}', `${gained}`), '#ffd166', 28);
       for (let i = this.enemies.length - 1; i >= 0; i--) {
         if (!isBoss(this.enemies[i].kind) && this.enemies[i].id !== e.id) {
@@ -1114,6 +1157,7 @@ export class Game {
     this.timeScale = 1;
     // clear all projectiles so you don't die instantly
     this.projs.length = 0;
+    this.zones.length = 0;
     // push nearby enemies away
     for (const e of this.enemies) {
       if (e.hp <= 0) continue;
@@ -1480,6 +1524,7 @@ export class Game {
       this.updateEnemies(dt);
       this.updateElemental(dt);
       this.updateProjectiles(dt);
+      this.updateZones(dt);
       this.updatePickups(dt);
       this.updateOrbs(dt);
       this.updateWaves(dt);
@@ -1719,7 +1764,18 @@ export class Game {
         if (e.hp <= 0 || s.hits.has(e.id)) continue;
         if (segDist(e.x, e.y, px, py, s.x, s.y) < e.r + 16) {
           s.hits.add(e.id);
-          this.hurtEnemy(e, this.dmg(3 + (this.overcharge > 0 ? 2 : 0)), px, py, 170, true);
+          // throwing the sword THROUGH an open counter window = double damage
+          const counter = isBoss(e.kind) && (e.counterT ?? 0) > 0;
+          this.hurtEnemy(e, this.dmg((3 + (this.overcharge > 0 ? 2 : 0)) * (counter ? 2 : 1)), px, py, 170, true);
+          if (counter) {
+            e.counterT = 0;
+            e.mechT = 0; // teleport handler wraps up into the retreat
+            this.text(e.x, e.y - e.r - 30, this.t().mechCounter, '#ffd166', 28);
+            this.shake(0.5);
+            this.flash = 0.3;
+            this.flashColor = '#ffd166';
+            sfx.overcharge();
+          }
           if (this.overcharge > 0) this.chain(e, 3);
         }
       }
@@ -1842,7 +1898,7 @@ export class Game {
       e.squash = Math.max(0, e.squash - dt * 3);
       e.contactCd = Math.max(0, e.contactCd - dt);
       if (e.invulnT) e.invulnT = Math.max(0, e.invulnT - dt);
-      const guarded = isBoss(e.kind) && (e.invulnT ?? 0) > 0;
+      const guarded = isBoss(e.kind) && ((e.invulnT ?? 0) > 0 || e.hidden);
       e.wob += dt * 6;
       const d = dist(e.x, e.y, this.px, this.py) || 1;
       const dx = (this.px - e.x) / d;
@@ -2206,6 +2262,8 @@ export class Game {
             e.speed *= 1.15;
           }
           // skip normal AI during rage
+        } else if (this.updateBossMechanic(e, dt)) {
+          // wave-keyed mechanic owns this frame
         } else if (e.kind === 'boss_warden') {
         if (e.state === 'chase') {
           e.vx += (dx * e.speed - e.vx) * smooth(2.2, dt);
@@ -2426,8 +2484,8 @@ export class Game {
         e.vy = -Math.abs(e.vy) * 0.4;
       }
 
-      // contact damage
-      if (e.state !== 'spawn' && d < e.r + this.pr - 2 && e.contactCd <= 0 && e.kind !== 'wisp') {
+      // contact damage (a vanished boss cannot touch you)
+      if (e.state !== 'spawn' && !e.hidden && d < e.r + this.pr - 2 && e.contactCd <= 0 && e.kind !== 'wisp') {
         e.contactCd = 0.5;
         this.hurtPlayer(e.dmg, e.x, e.y);
         e.vx -= dx * 260;
@@ -2454,6 +2512,276 @@ export class Game {
           b.x += dx * push * mB;
           b.y += dy * push * mB;
         }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- boss mechanics
+  /**
+   * Wave-keyed mechanic dispatch. Returns true when a handler owns the
+   * boss for this frame; false falls through to the legacy chassis AI
+   * (mechanics without a handler keep their original behaviour).
+   */
+  private updateBossMechanic(e: Enemy, dt: number): boolean {
+    switch (e.mech) {
+      case 'heavy_strike':
+        this.mechHeavyStrike(e, dt);
+        return true;
+      case 'counter_stance':
+        this.mechCounterStance(e, dt);
+        return true;
+      case 'teleport_behind':
+        this.mechTeleportBehind(e, dt);
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /** Shared: float toward the player at the boss's speed. */
+  private mechPursue(e: Enemy, dt: number, k = 2.6) {
+    const d = dist(this.px, this.py, e.x, e.y) || 1;
+    const dx = (this.px - e.x) / d;
+    const dy = (this.py - e.y) / d;
+    e.vx += (dx * e.speed - e.vx) * smooth(k, dt);
+    e.vy += (dy * e.speed - e.vy) * smooth(k, dt);
+  }
+
+  /** Shared: damped standstill (wind-ups, recoveries, vanished states). */
+  private mechIdle(e: Enemy, dt: number) {
+    e.vx *= 1 - 5 * dt;
+    e.vy *= 1 - 5 * dt;
+  }
+
+  /* wave 5 — delayed heavy attack with a marked impact zone */
+  private mechHeavyStrike(e: Enemy, dt: number) {
+    if (e.mechPhase === 0) {
+      this.mechPursue(e, dt, 2.4);
+      e.cd -= dt;
+      const d = dist(this.px, this.py, e.x, e.y);
+      if (d < 540 && e.cd <= 0) {
+        e.mechPhase = 1;
+        e.mechT = 1.15;
+        // the zone locks where the player stands NOW — move before it lands
+        this.zones.push({
+          x: clamp(this.px, 130, this.W - 130),
+          y: clamp(this.py, 130, this.H - 130),
+          r: 110,
+          t: 0,
+          dur: 1.15,
+          dmg: e.dmg,
+          owner: e.id,
+          kind: 'slam',
+        });
+        this.ring(this.px, this.py, 110, '#ff4d6d', 0.5, 4);
+        this.text(this.px, this.py - 120, '!', '#ff4d6d', 34);
+        sfx.throwSword();
+      }
+    } else if (e.mechPhase === 1) {
+      // rear back — stationary and freely hittable (the punish window)
+      this.mechIdle(e, dt);
+      e.mechT -= dt;
+      if (e.mechT <= 0) {
+        e.mechPhase = 2;
+        e.mechT = 0.9; // brief recovery while the zone resolves
+        e.cd = rand(3.2, 2.4);
+        this.shake(0.4);
+        sfx.hit();
+      }
+    } else {
+      this.mechIdle(e, dt);
+      e.mechT -= dt;
+      if (e.mechT <= 0) e.mechPhase = 0;
+    }
+  }
+
+  /* wave 25 — guard/opens cycle; punishes careless attacks */
+  private mechCounterStance(e: Enemy, dt: number) {
+    this.mechPursue(e, dt, e.mechPhase === 0 ? 1.6 : 3.0);
+    if (e.cd > 0) e.cd -= dt;
+    e.mechT -= dt;
+    if (e.mechT <= 0) {
+      if (e.mechPhase === 0) {
+        // guard drops → opening!
+        e.mechPhase = 1;
+        e.mechT = rand(2.2, 1.8);
+        e.invulnT = 0;
+        this.text(e.x, e.y - e.r - 26, this.t().mechOpening, '#7dffb2', 24);
+        this.ring(e.x, e.y, e.r * 1.6, '#7dffb2', 0.5, 4);
+        sfx.catchSword();
+      } else {
+        // guard back up
+        e.mechPhase = 0;
+        e.mechT = rand(3.2, 2.4);
+        e.invulnT = 0.25;
+        this.text(e.x, e.y - e.r - 26, this.t().mechGuard, '#9be9ff', 22);
+        this.ring(e.x, e.y, e.r * 1.4, '#9be9ff', 0.4, 4);
+        sfx.ui();
+      }
+    }
+    if (e.mechPhase === 0) e.invulnT = 0.25; // continuously protected while guarding
+  }
+
+  /** Called when a player attack is rejected by a protected boss. */
+  private counterPunish(e: Enemy) {
+    if (e.mech !== 'counter_stance' || e.mechPhase !== 0 || e.cd > 0 || e.hidden) return;
+    e.cd = 1.6;
+    const ang = Math.atan2(this.py - e.y, this.px - e.x);
+    for (const off of [-0.16, 0, 0.16]) {
+      this.projs.push({
+        x: e.x, y: e.y,
+        vx: Math.cos(ang + off) * 300, vy: Math.sin(ang + off) * 300,
+        r: 10, life: 5, t: 0,
+      });
+    }
+    this.text(e.x, e.y - e.r - 26, this.t().mechCounter, '#ff4d6d', 24);
+    this.spark(e.x, e.y, 12, '#9be9ff', 300, 2.6);
+    sfx.throwSword();
+  }
+
+  /* wave 55 — vanish, reappear behind the player, warn, strike, counter window */
+  private mechTeleportBehind(e: Enemy, dt: number) {
+    const fast = e.rageDone ? 0.7 : 1; // enrage tightens the whole cycle
+    switch (e.mechPhase) {
+      case 0: { // breathing chase before the next sequence
+        this.mechPursue(e, dt, 2.8);
+        e.mechT -= dt;
+        if (e.mechT <= 0) {
+          e.mechPhase = 1;
+          e.mechT = 0.4;
+          e.hidden = true;
+          this.ring(e.x, e.y, 90, '#a97bff', 0.5, 5);
+          this.motes(e.x, e.y, 14, '#a97bff', 160, 8);
+          sfx.recall();
+        }
+        break;
+      }
+      case 1: { // vanished — reappear behind the player
+        this.mechIdle(e, dt);
+        e.mechT -= dt;
+        if (e.mechT <= 0) {
+          const bx = this.px - this.aimX * 190;
+          const by = this.py - this.aimY * 190;
+          e.x = clamp(bx, e.r + 10, this.W - e.r - 10);
+          e.y = clamp(by, e.r + 10, this.H - e.r - 10);
+          // never on top of the player
+          const dd = dist(e.x, e.y, this.px, this.py);
+          if (dd < 130) {
+            const a = Math.atan2(e.y - this.py, e.x - this.px);
+            e.x = clamp(this.px + Math.cos(a) * 150, e.r + 10, this.W - e.r - 10);
+            e.y = clamp(this.py + Math.sin(a) * 150, e.r + 10, this.H - e.r - 10);
+          }
+          e.hidden = false;
+          e.mechPhase = 2;
+          e.mechT = 1.0 * fast;
+          // lock the strike direction now — the lane telegraph shows it
+          const ax = this.px - e.x;
+          const ay = this.py - e.y;
+          const al = Math.hypot(ax, ay) || 1;
+          e.aimX = ax / al;
+          e.aimY = ay / al;
+          this.ring(e.x, e.y, 70, '#a97bff', 0.5, 5);
+          this.text(e.x, e.y - e.r - 30, this.t().mechBehind, '#ffd166', 26);
+          sfx.overcharge();
+        }
+        break;
+      }
+      case 2: { // warning — locked direction, visible lane
+        this.mechIdle(e, dt);
+        e.mechT -= dt;
+        if (e.mechT <= 0) {
+          e.mechPhase = 3;
+          e.mechT = 0.35;
+          e.mechFlag = false;
+          e.vx = e.aimX * 760 * (e.rageDone ? 1.2 : 1);
+          e.vy = e.aimY * 760 * (e.rageDone ? 1.2 : 1);
+          this.spark(e.x, e.y, 14, '#ffd166', 320, 2.8);
+          sfx.slash();
+        }
+        break;
+      }
+      case 3: { // lunge — one contact check, then resolve
+        e.mechT -= dt;
+        if (!e.mechFlag && e.contactCd <= 0 && dist(e.x, e.y, this.px, this.py) < e.r + this.pr + 6) {
+          e.mechFlag = true; // player got hit — no counter window
+          e.contactCd = 0.6; // suppress the generic contact hit this lunge
+          this.hurtPlayer(e.dmg, e.x, e.y);
+        }
+        if (e.mechT <= 0) {
+          if (e.mechFlag) {
+            e.mechPhase = 5;
+            e.mechT = 0.35;
+            e.hidden = true;
+            this.motes(e.x, e.y, 12, '#a97bff', 150, 8);
+            sfx.recall();
+          } else {
+            // clean dodge → fair counter window for the sword throw
+            e.mechPhase = 4;
+            e.mechT = 1.4;
+            e.counterT = 1.4;
+            this.mechIdle(e, dt);
+            this.text(e.x, e.y - e.r - 30, this.t().mechCounter, '#ffd166', 26);
+            this.ring(e.x, e.y, e.r * 1.7, '#ffd166', 0.55, 5);
+            sfx.catchSword();
+          }
+        }
+        break;
+      }
+      case 4: { // recovery — counter window open
+        this.mechIdle(e, dt);
+        e.mechT -= dt;
+        e.counterT = Math.max(0, e.mechT);
+        if (e.mechT <= 0) {
+          e.counterT = 0;
+          e.mechPhase = 5;
+          e.mechT = 0.35;
+          e.hidden = true;
+          this.motes(e.x, e.y, 12, '#a97bff', 150, 8);
+          sfx.recall();
+        }
+        break;
+      }
+      default: { // 5 — retreated, reappear at a safe spot, breathe
+        this.mechIdle(e, dt);
+        e.mechT -= dt;
+        if (e.mechT <= 0) {
+          let tx = rand(this.W - 120, 120);
+          let ty = rand(this.H - 120, 120);
+          for (let i = 0; i < 12 && dist(tx, ty, this.px, this.py) < 260; i++) {
+            tx = rand(this.W - 120, 120);
+            ty = rand(this.H - 120, 120);
+          }
+          e.x = clamp(tx, e.r + 10, this.W - e.r - 10);
+          e.y = clamp(ty, e.r + 10, this.H - e.r - 10);
+          e.hidden = false;
+          e.mechPhase = 0;
+          e.mechT = e.rageDone ? rand(3, 2.2) : rand(4.5, 3.5);
+          e.contactCd = 0.4;
+          this.ring(e.x, e.y, 70, '#a97bff', 0.5, 5);
+          sfx.recall();
+        }
+        break;
+      }
+    }
+  }
+
+  /** Telegraphed ground danger zones — fires when its delay elapses. */
+  private updateZones(dt: number) {
+    for (let i = this.zones.length - 1; i >= 0; i--) {
+      const z = this.zones[i];
+      z.t += dt;
+      if (Math.random() < dt * 10) {
+        const a = Math.random() * TAU;
+        this.motes(z.x + Math.cos(a) * z.r, z.y + Math.sin(a) * z.r, 1, '#ff4d6d', 40, 6);
+      }
+      if (z.t >= z.dur) {
+        this.zones.splice(i, 1);
+        this.ring(z.x, z.y, z.r * 1.2, '#ff4d6d', 0.6, 7);
+        this.ring(z.x, z.y, z.r * 0.7, '#ffffff', 0.4, 4);
+        this.spark(z.x, z.y, 22, '#ff8a3d', 380, 3);
+        this.shake(0.55);
+        sfx.hit();
+        if (dist(z.x, z.y, this.px, this.py) < z.r) this.hurtPlayer(z.dmg, z.x, z.y);
       }
     }
   }
@@ -3452,7 +3780,7 @@ export class Game {
     const auraR = this.swordPower.aura ?? 0;
     for (const e of this.enemies) {
       if (e.hp <= 0) continue;
-      const guarded = isBoss(e.kind) && (e.invulnT ?? 0) > 0;
+      const guarded = isBoss(e.kind) && ((e.invulnT ?? 0) > 0 || e.hidden);
       e.tickT = (e.tickT ?? 0) + dt;
       const tick = e.tickT >= 0.5;
       if (tick) e.tickT = 0;
