@@ -154,20 +154,20 @@ t('appearance is cosmetic-only (fixed key set, no stats)', () => {
 
 /* ───────────────────────── 3. HP model ───────────────────────── */
 console.log('boss HP model (BOSS_HP_EXP):');
-t('spawn HP = round(base × swordDmg^0.6) at wave 5', () => {
-  assert.strictEqual(bosses.BOSS_HP_EXP, 0.6);
-  for (const dmg of [1, 2.5, 5.25]) {
+t('spawn HP = round(base × swordDmg^BOSS_HP_EXP) at wave 5', () => {
+  assert.strictEqual(bosses.BOSS_HP_EXP, 0.87);
+  for (const dmg of [1, 2.5, 10]) {
     const g = freshGame();
     g.swordPower = { dmg, blinkCd: 1, slashCd: 1 };
     const b = spawnBoss(g, 5);
-    assert.strictEqual(b.hp, Math.round(45 * Math.pow(dmg, 0.6)), `sword ${dmg}×`);
+    assert.strictEqual(b.hp, Math.round(45 * Math.pow(dmg, bosses.BOSS_HP_EXP)), `sword ${dmg}×`);
     assert.strictEqual(b.mech, 'heavy_strike');
     assert.ok(b.app, 'appearance assigned at spawn');
   }
 });
-t('hit-count bands: basic weapon stays hard, legendary kills ~2× faster', () => {
+t('hit-count bands: every sword gets its own bar, no sword melts a boss', () => {
   const hits = [];
-  for (const dmg of [1, 2.5, 5.25]) {
+  for (const dmg of [1, 2.5, 10]) {
     const g = freshGame();
     g.swordPower = { dmg, blinkCd: 1, slashCd: 1 };
     const b = spawnBoss(g, 5);
@@ -177,8 +177,9 @@ t('hit-count bands: basic weapon stays hard, legendary kills ~2× faster', () =>
   const [basic, mid, legendary] = hits;
   console.log(`    hits to kill (warden, wave 5): ${basic} / ${mid} / ${legendary}`);
   assert.ok(basic >= 18 && basic <= 32, `basic hits ${basic} outside 18–32`);
-  assert.ok(legendary <= Math.floor(basic * 0.65), `legendary ${legendary} not meaningfully faster than basic ${basic}`);
-  assert.ok(legendary >= 6, `legendary ${legendary} trivializes the fight`);
+  assert.ok(basic > mid && mid > legendary, 'stronger blades must still shorten the fight');
+  assert.ok(legendary <= Math.floor(basic * 0.78), `legendary ${legendary} still trivializes the fight vs basic ${basic}`);
+  assert.ok(legendary >= 13, `legendary ${legendary} turns the boss into a damage sponge`);
 });
 
 /* ─────────────────── 4. protected sequences ─────────────────── */
@@ -415,6 +416,313 @@ t('boss death clears its danger zones', () => {
   g.hurtEnemy(b, 999, 0, 0, 0, true);
   assert.ok(b.hp <= 0, 'boss not dead');
   assert.strictEqual(g.zones.length, 0, 'zones survived boss death');
+});
+
+/* ───────────────────── 8. Stage D — full mechanics roster ───────────────────── */
+console.log('stage D mechanics:');
+
+t('HP scaling: weak blades slog, the 10× legend needs a real fight', () => {
+  const hits = (dmg) => {
+    const g = freshGame();
+    g.swordPower = { dmg, blinkCd: 1, slashCd: 1 };
+    const b = spawnBoss(g, 5);
+    return Math.ceil(b.hp / (2 * dmg));
+  };
+  const weak = hits(0.5);
+  const basic = hits(1);
+  const mid = hits(2.5);
+  const max = hits(10);
+  console.log(`    roster hits: 0.5×=${weak} 1×=${basic} 2.5×=${mid} 10×=${max}`);
+  assert.ok(weak > basic, 'weak blade must take longer than the starter');
+  assert.ok(basic > mid && mid > max, 'stronger blades must still shorten the fight');
+  assert.ok(max >= 13 && max <= 20, `10× blade ${max} hits outside 13–20`);
+});
+
+t('all 50 mechanics: 15s idle + strafing sims, no throws, no stuck states', () => {
+  for (let w = 5; w <= 250; w += 5) {
+    const id = bosses.mechanicForWave(w).id;
+    for (const profile of ['idle', 'strafe']) {
+      const g = freshGame();
+      const b = spawnBoss(g, w);
+      assert.strictEqual(b.mech, id, `wave ${w} mechanic`);
+      try {
+        for (let f = 0; f < 900; f++) {
+          const input = fakeInput();
+          if (profile === 'strafe') {
+            input.moveX = Math.sin(f / 30);
+            input.moveY = Math.cos(f / 45);
+          }
+          g.update(1 / 60, input);
+        }
+      } catch (err) {
+        throw new Error(`${id} [${profile}] threw: ${err.message}`);
+      }
+      assert.ok(b.hp > 0, `${id} boss died to a passive player`);
+      assert.ok(Number.isFinite(b.x) && Number.isFinite(b.y), `${id} NaN position`);
+      assert.ok(b.x > -120 && b.x < g.W + 120 && b.y > -120 && b.y < g.H + 120, `${id} out of bounds (${b.x},${b.y})`);
+      const ph = b.mechPhase ?? 0;
+      assert.ok(ph >= 0 && ph <= 9, `${id} stuck in phase ${ph}`);
+      assert.ok(g.zones.length <= 45, `${id} zone leak (${g.zones.length})`);
+      assert.ok(g.enemies.length <= 14, `${id} enemy leak (${g.enemies.length})`);
+      assert.ok(g.projs.length <= 95, `${id} proj leak (${g.projs.length})`);
+      assert.ok(g.hp > 0, `${id} killed a strafing player in 15s`);
+    }
+  }
+});
+
+t('armor_break: plated takes 35% damage, cracked takes 150%', () => {
+  const g = freshGame();
+  const b = spawnBoss(g, 5);
+  b.mech = 'armor_break';
+  b.mechPhase = 0;
+  b.hp = b.maxHp = 10000; // headroom for the multiplier probes
+  let hp0 = b.hp;
+  g.hurtEnemy(b, 100, b.x + 100, b.y, 0);
+  assert.ok(Math.abs((hp0 - b.hp) - 35) < 0.001, `plated took ${hp0 - b.hp}`);
+  b.mechPhase = 1;
+  hp0 = b.hp;
+  g.hurtEnemy(b, 100, b.x + 100, b.y, 0);
+  assert.ok(Math.abs((hp0 - b.hp) - 150) < 0.001, `cracked took ${hp0 - b.hp}`);
+});
+
+t('weak_point_rotation: through the orb = 170%, elsewhere = 30%', () => {
+  const g = freshGame();
+  const b = spawnBoss(g, 5);
+  b.mech = 'weak_point_rotation';
+  b.mechA = 0; // orb due +x
+  b.hp = b.maxHp = 10000;
+  let hp0 = b.hp;
+  g.hurtEnemy(b, 100, b.x + 100, b.y, 0);
+  assert.ok(Math.abs((hp0 - b.hp) - 170) < 0.001, `through orb took ${hp0 - b.hp}`);
+  hp0 = b.hp;
+  g.hurtEnemy(b, 100, b.x - 100, b.y, 0);
+  assert.ok(Math.abs((hp0 - b.hp) - 30) < 0.001, `away from orb took ${hp0 - b.hp}`);
+});
+
+t('shield_guard: frontal arc reduced to 25%, back takes full damage', () => {
+  const g = freshGame();
+  const b = spawnBoss(g, 5);
+  b.mech = 'shield_guard';
+  b.aimX = 1;
+  b.aimY = 0;
+  b.hp = b.maxHp = 10000;
+  let hp0 = b.hp;
+  g.hurtEnemy(b, 100, b.x + 100, b.y, 0);
+  assert.ok(Math.abs((hp0 - b.hp) - 25) < 0.001, `front took ${hp0 - b.hp}`);
+  hp0 = b.hp;
+  g.hurtEnemy(b, 100, b.x - 100, b.y, 0);
+  assert.ok(Math.abs((hp0 - b.hp) - 100) < 0.001, `back took ${hp0 - b.hp}`);
+});
+
+t('healing_phase: heals once; burst cancels it; never re-triggers', () => {
+  const g = freshGame();
+  const b = spawnBoss(g, 5);
+  b.mech = 'healing_phase';
+  b.rageDone = true; // isolate the mechanic from the base rage phase
+  b.hp = b.maxHp * 0.4;
+  let frames = 0;
+  while ((b.mechPhase ?? 0) !== 2 && frames++ < 600) g.update(1 / 60, fakeInput());
+  assert.strictEqual(b.mechPhase, 2, 'channel never started');
+  const heal0 = b.hp;
+  for (let i = 0; i < 30; i++) g.update(1 / 60, fakeInput());
+  assert.ok(b.hp > heal0, 'not healing during the channel');
+  b.mechB = b.maxHp * 0.25; // burst threshold crossed
+  frames = 0;
+  while ((b.mechPhase ?? 0) === 2 && frames++ < 300) g.update(1 / 60, fakeInput());
+  assert.notStrictEqual(b.mechPhase, 2, 'channel not cancelled by burst damage');
+  assert.strictEqual(b.mechA, 1, 'heal must be once-only');
+  b.hp = b.maxHp * 0.2;
+  frames = 0;
+  while (frames++ < 600) g.update(1 / 60, fakeInput());
+  assert.notStrictEqual(b.mechPhase, 2, 're-triggered the heal');
+});
+
+t('reversal: spike windows reflect 15% of damage back at you', () => {
+  const g = freshGame();
+  const b = spawnBoss(g, 5);
+  b.mech = 'reversal';
+  b.mechPhase = 1;
+  b.hp = b.maxHp = 10000;
+  const php0 = g.hp;
+  const bhp0 = b.hp;
+  g.hurtEnemy(b, 100, b.x + 50, b.y, 0);
+  assert.ok(Math.abs((bhp0 - b.hp) - 100) < 0.001, 'boss should take full damage');
+  assert.ok(Math.abs((php0 - g.hp) - 15) < 0.001, `player reflected ${php0 - g.hp}`);
+});
+
+t('throw seal: the blade stays in your hand until it expires', () => {
+  const g = freshGame();
+  spawnBoss(g, 5);
+  g.throwSealT = 1;
+  g.throwSword();
+  assert.strictEqual(g.sw.state, 'held', 'throw went through the seal');
+  g.throwSealT = 0;
+  g.throwSword();
+  assert.notStrictEqual(g.sw.state, 'held', 'throw blocked after the seal expired');
+});
+
+t('projectile_deflection: the boss swats a mid-flight blade', () => {
+  const g = freshGame();
+  const b = spawnBoss(g, 5);
+  b.mech = 'projectile_deflection';
+  b.mechPhase = 1;
+  g.sw.state = 'flying';
+  g.sw.x = b.x - 30;
+  g.sw.y = b.y;
+  g.sw.vx = 400;
+  g.sw.vy = 0;
+  g.sw.hits = new Set();
+  g.sw.travelled = 0;
+  g.sw.maxDist = 500;
+  g.sw.id++;
+  g.sw.trail = [];
+  g.update(1 / 60, fakeInput());
+  assert.strictEqual(g.sw.state, 'returning', 'blade was not deflected');
+});
+
+t('sword_magnetism: the vortex pulls a passing blade off course', () => {
+  const g = freshGame();
+  const b = spawnBoss(g, 5);
+  b.mech = 'sword_magnetism';
+  b.mechPhase = 1;
+  g.sw.state = 'flying';
+  g.sw.x = b.x - 100;
+  g.sw.y = b.y - 90;
+  g.sw.vx = 400;
+  g.sw.vy = 0;
+  g.sw.hits = new Set();
+  g.sw.travelled = 0;
+  g.sw.maxDist = 900;
+  g.sw.id++;
+  g.sw.trail = [];
+  g.update(1 / 60, fakeInput());
+  assert.ok(g.sw.vy > 0, `blade not pulled toward the boss (vy=${g.sw.vy})`);
+});
+
+t('summoned_guards: calls minions up to the cap', () => {
+  const g = freshGame();
+  const b = spawnBoss(g, 5);
+  b.mech = 'summoned_guards';
+  b.mechT = 0.05;
+  let frames = 0;
+  while (g.enemies.length <= 1 && frames++ < 600) g.update(1 / 60, fakeInput());
+  assert.ok(g.enemies.length > 1, 'no minions summoned');
+  frames = 0;
+  while (frames++ < 60 * 20) g.update(1 / 60, fakeInput());
+  assert.ok(g.enemies.length <= 3, `summon cap exceeded (${g.enemies.length})`);
+});
+
+t('clone_combination: killing the twin staggers the boss', () => {
+  const g = freshGame();
+  const b = spawnBoss(g, 5);
+  b.mech = 'clone_combination';
+  let frames = 0;
+  while (!(b.mechIds && b.mechIds.length > 0) && frames++ < 600) g.update(1 / 60, fakeInput());
+  assert.ok(b.mechIds && b.mechIds.length > 0, 'clone never spawned');
+  const clone = g.enemies.find((x) => x.id === b.mechIds[0]);
+  assert.ok(clone && clone.hp > 0, 'clone missing');
+  clone.hp = 1;
+  g.hurtEnemy(clone, 10, clone.x, clone.y, 0);
+  assert.ok(clone.hp <= 0, 'clone survived');
+  assert.strictEqual(b.mechPhase, 4, `boss not staggered (phase ${b.mechPhase})`);
+});
+
+t('arena_confinement: clamps the fight into the shrinking circle', () => {
+  const g = freshGame();
+  const b = spawnBoss(g, 5);
+  b.mech = 'arena_confinement';
+  b.state = 'chase'; // handlers do not run during the spawn state
+  b.mechPhase = 0;
+  b.mechB = 9.0; // deep into the constriction
+  g.px = 40;
+  g.py = 40; // shoved into the corner
+  for (let i = 0; i < 10; i++) g.update(1 / 60, fakeInput());
+  const d = Math.hypot(g.px - g.W / 2, g.py - g.H / 2);
+  assert.ok((b.mechA ?? 0) > 0, 'circle not active');
+  assert.ok(d <= b.mechA + 6, `player outside the circle (${d} > ${b.mechA})`);
+});
+
+t('trap zones: proximity fires, untouched expiry is silent', () => {
+  const g = freshGame();
+  spawnBoss(g, 5);
+  g.enemies.length = 0; // isolate the zone rules
+  g.zones.push({ x: g.px, y: g.py, r: 90, t: 0, dur: 7, dmg: 3, owner: 999, kind: 'trap', arm: 0.3 });
+  const hp0 = g.hp;
+  let frames = 0;
+  while (g.zones.length > 0 && frames++ < 600) g.update(1 / 60, fakeInput());
+  assert.ok(g.hp < hp0, 'proximity trap did not fire on the player');
+  g.zones.push({ x: 60, y: 60, r: 60, t: 0, dur: 0.8, dmg: 3, owner: 999, kind: 'trap', arm: 0.3 });
+  const hp1 = g.hp;
+  frames = 0;
+  while (g.zones.length > 0 && frames++ < 300) g.update(1 / 60, fakeInput());
+  assert.strictEqual(g.hp, hp1, 'untouched trap damaged the player');
+});
+
+t('multi_stage_rage: escalates once at 50% and again at 22%', () => {
+  const g = freshGame();
+  const b = spawnBoss(g, 5);
+  b.mech = 'multi_stage_rage';
+  b.state = 'chase';
+  b.rageDone = true; // the base rage (≤50%) would otherwise pre-empt stage 1
+  b.hp = b.maxHp * 0.49;
+  let frames = 0;
+  while ((b.mechA ?? 0) < 1 && frames++ < 300) g.update(1 / 60, fakeInput());
+  assert.ok((b.mechA ?? 0) >= 1, 'stage 1 never triggered');
+  const speed1 = b.speed;
+  b.hp = b.maxHp * 0.2;
+  frames = 0;
+  while ((b.mechA ?? 0) < 2 && frames++ < 300) g.update(1 / 60, fakeInput());
+  assert.strictEqual(b.mechA, 2, 'stage 2 never triggered');
+  assert.ok(b.speed > speed1 * 1.1, 'stage 2 added no pressure');
+});
+
+t('final_boss: protected phase transitions at 66% and 33%', () => {
+  const g = freshGame();
+  const b = spawnBoss(g, 5);
+  b.mech = 'final_boss';
+  b.state = 'chase';
+  b.rageDone = true; // base rage (≤50%) would pre-empt the stage-3 check
+  b.mechA = 1;
+  b.hp = b.maxHp * 0.65;
+  g.update(1 / 60, fakeInput());
+  assert.strictEqual(b.mechA, 2, 'stage 2 not entered');
+  assert.ok((b.invulnT ?? 0) > 0, 'transition not protected');
+  let frames = 0;
+  while ((b.mechPhase ?? 0) === 6 && frames++ < 300) g.update(1 / 60, fakeInput());
+  assert.notStrictEqual(b.mechPhase, 6, 'transition channel stuck');
+  b.hp = b.maxHp * 0.32;
+  frames = 0;
+  while ((b.mechA ?? 0) < 3 && frames++ < 300) g.update(1 / 60, fakeInput());
+  assert.strictEqual(b.mechA, 3, 'stage 3 not entered');
+});
+
+t('sword_throw: the thrown blade returns to its master', () => {
+  const g = freshGame();
+  const b = spawnBoss(g, 5);
+  b.mech = 'sword_throw';
+  g.projs.push({ x: b.x + 150, y: b.y, vx: 300, vy: 0, r: 12, life: 3, t: 0, back: 0.05, ownerId: b.id });
+  const p = g.projs[g.projs.length - 1];
+  for (let i = 0; i < 30; i++) g.update(1 / 60, fakeInput()); // reverse + full homing arc
+  assert.strictEqual(p.back, undefined, 'blade never reversed');
+  assert.ok(p.vx < 0, `blade not homing back (vx=${p.vx})`);
+});
+
+t('perfect_dodge: blinking through the lunge opens the counter window', () => {
+  const g = freshGame();
+  const b = spawnBoss(g, 5);
+  b.mech = 'perfect_dodge';
+  b.state = 'chase';
+  b.mechPhase = 2;
+  b.mechT = 0.3;
+  b.mechFlag = false;
+  b.contactCd = 0;
+  b.x = g.px + 40;
+  b.y = g.py;
+  g.iframes = 1; // mid-blink
+  let frames = 0;
+  while ((b.mechPhase ?? 0) !== 3 && frames++ < 120) g.update(1 / 60, fakeInput());
+  assert.strictEqual(b.mechPhase, 3, `no perfect trigger (phase ${b.mechPhase})`);
+  assert.ok((b.counterT ?? 0) > 0, 'counter window not armed');
 });
 
 console.log(`\n${passed} assertions passed${process.exitCode ? ' (WITH FAILURES)' : ''}`);
