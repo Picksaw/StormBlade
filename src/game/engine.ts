@@ -94,8 +94,8 @@ export interface Enemy {
   invulnT?: number;
   /** Mechanic sub-state: phase index (meaning is per-mechanic). */
   mechPhase?: number;
-  /** Mechanic phase timer (seconds). */
-  mechT?: number;
+  /** Mechanic phase timer (seconds). Always initialized at spawn. */
+  mechT: number;
   /** Mechanic scratch flag (e.g. "player was hit during this strike"). */
   mechFlag?: boolean;
   /** Counter window for the player (seconds remaining). */
@@ -103,9 +103,9 @@ export interface Enemy {
   /** Boss has vanished (teleport) — untargetable and undrawn. */
   hidden?: boolean;
   /** Mechanic scratch counters (meaning is per-mechanic). */
-  mechA?: number;
-  mechB?: number;
-  mechC?: number;
+  mechA: number;
+  mechB: number;
+  mechC: number;
   /** Ids of mechanic-owned minions/clones (summons, shadows). */
   mechIds?: number[];
   /** Locked strike-lane telegraph timer (seconds). */
@@ -188,6 +188,9 @@ export interface Proj {
   back?: number;
   /** Owner enemy id — after `back`, the blade homes back to them. */
   ownerId?: number;
+  /** Damage on hit — mechanic shots hit at the boss's contact damage
+   *  (legacy chassis shots omit this and keep the classic 1). */
+  dmg?: number;
 }
 
 export interface SpawnMark {
@@ -958,6 +961,10 @@ export class Game {
       score: d.score,
       state: 'spawn',
       t: 0,
+      mechT: 0,
+      mechA: 0,
+      mechB: 0,
+      mechC: 0,
       cd: rand(1.4, 0.4),
       hitFlash: 0,
       angle: Math.atan2(this.py - y, this.px - x),
@@ -2899,7 +2906,7 @@ export class Game {
       this.projs.push({
         x: e.x, y: e.y,
         vx: Math.cos(ang + off) * 300, vy: Math.sin(ang + off) * 300,
-        r: 10, life: 5, t: 0,
+        r: 10, life: 5, t: 0, dmg: e.dmg,
       });
     }
     this.text(e.x, e.y - e.r - 26, this.t().mechCounter, '#ff4d6d', 24);
@@ -2913,6 +2920,11 @@ export class Game {
     switch (e.mechPhase) {
       case 0: { // breathing chase before the next sequence
         this.mechPursue(e, dt, 2.8);
+        // ranged pressure between teleports so walking up is never free
+        if ((e.cd -= dt) <= 0) {
+          e.cd = rand(2.6, 2.0);
+          this.mechShoot(e, Math.atan2(this.py - e.y, this.px - e.x), 340);
+        }
         e.mechT -= dt;
         if (e.mechT <= 0) {
           e.mechPhase = 1;
@@ -2962,8 +2974,8 @@ export class Game {
           e.mechPhase = 3;
           e.mechT = 0.35;
           e.mechFlag = false;
-          e.vx = e.aimX * 760 * (e.rageDone ? 1.2 : 1);
-          e.vy = e.aimY * 760 * (e.rageDone ? 1.2 : 1);
+          e.vx = e.aimX * 1080 * (e.rageDone ? 1.2 : 1);
+          e.vy = e.aimY * 1080 * (e.rageDone ? 1.2 : 1);
           this.spark(e.x, e.y, 14, '#ffd166', 320, 2.8);
           sfx.slash();
         }
@@ -2971,7 +2983,7 @@ export class Game {
       }
       case 3: { // lunge — one contact check, then resolve
         e.mechT -= dt;
-        if (!e.mechFlag && e.contactCd <= 0 && dist(e.x, e.y, this.px, this.py) < e.r + this.pr + 6) {
+        if (!e.mechFlag && e.contactCd <= 0 && dist(e.x, e.y, this.px, this.py) < e.r + this.pr + 44) {
           e.mechFlag = true; // player got hit — no counter window
           e.contactCd = 0.6; // suppress the generic contact hit this lunge
           this.hurtPlayer(e.dmg, e.x, e.y);
@@ -3094,7 +3106,7 @@ export class Game {
 
   private mechShoot(e: Enemy, ang: number, speed = 300, r = 10, life = 5) {
     if (this.projs.length > 90) return;
-    this.projs.push({ x: e.x, y: e.y, vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed, r, life, t: 0 });
+    this.projs.push({ x: e.x, y: e.y, vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed, r, life, t: 0, dmg: e.dmg });
   }
 
   /** Fan of shots centred on the player. */
@@ -3510,6 +3522,17 @@ export class Game {
         const a = Math.random() * TAU;
         e.x = clamp(e.x + Math.cos(a) * rand(150, 90), e.r + 10, this.W - e.r - 10);
         e.y = clamp(e.y + Math.sin(a) * rand(150, 90), e.r + 10, this.H - e.r - 10);
+        // if the hop landed outside strike range, step in so the follow-up
+        // actually threatens (dodge = move out during the 0.2s windup)
+        const reach = e.r + this.pr + 46;
+        const d = dist(e.x, e.y, this.px, this.py);
+        if (d > reach) {
+          const step = Math.min(d - reach + 34, 120);
+          const ux = (this.px - e.x) / (d || 1);
+          const uy = (this.py - e.y) / (d || 1);
+          e.x = clamp(e.x + ux * step, e.r + 10, this.W - e.r - 10);
+          e.y = clamp(e.y + uy * step, e.r + 10, this.H - e.r - 10);
+        }
         e.hidden = false;
         e.mechPhase = 2;
         e.mechT = 0.2;
@@ -3531,7 +3554,7 @@ export class Game {
     this.mechIdle(e, dt);
     if ((e.mechT -= dt) <= 0) {
       e.mechPhase = 0;
-      e.cd = rand(3.2, 2.4);
+      e.cd = rand(2.6, 2.0);
     }
   }
 
@@ -3556,7 +3579,7 @@ export class Game {
             x: e.x, y: e.y,
             vx: Math.cos(ang) * 360, vy: Math.sin(ang) * 360,
             r: 12, life: 3.2, t: 0,
-            back: 1.05, ownerId: e.id,
+            back: 1.05, ownerId: e.id, dmg: e.dmg,
           });
         }
         sfx.throwSword();
@@ -3599,8 +3622,8 @@ export class Game {
     }
     this.mechPursue(e, dt, 2.6);
     if ((e.cd -= dt) <= 0) {
-      e.cd = rand(2.8, 2);
-      if (alive > 0) this.mechFan(e, 3, 0.7, 300);
+      e.cd = rand(2.2, 1.7);
+      if (alive > 0) this.mechFan(e, 4, 0.7, 300);
       else this.mechShoot(e, Math.atan2(this.py - e.y, this.px - e.x), 330);
       sfx.throwSword();
     }
@@ -3892,14 +3915,14 @@ export class Game {
       e.vy *= 1 - 6 * dt;
       e.mechT -= dt;
       if (e.mechT <= 0) {
-        this.mechFan(e, 3, 0.6, 320);
+        this.mechFan(e, 4, 0.6, 320);
         sfx.throwSword();
         e.mechPhase = 0;
       }
       return;
     }
     if ((e.cd -= dt) <= 0) {
-      e.cd = rand(2.8, 2.2);
+      e.cd = rand(2.3, 1.8);
       e.mechPhase = 1;
       e.mechT = 0.35;
       this.ring(e.x, e.y, e.r * 1.5, '#ffd166', 0.3, 3);
@@ -4128,8 +4151,10 @@ export class Game {
         const gap = Math.floor(Math.random() * n);
         for (let i = 0; i < n; i++) {
           if (i === gap) continue; // the safe lane
-          this.mechShoot(e, e.mechA + (i / n) * TAU, 270);
+          this.mechShoot(e, e.mechA + (i / n) * TAU, 280);
         }
+        // aimed snipe punishes running the gap instead of standing in it
+        this.mechShoot(e, Math.atan2(this.py - e.y, this.px - e.x), 360);
         sfx.throwSword();
         e.mechPhase = 2;
         e.mechT = 0.5;
@@ -4246,6 +4271,8 @@ export class Game {
           e.x = clamp(e.x + Math.cos(a) * rand(190, 130), e.r + 10, this.W - e.r - 10);
           e.y = clamp(e.y + Math.sin(a) * rand(190, 130), e.r + 10, this.H - e.r - 10);
           this.ring(e.x, e.y, 56, '#a97bff', 0.4, 4);
+          // snipe on every hop — the chain hurts even before the final lunge
+          this.mechShoot(e, Math.atan2(this.py - e.y, this.px - e.x), 330);
           e.mechA = (e.mechA ?? 0) + 1;
           e.mechT = 0.22;
           sfx.recall();
@@ -4365,7 +4392,7 @@ export class Game {
       e.mechA = r;
       this.mechPursue(e, dt, 2.6);
       if ((e.cd -= dt) <= 0) {
-        e.cd = rand(2.8, 2.1);
+        e.cd = rand(2.1, 1.6);
         this.mechFan(e, 3, 0.7, 310);
         sfx.throwSword();
       }
@@ -4644,7 +4671,7 @@ export class Game {
     }
     e.mechT -= dt;
     if (e.mechT <= 0) {
-      e.mechA = e.mechPhase; // remember the outgoing stance
+      e.mechA = e.mechPhase ?? 0; // remember the outgoing stance
       e.mechPhase = 2;
       e.mechT = 0.7;
       e.invulnT = 0.7; // clean, telegraphed shift
@@ -5090,7 +5117,7 @@ export class Game {
       }
       let dead = p.life <= 0 || p.x < -30 || p.y < -30 || p.x > this.W + 30 || p.y > this.H + 30;
       if (!dead && dist(p.x, p.y, this.px, this.py) < p.r + this.pr - 2) {
-        this.hurtPlayer(1, p.x, p.y);
+        this.hurtPlayer(p.dmg ?? 1, p.x, p.y);
         dead = true;
       }
       // sword deflects projectiles
