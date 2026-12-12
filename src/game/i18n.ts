@@ -146,6 +146,21 @@ export interface Strings {
   mechOpening: string;
   mechCounter: string;
   mechBehind: string;
+  mechHeal: string;
+  mechArmor: string;
+  mechBroken: string;
+  mechDisarm: string;
+  mechSeal: string;
+  mechDisrupt: string;
+  mechPerfect: string;
+  mechFury: string;
+  mechPhase2: string;
+  mechPhase3: string;
+  mechSwitch: string;
+  mechPull: string;
+  mechThorns: string;
+  mechJudgment: string;
+  mechConstrict: string;
   apkBtn: string;
   apkTitle: string;
   apkSub: string;
@@ -454,6 +469,21 @@ export const STR: Record<Lang, Strings> = {
     mechOpening: 'OPENING',
     mechCounter: 'COUNTER',
     mechBehind: 'BEHIND!',
+    mechHeal: 'HEALING',
+    mechArmor: 'ARMORED',
+    mechBroken: 'ARMOR BROKEN',
+    mechDisarm: 'DISARMED',
+    mechSeal: 'THROW SEALED',
+    mechDisrupt: 'SWORD DISRUPTED',
+    mechPerfect: 'PERFECT!',
+    mechFury: 'FURY',
+    mechPhase2: 'PHASE 2',
+    mechPhase3: 'PHASE 3',
+    mechSwitch: 'STANCE SHIFT',
+    mechPull: 'MAGNET',
+    mechThorns: 'SPIKES',
+    mechJudgment: 'JUDGMENT',
+    mechConstrict: 'CLOSING IN',
     bossMech: {
       heavy_strike: 'HEAVY STRIKE',
       double_slash: 'DOUBLE SLASH',
@@ -820,6 +850,21 @@ export const STR: Record<Lang, Strings> = {
     mechOpening: 'آسیب‌پذیر',
     mechCounter: 'ضدحمله',
     mechBehind: 'پشت سرت!',
+    mechHeal: 'درمان',
+    mechArmor: 'زره',
+    mechBroken: 'شکسته',
+    mechDisarm: 'خنثی',
+    mechSeal: 'پرتاب مسدود',
+    mechDisrupt: 'شمشیر مختل',
+    mechPerfect: 'عالی!',
+    mechFury: 'خشم',
+    mechPhase2: 'فاز ۲',
+    mechPhase3: 'فاز ۳',
+    mechSwitch: 'تغییر حالت',
+    mechPull: 'مغناطیس',
+    mechThorns: 'خار',
+    mechJudgment: 'داوری',
+    mechConstrict: 'تنگنا',
     bossMech: {
       heavy_strike: 'ضربه سنگین',
       double_slash: 'ضربه دوتایی',

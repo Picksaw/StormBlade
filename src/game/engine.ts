@@ -98,10 +98,18 @@ export interface Enemy {
   mechT?: number;
   /** Mechanic scratch flag (e.g. "player was hit during this strike"). */
   mechFlag?: boolean;
-  /** Active counter window for the player (seconds remaining). */
+  /** Counter window for the player (seconds remaining). */
   counterT?: number;
   /** Boss has vanished (teleport) — untargetable and undrawn. */
   hidden?: boolean;
+  /** Mechanic scratch counters (meaning is per-mechanic). */
+  mechA?: number;
+  mechB?: number;
+  mechC?: number;
+  /** Ids of mechanic-owned minions/clones (summons, shadows). */
+  mechIds?: number[];
+  /** Locked strike-lane telegraph timer (seconds). */
+  laneT?: number;
 }
 
 export interface Particle {
@@ -176,6 +184,10 @@ export interface Proj {
   r: number;
   life: number;
   t: number;
+  /** Seconds until a returning boss blade reverses toward its owner. */
+  back?: number;
+  /** Owner enemy id — after `back`, the blade homes back to them. */
+  ownerId?: number;
 }
 
 export interface SpawnMark {
@@ -196,7 +208,9 @@ export interface DangerZone {
   dmg: number;
   /** Owning enemy id — cleared if the boss dies. */
   owner: number;
-  kind: 'slam';
+  kind: 'slam' | 'burst' | 'trap' | 'field';
+  /** Trap arm delay (traps only) — harmless until armed. */
+  arm?: number;
 }
 
 export interface SideSword {
@@ -469,6 +483,10 @@ export class Game {
   enemies: Enemy[] = [];
   projs: Proj[] = [];
   zones: DangerZone[] = [];
+  /** Player throw sealed (disarm / weapon challenge) — seconds left. */
+  throwSealT = 0;
+  /** Boss sword-disruption aura — shortens throw reach while > 0. */
+  swordDisruptT = 0;
   particles: Particle[] = [];
   rings: Ring[] = [];
   bolts: Bolt[] = [];
@@ -575,6 +593,8 @@ export class Game {
     this.enemies.length = 0;
     this.projs.length = 0;
     this.zones.length = 0;
+    this.throwSealT = 0;
+    this.swordDisruptT = 0;
     this.particles.length = 0;
     this.rings.length = 0;
     this.bolts.length = 0;
@@ -966,6 +986,12 @@ export class Game {
         e.invulnT = 0.25;
         e.cd = 0; // cd doubles as the punish cooldown
       } else if (e.mech === 'heavy_strike') e.cd = rand(2.6, 1.8);
+      else if (e.mech === 'dual_phase') e.mechT = 6.5;
+      else if (e.mech === 'summoned_guards') e.mechT = 3; // grace before the first call
+      else if (e.mech === 'arena_confinement') {
+        e.mechPhase = 1; // start open, constrict after the grace period
+        e.mechT = 4;
+      }
     }
     this.enemies.push(e);
     this.ring(x, y, d.r * (boss ? 5.5 : 3.4), this.mapSkin.ringColor, boss ? 0.6 : 0.4, boss ? 6 : 3);
@@ -1002,14 +1028,57 @@ export class Game {
     return true;
   }
 
+  /** Damage-taken multiplier from mechanic state (armor, weak points…). */
+  private bossReceiveMult(e: Enemy, fromX: number, fromY: number): number {
+    const phase = e.mechPhase ?? 0;
+    switch (e.mech) {
+      case 'armor_break':
+        if (phase === 0) return 0.35; // plated
+        if (phase === 1) return 1.5; // cracked — the punish window
+        return 1;
+      case 'weak_point_rotation':
+      case 'moving_weak_points': {
+        const atk = Math.atan2(fromY - e.y, fromX - e.x);
+        const off = (a: number) => Math.abs(((atk - a + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+        const hitOrb = off(e.mechA ?? 0) < 1.05 || (e.mech === 'moving_weak_points' && off(e.mechB ?? 0) < 1.05);
+        return hitOrb ? 1.7 : 0.3;
+      }
+      case 'shield_guard': {
+        const atk = Math.atan2(fromY - e.y, fromX - e.x);
+        const face = Math.atan2(e.aimY, e.aimX);
+        const da = Math.abs(((atk - face + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+        return da < 1.22 ? 0.25 : 1; // frontal arc blocks, the back is open
+      }
+      case 'stance_switching':
+        if (phase === 1) return 0.5;
+        if (phase === 2) return 1.3;
+        return 1;
+      case 'overdrive':
+        return phase === 2 ? 1.25 : 1; // glass-cannon fury
+      default:
+        return 1;
+    }
+  }
+
   hurtEnemy(e: Enemy, dmg: number, fromX: number, fromY: number, kb: number, big = false) {
     if (e.hp <= 0 || e.hidden) return;
     if (this.protectedBoss(e)) {
-      // a rejected attack is exactly what the counter-stance boss wants
-      if (e.mech === 'counter_stance') this.counterPunish(e);
+      // a rejected attack is exactly what defensive bosses want
+      if (e.mech === 'counter_stance' || e.mech === 'false_vulnerability' || e.mech === 'parry_duel') this.counterPunish(e);
       return;
     }
-    e.hp -= dmg;
+    let final = dmg;
+    if (isBoss(e.kind)) {
+      final = dmg * this.bossReceiveMult(e, fromX, fromY);
+      // bookkeeping that needs to see incoming damage
+      if (e.mech === 'healing_phase' && (e.mechPhase ?? 0) === 2) e.mechB = (e.mechB ?? 0) + final;
+      if (e.mech === 'armor_break' && (e.mechPhase ?? 0) === 0) e.mechC = (e.mechC ?? 0) + final;
+      // reversal: spiky windows reflect part of the damage back
+      if (e.mech === 'reversal' && (e.mechPhase ?? 0) === 1 && final > 0) this.hurtPlayer(final * 0.15, e.x, e.y);
+      if (final < dmg) this.spark(e.x, e.y, 3, '#9be9ff', 160, 2);
+      else if (final > dmg) this.spark(e.x, e.y, 5, '#ffd166', 240, 2.4);
+    }
+    e.hp -= final;
     e.hitFlash = 1;
     e.squash = 0.55;
     const a = Math.atan2(e.y - fromY, e.x - fromX);
@@ -1028,6 +1097,19 @@ export class Game {
 
   killEnemy(e: Enemy) {
     e.hp = 0;
+    // mechanic-owned minions stagger their boss when destroyed
+    if (!isBoss(e.kind)) {
+      for (const b of this.enemies) {
+        if (b.hp > 0 && b !== e && b.mechIds && b.mechIds.includes(e.id)) {
+          b.mechIds = b.mechIds.filter((id) => id !== e.id);
+          b.mechPhase = 4; // clone/guard handlers treat 4 as their rest
+          b.mechT = Math.max(b.mechT ?? 0, 1.5);
+          b.invulnT = 0;
+          this.text(b.x, b.y - b.r - 30, this.t().mechOpening, '#7dffb2', 24);
+          this.ring(b.x, b.y, b.r * 1.6, '#7dffb2', 0.5, 4);
+        }
+      }
+    }
     this.kills++;
     this.combo++;
     this.bestCombo = Math.max(this.bestCombo, this.combo);
@@ -1158,6 +1240,8 @@ export class Game {
     // clear all projectiles so you don't die instantly
     this.projs.length = 0;
     this.zones.length = 0;
+    this.throwSealT = 0;
+    this.swordDisruptT = 0;
     // push nearby enemies away
     for (const e of this.enemies) {
       if (e.hp <= 0) continue;
@@ -1184,6 +1268,23 @@ export class Game {
   throwSword() {
     const s = this.sw;
     if (s.state !== 'held') return;
+    // disarm / weapon-challenge seal — the blade will not leave your hand
+    if (this.throwSealT > 0) {
+      this.spark(this.px, this.py, 4, '#ff4d6d', 140, 2);
+      return;
+    }
+    // precision counter: the boss snatches a thrown blade out of the air
+    for (const e of this.enemies) {
+      if (e.hp > 0 && !e.hidden && e.mech === 'precision_counter' && (e.mechPhase ?? 0) === 1) {
+        this.throwSealT = 1.2;
+        e.mechT = 0; // leave the ready pose
+        this.text(e.x, e.y - e.r - 26, this.t().mechCounter, '#ff4d6d', 24);
+        this.spark(this.px, this.py, 12, '#ff4d6d', 300, 2.6);
+        this.shake(0.3);
+        sfx.slash();
+        return;
+      }
+    }
     s.state = 'flying';
     s.id++;
     s.hits.clear();
@@ -1406,6 +1507,8 @@ export class Game {
       return;
     }
 
+    if (this.throwSealT > 0) this.throwSealT = Math.max(0, this.throwSealT - dt);
+    if (this.swordDisruptT > 0) this.swordDisruptT = Math.max(0, this.swordDisruptT - dt);
     this.hintT += dt;
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
@@ -1759,6 +1862,23 @@ export class Game {
       s.trail.push({ x: s.x, y: s.y, a: 1 });
       if (s.trail.length > 16) s.trail.shift();
       if (Math.random() < dt * 40) this.spark(s.x, s.y, 1, '#bff6ff', 120, 2);
+      // mechanic hooks: deflection + magnetism (checked before damage)
+      for (const e of this.enemies) {
+        if (e.hp <= 0 || e.hidden) continue;
+        if (e.mech === 'projectile_deflection' && (e.mechPhase ?? 0) === 1 && dist(e.x, e.y, s.x, s.y) < e.r + 46) {
+          s.state = 'returning';
+          s.hits.clear();
+          this.spark(s.x, s.y, 10, '#9be9ff', 300, 2.6);
+          this.text(e.x, e.y - e.r - 26, this.t().mechGuard, '#9be9ff', 22);
+          sfx.slash();
+          break;
+        }
+        if (e.mech === 'sword_magnetism' && (e.mechPhase ?? 0) === 1) {
+          const ma = Math.atan2(e.y - s.y, e.x - s.x);
+          s.vx += Math.cos(ma) * 900 * dt;
+          s.vy += Math.sin(ma) * 900 * dt;
+        }
+      }
       // hit enemies along the segment
       for (const e of this.enemies) {
         if (e.hp <= 0 || s.hits.has(e.id)) continue;
@@ -1788,7 +1908,8 @@ export class Game {
         s.y = clamp(s.y, pad, this.H - pad);
         stop = true;
       }
-      if (s.travelled >= s.maxDist) stop = true;
+      // sword-disruption aura shortens the blade's effective reach
+      if (s.travelled >= (this.swordDisruptT > 0 ? s.maxDist * 0.55 : s.maxDist)) stop = true;
       if (stop) {
         s.state = 'stuck';
         s.stuckT = 0;
@@ -1897,6 +2018,7 @@ export class Game {
       e.hitFlash = Math.max(0, e.hitFlash - dt * 5);
       e.squash = Math.max(0, e.squash - dt * 3);
       e.contactCd = Math.max(0, e.contactCd - dt);
+      if (e.laneT) e.laneT = Math.max(0, e.laneT - dt);
       if (e.invulnT) e.invulnT = Math.max(0, e.invulnT - dt);
       const guarded = isBoss(e.kind) && ((e.invulnT ?? 0) > 0 || e.hidden);
       e.wob += dt * 6;
@@ -2524,14 +2646,160 @@ export class Game {
    */
   private updateBossMechanic(e: Enemy, dt: number): boolean {
     switch (e.mech) {
+      // Tier 1 — fundamental combat (waves 5–50)
       case 'heavy_strike':
         this.mechHeavyStrike(e, dt);
+        return true;
+      case 'double_slash':
+        this.mechDoubleSlash(e, dt);
+        return true;
+      case 'shield_guard':
+        this.mechShieldGuard(e, dt);
+        return true;
+      case 'charging_attack':
+        this.mechChargingAttack(e, dt);
         return true;
       case 'counter_stance':
         this.mechCounterStance(e, dt);
         return true;
+      case 'ground_slam':
+        this.mechGroundSlam(e, dt);
+        return true;
+      case 'quick_combo':
+        this.mechQuickCombo(e, dt);
+        return true;
+      case 'healing_phase':
+        this.mechHealingPhase(e, dt);
+        return true;
+      case 'rotating_attack':
+        this.mechRotatingAttack(e, dt);
+        return true;
+      case 'rage_transformation':
+        this.mechRageTransformation(e, dt);
+        return true;
+      // Tier 2 — positioning and reactions (waves 55–100)
       case 'teleport_behind':
         this.mechTeleportBehind(e, dt);
+        return true;
+      case 'fake_teleport':
+        this.mechFakeTeleport(e, dt);
+        return true;
+      case 'sword_throw':
+        this.mechSwordThrow(e, dt);
+        return true;
+      case 'shadow_clone':
+        this.mechShadowClone(e, dt);
+        return true;
+      case 'trap_placement':
+        this.mechTrapPlacement(e, dt);
+        return true;
+      case 'disarming_strike':
+        this.mechDisarmingStrike(e, dt);
+        return true;
+      case 'dash_combo':
+        this.mechDashCombo(e, dt);
+        return true;
+      case 'vanishing_attack':
+        this.mechVanishingAttack(e, dt);
+        return true;
+      case 'delayed_explosion':
+        this.mechDelayedExplosion(e, dt);
+        return true;
+      case 'multi_stage_rage':
+        this.mechMultiStageRage(e, dt);
+        return true;
+      // Tier 3 — combat mastery (waves 105–150)
+      case 'parry_duel':
+        this.mechParryDuel(e, dt);
+        return true;
+      case 'mirror_fighter':
+        this.mechMirrorFighter(e, dt);
+        return true;
+      case 'armor_break':
+        this.mechArmorBreak(e, dt);
+        return true;
+      case 'weapon_disruption':
+        this.mechWeaponDisruption(e, dt);
+        return true;
+      case 'arena_hazards':
+        this.mechArenaHazards(e, dt);
+        return true;
+      case 'berserker_rush':
+        this.mechBerserkerRush(e, dt);
+        return true;
+      case 'counter_counter':
+        this.mechCounterCounter(e, dt);
+        return true;
+      case 'attack_directions':
+        this.mechAttackDirections(e, dt);
+        return true;
+      case 'weak_point_rotation':
+        this.mechWeakPointRotation(e, dt);
+        return true;
+      case 'adaptive_rage':
+        this.mechAdaptiveRage(e, dt);
+        return true;
+      // Tier 4 — elite combat (waves 155–200)
+      case 'delayed_attacks':
+        this.mechDelayedAttacks(e, dt);
+        return true;
+      case 'teleport_chain':
+        this.mechTeleportChain(e, dt);
+        return true;
+      case 'sword_magnetism':
+        this.mechSwordMagnetism(e, dt);
+        return true;
+      case 'false_vulnerability':
+        this.mechFalseVulnerability(e, dt);
+        return true;
+      case 'arena_confinement':
+        this.mechArenaConfinement(e, dt);
+        return true;
+      case 'projectile_deflection':
+        this.mechProjectileDeflection(e, dt);
+        return true;
+      case 'summoned_guards':
+        this.mechSummonedGuards(e, dt);
+        return true;
+      case 'stance_switching':
+        this.mechStanceSwitching(e, dt);
+        return true;
+      case 'precision_counter':
+        this.mechPrecisionCounter(e, dt);
+        return true;
+      case 'overdrive':
+        this.mechOverdrive(e, dt);
+        return true;
+      // Tier 5 — master encounters (waves 205–250)
+      case 'attack_prediction':
+        this.mechAttackPrediction(e, dt);
+        return true;
+      case 'reversal':
+        this.mechReversal(e, dt);
+        return true;
+      case 'dual_phase':
+        this.mechDualPhase(e, dt);
+        return true;
+      case 'moving_weak_points':
+        this.mechMovingWeakPoints(e, dt);
+        return true;
+      case 'clone_combination':
+        this.mechCloneCombination(e, dt);
+        return true;
+      case 'perfect_dodge':
+        this.mechPerfectDodge(e, dt);
+        return true;
+      case 'arena_transformation':
+        this.mechArenaTransformation(e, dt);
+        return true;
+      case 'weapon_challenge':
+        this.mechWeaponChallenge(e, dt);
+        return true;
+      case 'final_judgment':
+        this.mechFinalJudgment(e, dt);
+        return true;
+      case 'final_boss':
+        this.mechFinalBoss(e, dt);
         return true;
       default:
         return false;
@@ -2674,6 +2942,7 @@ export class Game {
           e.hidden = false;
           e.mechPhase = 2;
           e.mechT = 1.0 * fast;
+          e.laneT = e.mechT; // strike-lane telegraph for the warning
           // lock the strike direction now — the lane telegraph shows it
           const ax = this.px - e.x;
           const ay = this.py - e.y;
@@ -2765,24 +3034,2031 @@ export class Game {
     }
   }
 
-  /** Telegraphed ground danger zones — fires when its delay elapses. */
+  /** Telegraphed ground danger zones — slam/burst fire on delay, traps on
+   *  proximity after arming, fields burn while the player stands inside. */
   private updateZones(dt: number) {
     for (let i = this.zones.length - 1; i >= 0; i--) {
       const z = this.zones[i];
       z.t += dt;
+      if (z.kind === 'field') {
+        if (Math.random() < dt * 8) {
+          const a = Math.random() * TAU;
+          this.motes(z.x + Math.cos(a) * z.r, z.y + Math.sin(a) * z.r, 1, '#ff8a3d', 40, 7);
+        }
+        if (dist(z.x, z.y, this.px, this.py) < z.r && Math.random() < dt * 2.2) {
+          this.hurtPlayer(z.dmg, z.x, z.y);
+        }
+        if (z.t >= z.dur) this.zones.splice(i, 1);
+        continue;
+      }
+      if (z.kind === 'trap') {
+        const armed = z.t >= (z.arm ?? 0.45);
+        if (armed && dist(z.x, z.y, this.px, this.py) < z.r) {
+          this.fireZone(z);
+          this.zones.splice(i, 1);
+        } else if (z.t >= z.dur) {
+          // expired without triggering — a quiet poof, no damage
+          this.motes(z.x, z.y, 4, '#a97bff', 70, 5);
+          this.zones.splice(i, 1);
+        }
+        continue;
+      }
       if (Math.random() < dt * 10) {
         const a = Math.random() * TAU;
         this.motes(z.x + Math.cos(a) * z.r, z.y + Math.sin(a) * z.r, 1, '#ff4d6d', 40, 6);
       }
       if (z.t >= z.dur) {
+        this.fireZone(z);
         this.zones.splice(i, 1);
-        this.ring(z.x, z.y, z.r * 1.2, '#ff4d6d', 0.6, 7);
-        this.ring(z.x, z.y, z.r * 0.7, '#ffffff', 0.4, 4);
-        this.spark(z.x, z.y, 22, '#ff8a3d', 380, 3);
-        this.shake(0.55);
-        sfx.hit();
-        if (dist(z.x, z.y, this.px, this.py) < z.r) this.hurtPlayer(z.dmg, z.x, z.y);
       }
+    }
+  }
+
+  /** Resolve a slam/burst/trap zone: FX + damage if the player is inside. */
+  private fireZone(z: DangerZone) {
+    this.ring(z.x, z.y, z.r * 1.2, z.kind === 'burst' ? '#ff8a3d' : '#ff4d6d', 0.6, 7);
+    this.ring(z.x, z.y, z.r * 0.7, '#ffffff', 0.4, 4);
+    this.spark(z.x, z.y, 22, '#ff8a3d', 380, 3);
+    this.shake(0.55);
+    sfx.hit();
+    if (dist(z.x, z.y, this.px, this.py) < z.r) this.hurtPlayer(z.dmg, z.x, z.y);
+  }
+
+  // ------------------------------------------------- shared mechanic tools
+  /** Aim the boss at the player (unit vector). */
+  private mechFace(e: Enemy) {
+    const d = dist(this.px, this.py, e.x, e.y) || 1;
+    e.aimX = (this.px - e.x) / d;
+    e.aimY = (this.py - e.y) / d;
+  }
+
+  private mechShoot(e: Enemy, ang: number, speed = 300, r = 10, life = 5) {
+    if (this.projs.length > 90) return;
+    this.projs.push({ x: e.x, y: e.y, vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed, r, life, t: 0 });
+  }
+
+  /** Fan of shots centred on the player. */
+  private mechFan(e: Enemy, n: number, spread: number, speed = 300) {
+    const base = Math.atan2(this.py - e.y, this.px - e.x);
+    for (let i = 0; i < n; i++) {
+      const k = n === 1 ? 0 : i / (n - 1) - 0.5;
+      this.mechShoot(e, base + k * spread, speed);
+    }
+  }
+
+  /** Radial ring of shots. */
+  private mechRingShots(e: Enemy, n: number, speed = 260, off = 0) {
+    for (let i = 0; i < n; i++) this.mechShoot(e, (i / n) * TAU + off, speed);
+  }
+
+  /** One-shot melee contact check (suppresses the generic contact hit). */
+  private mechMeleeHit(e: Enemy, reach: number, dmgMul = 1): boolean {
+    if (e.state === 'spawn' || e.contactCd > 0) return false;
+    if (dist(e.x, e.y, this.px, this.py) < reach) {
+      e.contactCd = 0.55;
+      this.hurtPlayer(e.dmg * dmgMul, e.x, e.y);
+      return true;
+    }
+    return false;
+  }
+
+  private mechBurst(x: number, y: number, r: number, dur: number, dmg: number, owner: number) {
+    if (this.zones.length > 40) return;
+    this.zones.push({ x, y, r, t: 0, dur, dmg, owner, kind: 'burst' });
+  }
+
+  private mechTrap(x: number, y: number, r: number, dur: number, dmg: number, owner: number) {
+    if (this.zones.length > 40) return;
+    this.zones.push({ x, y, r, t: 0, dur, dmg, owner, kind: 'trap', arm: 0.45 });
+  }
+
+  private mechField(x: number, y: number, r: number, dur: number, dmg: number, owner: number) {
+    if (this.zones.length > 40) return;
+    this.zones.push({ x, y, r, t: 0, dur, dmg, owner, kind: 'field' });
+  }
+
+  /** Alive count of the boss's mechanic-owned minions (prunes dead ids). */
+  private mechAlive(e: Enemy): number {
+    if (!e.mechIds || e.mechIds.length === 0) return 0;
+    let n = 0;
+    const alive: number[] = [];
+    for (const id of e.mechIds) {
+      const m = this.enemies.find((x) => x.id === id);
+      if (m && m.hp > 0) {
+        n++;
+        alive.push(id);
+      }
+    }
+    e.mechIds = alive;
+    return n;
+  }
+
+  /** Spawn a mechanic-owned minion (clone/guard); returns its id or -1. */
+  private mechMinion(e: Enemy, kind: EnemyKind, hpFrac: number): number {
+    if (this.enemies.length >= 10) return -1;
+    const before = this.enemies.length;
+    const a = Math.random() * TAU;
+    this.spawnEnemy(kind, clamp(e.x + Math.cos(a) * 120, 60, this.W - 60), clamp(e.y + Math.sin(a) * 120, 60, this.H - 60));
+    const m = this.enemies[before];
+    m.hp = m.maxHp = Math.max(6, Math.round(e.maxHp * hpFrac));
+    m.dmg = Math.max(1, e.dmg - 1);
+    e.mechIds = e.mechIds ?? [];
+    e.mechIds.push(m.id);
+    return m.id;
+  }
+
+  /* ───────────────────────── Tier 1 (waves 5–50) ───────────────────────── */
+
+  /* double_slash — two quick sword swings with a beat between them */
+  private mechDoubleSlash(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.6);
+      if ((e.cd -= dt) <= 0) {
+        e.mechPhase = 1;
+        e.mechT = 0.28;
+        this.mechFace(e);
+      }
+      return;
+    }
+    if (phase === 1 || phase === 3) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        this.mechMeleeHit(e, e.r + this.pr + 44);
+        this.spark(e.x + e.aimX * e.r, e.y + e.aimY * e.r, 10, '#ffffff', 320, 2.6, 1.2, Math.atan2(e.aimY, e.aimX));
+        sfx.slash();
+        e.mechPhase = phase + 1;
+        e.mechT = phase === 1 ? 0.18 : 0.75;
+      }
+      return;
+    }
+    if (phase === 2) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 3;
+        e.mechT = 0.22;
+        this.mechFace(e);
+      }
+      return;
+    }
+    this.mechIdle(e, dt);
+    if ((e.mechT -= dt) <= 0) {
+      e.mechPhase = 0;
+      e.cd = rand(3, 2.2);
+    }
+  }
+
+  /* shield_guard — frontal arc heavily reduced; flank it for full damage */
+  private mechShieldGuard(e: Enemy, dt: number) {
+    if ((e.cd -= dt) <= 0) {
+      e.cd = rand(4.4, 3.4);
+      e.mechPhase = 1;
+      e.mechT = 1.8;
+      this.text(e.x, e.y - e.r - 26, this.t().mechOpening, '#7dffb2', 24);
+      this.ring(e.x, e.y, e.r * 1.6, '#7dffb2', 0.5, 4);
+      sfx.catchSword();
+      return;
+    }
+    if (e.mechPhase === 1) {
+      this.mechPursue(e, dt, 3.0);
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 0;
+        this.text(e.x, e.y - e.r - 26, this.t().mechGuard, '#9be9ff', 22);
+        this.ring(e.x, e.y, e.r * 1.4, '#9be9ff', 0.4, 4);
+        sfx.ui();
+      }
+      return;
+    }
+    // guarding: crawl toward the player, but the shield (aim) only turns slowly
+    if (!e.aimX && !e.aimY) this.mechFace(e);
+    this.mechPursue(e, dt, 1.5);
+    const target = Math.atan2(this.py - e.y, this.px - e.x);
+    const cur = Math.atan2(e.aimY, e.aimX);
+    const da = ((target - cur + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+    const turn = cur + clamp(da, -1.1 * dt, 1.1 * dt);
+    e.aimX = Math.cos(turn);
+    e.aimY = Math.sin(turn);
+  }
+
+  /* charging_attack — telegraphed rush across the arena, stunned after */
+  private mechChargingAttack(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.4);
+      if ((e.cd -= dt) <= 0 && dist(this.px, this.py, e.x, e.y) < 520) {
+        e.mechPhase = 1;
+        e.mechT = 0.65;
+        this.mechFace(e);
+        e.laneT = 0.65;
+        this.text(e.x, e.y - e.r - 30, '!', '#ff4d6d', 34);
+        sfx.throwSword();
+      }
+      return;
+    }
+    if (phase === 1) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 2;
+        e.mechT = 0.55;
+        e.vx = e.aimX * 950;
+        e.vy = e.aimY * 950;
+        this.spark(e.x, e.y, 14, '#ffd166', 340, 2.8);
+        sfx.slash();
+      }
+      return;
+    }
+    if (phase === 2) {
+      e.mechT -= dt;
+      this.mechMeleeHit(e, e.r + this.pr + 34);
+      if (e.x < e.r + 6 || e.x > this.W - e.r - 6 || e.y < e.r + 6 || e.y > this.H - e.r - 6) {
+        e.vx *= 0.2;
+        e.vy *= 0.2;
+        this.shake(0.4);
+        this.spark(e.x, e.y, 16, '#ff8a3d', 300, 3);
+        e.mechT = 0;
+      }
+      if (e.mechT <= 0) {
+        e.vx = 0;
+        e.vy = 0;
+        e.mechPhase = 3;
+        e.mechT = 1.2;
+        this.text(e.x, e.y - e.r - 26, this.t().mechOpening, '#7dffb2', 24);
+      }
+      return;
+    }
+    this.mechIdle(e, dt);
+    if ((e.mechT -= dt) <= 0) {
+      e.mechPhase = 0;
+      e.cd = rand(3.4, 2.6);
+    }
+  }
+
+  /* ground_slam — leaping AoE: a ring marks the impact, then it lands */
+  private mechGroundSlam(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 1) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 2;
+        e.mechT = 0.9;
+        this.shake(0.5);
+        sfx.hit();
+      }
+      return;
+    }
+    if (phase === 2) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 0;
+        e.cd = rand(3.2, 2.4);
+      }
+      return;
+    }
+    this.mechPursue(e, dt, 2.4);
+    if ((e.cd -= dt) <= 0 && dist(this.px, this.py, e.x, e.y) < 420) {
+      e.mechPhase = 1;
+      e.mechT = 0.7;
+      this.zones.push({ x: e.x, y: e.y, r: 170, t: 0, dur: 0.7, dmg: e.dmg, owner: e.id, kind: 'slam' });
+      this.ring(e.x, e.y, 170, '#ff4d6d', 0.5, 4);
+      this.text(e.x, e.y - e.r - 40, '!', '#ff4d6d', 34);
+      sfx.throwSword();
+    }
+  }
+
+  /* quick_combo — jab, jab, sweep: short winds, tiny gaps */
+  private mechQuickCombo(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 3.2);
+      if ((e.cd -= dt) <= 0) {
+        e.mechPhase = 1;
+        e.mechT = 0.14;
+        this.mechFace(e);
+      }
+      return;
+    }
+    if (phase === 1 || phase === 3 || phase === 5) {
+      this.mechIdle(e, dt);
+      if (phase >= 3) this.mechFace(e);
+      if ((e.mechT -= dt) <= 0) {
+        const sweep = phase === 5;
+        this.mechMeleeHit(e, e.r + this.pr + (sweep ? 55 : 30), sweep ? 1.2 : 1);
+        this.spark(e.x + e.aimX * e.r, e.y + e.aimY * e.r, 8, '#ffffff', 300, 2.4, 1.2, Math.atan2(e.aimY, e.aimX));
+        sfx.slash();
+        e.mechPhase = phase + 1;
+        e.mechT = sweep ? 0.9 : 0.12;
+      }
+      return;
+    }
+    this.mechIdle(e, dt);
+    if (phase === 4) this.mechFace(e);
+    if ((e.mechT -= dt) <= 0) {
+      if (phase === 6) {
+        e.mechPhase = 0;
+        e.cd = rand(2.6, 2);
+      } else {
+        e.mechPhase = phase + 1;
+        e.mechT = phase === 2 ? 0.14 : 0.2;
+        this.mechFace(e);
+      }
+    }
+  }
+
+  /* healing_phase — one channel at half health; burst it to cancel */
+  private mechHealingPhase(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.4);
+      if ((e.cd -= dt) <= 0) e.cd = rand(3, 2.2);
+      if (e.hp < e.maxHp * 0.5 && (e.mechA ?? 0) === 0) {
+        e.mechA = 1; // only ever once per fight
+        e.mechPhase = 2;
+        e.mechT = 3;
+        e.mechB = 0; // accumulated burst damage
+        this.text(e.x, e.y - e.r - 34, this.t().mechHeal, '#7dffb2', 26);
+        this.ring(e.x, e.y, e.r * 1.8, '#7dffb2', 0.6, 5);
+        sfx.catchSword();
+      }
+      return;
+    }
+    if (phase === 2) {
+      // channel: stationary heal-over-time; damage race, interruptible
+      this.mechIdle(e, dt);
+      e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.1 * dt);
+      if (Math.random() < dt * 14) this.motes(e.x + rand(30, -30), e.y + rand(20, -40), 1, '#7dffb2', 60, 6);
+      e.mechT -= dt;
+      if ((e.mechB ?? 0) > e.maxHp * 0.2 || e.mechT <= 0) {
+        const cancelled = (e.mechB ?? 0) > e.maxHp * 0.2;
+        e.mechPhase = cancelled ? 3 : 0;
+        e.mechT = cancelled ? 1.4 : 0;
+        e.cd = rand(3, 2.2);
+        if (cancelled) {
+          this.text(e.x, e.y - e.r - 30, this.t().mechOpening, '#7dffb2', 24);
+          this.ring(e.x, e.y, e.r * 1.5, '#ffffff', 0.4, 4);
+        }
+        sfx.ui();
+      }
+      return;
+    }
+    if (phase === 3) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) e.mechPhase = 0;
+      return;
+    }
+    this.mechPursue(e, dt, 2.4);
+  }
+
+  /* rotating_attack — spinning blade storm with rotating shots */
+  private mechRotatingAttack(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.4);
+      if ((e.cd -= dt) <= 0) {
+        e.mechPhase = 1;
+        e.mechT = 3;
+        e.mechB = 0;
+        this.ring(e.x, e.y, e.r * 2, '#ffd166', 0.5, 5);
+        sfx.overcharge();
+      }
+      return;
+    }
+    if (phase === 1) {
+      e.mechT -= dt;
+      e.angle += dt * 9; // visible spin (render follows e.angle)
+      this.mechPursue(e, dt, 1.2);
+      if (e.contactCd <= 0 && e.state !== 'spawn' && dist(e.x, e.y, this.px, this.py) < e.r + this.pr + 40) {
+        e.contactCd = 0.7;
+        this.hurtPlayer(e.dmg, e.x, e.y);
+      }
+      e.mechB = (e.mechB ?? 0) + dt;
+      if (e.mechB >= 0.45) {
+        e.mechB = 0;
+        this.mechRingShots(e, 6, 250, e.wob);
+        e.wob += 0.5;
+        sfx.throwSword();
+      }
+      if (e.mechT <= 0) {
+        e.mechPhase = 2;
+        e.mechT = 1.1;
+        this.text(e.x, e.y - e.r - 26, this.t().mechOpening, '#7dffb2', 24);
+      }
+      return;
+    }
+    this.mechIdle(e, dt);
+    if ((e.mechT -= dt) <= 0) {
+      e.mechPhase = 0;
+      e.cd = rand(3.4, 2.6);
+    }
+  }
+
+  /* rage_transformation — a protected roar at half health, then fury */
+  private mechRageTransformation(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.6);
+      if ((e.cd -= dt) <= 0) e.cd = rand(3, 2.2);
+      if (e.hp < e.maxHp * 0.55 && (e.mechA ?? 0) === 0) {
+        e.mechA = 1;
+        e.mechPhase = 1;
+        e.mechT = 1.4;
+        e.invulnT = 1.4; // telegraphed protected channel — not bypassable
+        this.text(e.x, e.y - e.r - 40, this.t().mechFury, '#ff4d6d', 30);
+        this.ring(e.x, e.y, e.r * 3, '#ff4d6d', 0.8, 8);
+        this.shake(0.7);
+        sfx.overcharge();
+      }
+      return;
+    }
+    if (phase === 1) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        e.speed *= 1.2;
+        e.mechPhase = 2;
+        e.cd = rand(1.6, 1.2);
+        this.motes(e.x, e.y, 20, '#ff4d6d', 200, 8);
+      }
+      return;
+    }
+    this.mechPursue(e, dt, 3.2);
+    if ((e.cd -= dt) <= 0) {
+      e.cd = rand(1.7, 1.3);
+      this.mechFan(e, 5, 1.1, 320);
+      sfx.throwSword();
+    }
+  }
+
+  /* ───────────────────────── Tier 2 (waves 55–100) ───────────────────────── */
+
+  /* fake_teleport — a short hop with no warning ring, then a quick strike */
+  private mechFakeTeleport(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.6);
+      if ((e.cd -= dt) <= 0) {
+        e.mechPhase = 1;
+        e.mechT = 0.35;
+        e.hidden = true;
+        this.motes(e.x, e.y, 8, '#3a2f55', 120, 7);
+        sfx.recall();
+      }
+      return;
+    }
+    if (phase === 1) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        // short random hop — deliberately NOT behind the player, no ring
+        const a = Math.random() * TAU;
+        e.x = clamp(e.x + Math.cos(a) * rand(150, 90), e.r + 10, this.W - e.r - 10);
+        e.y = clamp(e.y + Math.sin(a) * rand(150, 90), e.r + 10, this.H - e.r - 10);
+        e.hidden = false;
+        e.mechPhase = 2;
+        e.mechT = 0.2;
+        this.mechFace(e);
+      }
+      return;
+    }
+    if (phase === 2) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        this.mechMeleeHit(e, e.r + this.pr + 46);
+        this.spark(e.x, e.y, 10, '#a97bff', 300, 2.6);
+        sfx.slash();
+        e.mechPhase = 3;
+        e.mechT = 0.8;
+      }
+      return;
+    }
+    this.mechIdle(e, dt);
+    if ((e.mechT -= dt) <= 0) {
+      e.mechPhase = 0;
+      e.cd = rand(3.2, 2.4);
+    }
+  }
+
+  /* sword_throw — the boss hurls its blade; it flies out, then returns */
+  private mechSwordThrow(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.4);
+      if ((e.cd -= dt) <= 0) {
+        e.mechPhase = 1;
+        e.mechT = 0.45;
+        this.mechFace(e);
+      }
+      return;
+    }
+    if (phase === 1) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        const ang = Math.atan2(this.py - e.y, this.px - e.x);
+        if (this.projs.length < 90) {
+          this.projs.push({
+            x: e.x, y: e.y,
+            vx: Math.cos(ang) * 360, vy: Math.sin(ang) * 360,
+            r: 12, life: 3.2, t: 0,
+            back: 1.05, ownerId: e.id,
+          });
+        }
+        sfx.throwSword();
+        e.mechPhase = 2;
+        e.mechT = 2.4;
+      }
+      return;
+    }
+    if (phase === 2) {
+      this.mechPursue(e, dt, 1.6);
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 3;
+        e.mechT = 0.7;
+      }
+      return;
+    }
+    this.mechIdle(e, dt); // catch/recover — punish window
+    if ((e.mechT -= dt) <= 0) {
+      e.mechPhase = 0;
+      e.cd = rand(3, 2.2);
+    }
+  }
+
+  /* shadow_clone — a decoy twin harasses while the boss keeps firing */
+  private mechShadowClone(e: Enemy, dt: number) {
+    if ((e.mechPhase ?? 0) === 4) {
+      // staggered rest after the clone died
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) e.mechPhase = 0;
+      return;
+    }
+    let alive = this.mechAlive(e);
+    if (alive === 0) {
+      e.mechC = (e.mechC ?? 0) - dt;
+      if (e.mechC <= 0) {
+        this.mechMinion(e, 'phantom', 0.16);
+        e.mechC = 6;
+        alive = this.mechAlive(e);
+      }
+    }
+    this.mechPursue(e, dt, 2.6);
+    if ((e.cd -= dt) <= 0) {
+      e.cd = rand(2.8, 2);
+      if (alive > 0) this.mechFan(e, 3, 0.7, 300);
+      else this.mechShoot(e, Math.atan2(this.py - e.y, this.px - e.x), 330);
+      sfx.throwSword();
+    }
+  }
+
+  /* trap_placement — seeds proximity traps where you stand, then lunges */
+  private mechTrapPlacement(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.4);
+      if ((e.mechT -= dt) <= 0) {
+        e.mechT = rand(4, 3);
+        this.mechTrap(clamp(this.px, 90, this.W - 90), clamp(this.py, 90, this.H - 90), 95, 7, e.dmg, e.id);
+        this.ring(this.px, this.py, 95, '#a97bff', 0.4, 3);
+        sfx.ui();
+      }
+      if ((e.cd -= dt) <= 0) {
+        e.mechPhase = 1;
+        e.mechT = 0.5;
+        this.mechFace(e);
+      }
+      return;
+    }
+    // wind-up, then a short lunge
+    this.mechIdle(e, dt);
+    if (e.mechT > 0.3) {
+      if ((e.mechT -= dt) <= 0) {
+        e.vx = e.aimX * 700;
+        e.vy = e.aimY * 700;
+        e.mechT = 0.3;
+        sfx.slash();
+      }
+      return;
+    }
+    e.mechT -= dt;
+    this.mechMeleeHit(e, e.r + this.pr + 30);
+    if (e.mechT <= 0) {
+      e.vx = 0;
+      e.vy = 0;
+      e.mechPhase = 0;
+      e.cd = rand(2.6, 1.9);
+    }
+  }
+
+  /* disarming_strike — a heavy hit that seals your throw on contact */
+  private mechDisarmingStrike(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.4);
+      if ((e.cd -= dt) <= 0) {
+        e.mechPhase = 1;
+        e.mechT = 0.55;
+        this.mechFace(e);
+        e.laneT = 0.55;
+        this.text(e.x, e.y - e.r - 30, this.t().mechDisarm, '#ff4d6d', 22);
+        sfx.throwSword();
+      }
+      return;
+    }
+    if (phase === 1) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 2;
+        e.mechT = 0.9;
+        if (this.mechMeleeHit(e, e.r + this.pr + 44, 1.2)) {
+          this.throwSealT = 2.5;
+          this.text(this.px, this.py - 46, this.t().mechDisarm, '#ff4d6d', 26);
+          this.shake(0.4);
+        }
+        sfx.slash();
+      }
+      return;
+    }
+    this.mechIdle(e, dt);
+    if ((e.mechT -= dt) <= 0) {
+      e.mechPhase = 0;
+      e.cd = rand(3.4, 2.6);
+    }
+  }
+
+  /* dash_combo — three locked-direction dashes with beats between */
+  private mechDashCombo(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.6);
+      if ((e.cd -= dt) <= 0) {
+        e.mechPhase = 1;
+        e.mechT = 0.22;
+        e.mechA = 0;
+        this.mechFace(e);
+        e.laneT = 0.22;
+      }
+      return;
+    }
+    if (phase === 1) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        e.vx = e.aimX * 880;
+        e.vy = e.aimY * 880;
+        e.mechPhase = 2;
+        e.mechT = 0.22;
+        this.spark(e.x, e.y, 10, '#ffd166', 320, 2.6);
+        sfx.slash();
+      }
+      return;
+    }
+    if (phase === 2) {
+      e.mechT -= dt;
+      this.mechMeleeHit(e, e.r + this.pr + 30);
+      if (e.mechT <= 0) {
+        e.vx = 0;
+        e.vy = 0;
+        e.mechA = (e.mechA ?? 0) + 1;
+        if (e.mechA >= 3) {
+          e.mechPhase = 3;
+          e.mechT = 1.2;
+          this.text(e.x, e.y - e.r - 26, this.t().mechOpening, '#7dffb2', 24);
+        } else {
+          e.mechPhase = 1;
+          e.mechT = 0.26;
+          this.mechFace(e);
+          e.laneT = 0.26;
+        }
+      }
+      return;
+    }
+    this.mechIdle(e, dt);
+    if ((e.mechT -= dt) <= 0) {
+      e.mechPhase = 0;
+      e.cd = rand(3.4, 2.6);
+    }
+  }
+
+  /* vanishing_attack — blink away, reappear at random, spit a spread */
+  private mechVanishingAttack(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.6);
+      if ((e.cd -= dt) <= 0) {
+        e.mechPhase = 1;
+        e.mechT = 0.25;
+        e.hidden = true;
+        this.motes(e.x, e.y, 12, '#a97bff', 150, 8);
+        sfx.recall();
+      }
+      return;
+    }
+    if (phase === 1) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        let tx = rand(this.W - 120, 120);
+        let ty = rand(this.H - 120, 120);
+        for (let i = 0; i < 10 && dist(tx, ty, this.px, this.py) < 200; i++) {
+          tx = rand(this.W - 120, 120);
+          ty = rand(this.H - 120, 120);
+        }
+        e.x = clamp(tx, e.r + 10, this.W - e.r - 10);
+        e.y = clamp(ty, e.r + 10, this.H - e.r - 10);
+        e.hidden = false;
+        this.ring(e.x, e.y, 70, '#a97bff', 0.5, 5);
+        this.mechFan(e, 5, 1.3, 320);
+        sfx.throwSword();
+        e.mechPhase = 2;
+        e.mechT = 0.6;
+      }
+      return;
+    }
+    this.mechIdle(e, dt);
+    if ((e.mechT -= dt) <= 0) {
+      e.mechPhase = 0;
+      e.cd = rand(3.4, 2.6);
+    }
+  }
+
+  /* delayed_explosion — marks where you stand, twice, 0.7s apart */
+  private mechDelayedExplosion(e: Enemy, dt: number) {
+    this.mechPursue(e, dt, 2.4);
+    if ((e.cd -= dt) <= 0) {
+      e.cd = rand(3.2, 2.4);
+      const x = clamp(this.px, 110, this.W - 110);
+      const y = clamp(this.py, 110, this.H - 110);
+      this.mechBurst(x, y, 110, 1.3, e.dmg, e.id);
+      this.mechBurst(x, y, 110, 2.0, e.dmg, e.id); // echo strike 0.7s later
+      this.ring(x, y, 110, '#ff8a3d', 0.5, 4);
+      this.text(x, y - 120, '!', '#ff8a3d', 32);
+      sfx.throwSword();
+    }
+  }
+
+  /* multi_stage_rage — two one-shot escalations at 50% and 22% */
+  private mechMultiStageRage(e: Enemy, dt: number) {
+    const stage = e.mechA ?? 0;
+    if (stage === 0 && e.hp < e.maxHp * 0.5) {
+      e.mechA = 1;
+      e.speed *= 1.12;
+      this.text(e.x, e.y - e.r - 34, this.t().mechFury, '#ff4d6d', 28);
+      this.ring(e.x, e.y, e.r * 2.4, '#ff4d6d', 0.7, 6);
+      this.shake(0.5);
+      sfx.overcharge();
+      e.cd = rand(1.6, 1.2);
+    } else if (stage === 1 && e.hp < e.maxHp * 0.22) {
+      e.mechA = 2;
+      e.speed *= 1.12;
+      this.text(e.x, e.y - e.r - 34, this.t().mechPhase2, '#ff4d6d', 28);
+      this.ring(e.x, e.y, e.r * 2.8, '#ffd166', 0.8, 7);
+      this.shake(0.6);
+      sfx.overcharge();
+      e.cd = rand(1.4, 1);
+    }
+    // pressure pattern — volleys get denser per stage
+    this.mechPursue(e, dt, 2.6 + stage * 0.4);
+    if ((e.cd -= dt) <= 0) {
+      e.cd = Math.max(1.1, rand(2.8, 2.1) - stage * 0.5);
+      if (stage >= 1) this.mechFan(e, 3 + stage, 0.9, 310);
+      else this.mechShoot(e, Math.atan2(this.py - e.y, this.px - e.x), 330);
+      sfx.throwSword();
+    }
+  }
+
+  /* ───────────────────────── Tier 3 (waves 105–150) ───────────────────────── */
+
+  /* parry_duel — short parry windows punish careless swings; open after */
+  private mechParryDuel(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 1.8);
+      if ((e.cd -= dt) <= 0) {
+        e.mechPhase = 1;
+        e.mechT = 0.55;
+        e.invulnT = 0.55;
+        this.text(e.x, e.y - e.r - 26, this.t().mechGuard, '#9be9ff', 22);
+        this.ring(e.x, e.y, e.r * 1.5, '#9be9ff', 0.4, 4);
+        sfx.ui();
+      }
+      return;
+    }
+    if (phase === 1) {
+      // parry ready — attacks are rejected + answered (hurtEnemy gate)
+      this.mechIdle(e, dt);
+      e.invulnT = Math.max(e.invulnT ?? 0, 0.1);
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 2;
+        e.mechT = 1.4;
+        e.mechFlag = false;
+        e.invulnT = 0;
+        this.text(e.x, e.y - e.r - 26, this.t().mechOpening, '#7dffb2', 24);
+        sfx.catchSword();
+      }
+      return;
+    }
+    if (phase === 2) {
+      e.mechT -= dt;
+      this.mechPursue(e, dt, 3.4);
+      if (!e.mechFlag && e.mechT <= 0.9) {
+        e.mechFlag = true;
+        this.mechMeleeHit(e, e.r + this.pr + 44);
+        sfx.slash();
+      }
+      if (e.mechT <= 0) {
+        e.mechFlag = false;
+        e.mechPhase = 3;
+        e.mechT = 0.8;
+      }
+      return;
+    }
+    this.mechIdle(e, dt);
+    if ((e.mechT -= dt) <= 0) {
+      e.mechPhase = 0;
+      e.cd = rand(2.6, 2);
+    }
+  }
+
+  /* mirror_fighter — strafes exactly with you; feint to create openings */
+  private mechMirrorFighter(e: Enemy, dt: number) {
+    const d = dist(this.px, this.py, e.x, e.y) || 1;
+    const nx = (this.px - e.x) / d;
+    const ny = (this.py - e.y) / d;
+    const radial = clamp(d - 230, -80, 80);
+    const latX = -ny;
+    const latY = nx;
+    const mirror = this.pvx * latX + this.pvy * latY; // your lateral speed
+    const tvx = nx * radial + latX * mirror;
+    const tvy = ny * radial + latY * mirror;
+    e.vx += (tvx - e.vx) * smooth(2.4, dt);
+    e.vy += (tvy - e.vy) * smooth(2.4, dt);
+    this.mechFace(e);
+    if (e.mechPhase === 1) {
+      e.vx *= 1 - 6 * dt;
+      e.vy *= 1 - 6 * dt;
+      e.mechT -= dt;
+      if (e.mechT <= 0) {
+        this.mechFan(e, 3, 0.6, 320);
+        sfx.throwSword();
+        e.mechPhase = 0;
+      }
+      return;
+    }
+    if ((e.cd -= dt) <= 0) {
+      e.cd = rand(2.8, 2.2);
+      e.mechPhase = 1;
+      e.mechT = 0.35;
+      this.ring(e.x, e.y, e.r * 1.5, '#ffd166', 0.3, 3);
+    }
+  }
+
+  /* armor_break — plated until you shred it; then it takes 150% damage */
+  private mechArmorBreak(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 1.8); // armored = slow and steady
+      if ((e.cd -= dt) <= 0) {
+        e.cd = rand(3.6, 2.8);
+        this.mechShoot(e, Math.atan2(this.py - e.y, this.px - e.x), 320);
+        sfx.throwSword();
+      }
+      if ((e.mechC ?? 0) > e.maxHp * 0.45 || e.hp < e.maxHp * 0.7) {
+        e.mechPhase = 1;
+        e.mechT = 5;
+        e.mechC = 0;
+        this.text(e.x, e.y - e.r - 30, this.t().mechBroken, '#ffd166', 26);
+        this.ring(e.x, e.y, e.r * 2, '#ffd166', 0.7, 6);
+        this.spark(e.x, e.y, 18, '#9be9ff', 340, 3);
+        sfx.hit();
+      }
+      return;
+    }
+    if (phase === 1) {
+      this.mechPursue(e, dt, 3.0); // cracked = aggressive
+      if ((e.cd -= dt) <= 0) {
+        e.cd = rand(1.9, 1.4);
+        this.mechFan(e, 4, 0.9, 330);
+        sfx.throwSword();
+      }
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 0;
+        e.mechC = 0;
+        e.cd = rand(2.4, 1.8);
+        this.text(e.x, e.y - e.r - 26, this.t().mechArmor, '#9be9ff', 22);
+        this.ring(e.x, e.y, e.r * 1.6, '#9be9ff', 0.5, 4);
+        sfx.ui();
+      }
+      return;
+    }
+    this.mechPursue(e, dt, 2.4);
+  }
+
+  /* weapon_disruption — aura windows shorten your throw's reach */
+  private mechWeaponDisruption(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.6);
+      if ((e.cd -= dt) <= 0) {
+        e.mechPhase = 1;
+        e.mechT = 3.5;
+        this.text(e.x, e.y - e.r - 34, this.t().mechDisrupt, '#a97bff', 24);
+        this.ring(e.x, e.y, e.r * 2.2, '#a97bff', 0.7, 6);
+        sfx.recall();
+      }
+      return;
+    }
+    if (phase === 1) {
+      this.mechPursue(e, dt, 2.6);
+      this.swordDisruptT = 0.5; // refreshed each frame while the aura lives
+      if (Math.random() < dt * 10) this.motes(e.x + rand(40, -40), e.y + rand(40, -40), 1, '#a97bff', 90, 6);
+      if ((e.cd -= dt) <= 0) {
+        e.cd = rand(2.6, 2);
+        this.mechFan(e, 3, 0.8, 310);
+        sfx.throwSword();
+      }
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 2;
+        e.mechT = 1.6;
+        this.text(e.x, e.y - e.r - 26, this.t().mechOpening, '#7dffb2', 24);
+      }
+      return;
+    }
+    this.mechIdle(e, dt);
+    if ((e.mechT -= dt) <= 0) {
+      e.mechPhase = 0;
+      e.cd = rand(4, 3);
+    }
+  }
+
+  /* arena_hazards — burning fields carve the floor; keep moving */
+  private mechArenaHazards(e: Enemy, dt: number) {
+    if ((e.mechT -= dt) <= 0) {
+      e.mechT = rand(7, 5.5);
+      // three fields on a rotating triangle around the player
+      const base = (e.mechA ?? 0) + 1.05;
+      e.mechA = base;
+      for (let i = 0; i < 3; i++) {
+        const a = base + (i / 3) * TAU;
+        this.mechField(
+          clamp(this.px + Math.cos(a) * 170, 80, this.W - 80),
+          clamp(this.py + Math.sin(a) * 170, 80, this.H - 80),
+          78, 6.5, 1, e.id,
+        );
+      }
+      this.shake(0.4);
+      sfx.overcharge();
+    }
+    this.mechPursue(e, dt, 2.4);
+    if ((e.cd -= dt) <= 0) {
+      e.cd = rand(3, 2.2);
+      this.mechFan(e, 3, 0.7, 310);
+      sfx.throwSword();
+    }
+  }
+
+  /* berserker_rush — five chained dashes, then a long exhaustion */
+  private mechBerserkerRush(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.2);
+      if ((e.cd -= dt) <= 0) {
+        e.mechPhase = 1;
+        e.mechT = 0.85;
+        e.mechA = 0;
+        this.text(e.x, e.y - e.r - 34, this.t().mechFury, '#ff4d6d', 26);
+        this.ring(e.x, e.y, e.r * 2, '#ff4d6d', 0.6, 5);
+        sfx.overcharge();
+      }
+      return;
+    }
+    if (phase === 1) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 2;
+        e.mechT = 0;
+      }
+      return;
+    }
+    if (phase === 2) {
+      e.mechT -= dt;
+      if (e.mechT <= 0) {
+        this.mechFace(e);
+        e.vx = e.aimX * 1000;
+        e.vy = e.aimY * 1000;
+        this.mechMeleeHit(e, e.r + this.pr + 30);
+        e.mechA = (e.mechA ?? 0) + 1;
+        e.mechT = 0.3;
+        if (e.mechA >= 5) {
+          e.mechPhase = 3;
+          e.mechT = 1.6;
+          e.vx = 0;
+          e.vy = 0;
+          this.text(e.x, e.y - e.r - 26, this.t().mechOpening, '#7dffb2', 24);
+        }
+      }
+      return;
+    }
+    this.mechIdle(e, dt);
+    if ((e.mechT -= dt) <= 0) {
+      e.mechPhase = 0;
+      e.cd = rand(3.2, 2.4);
+    }
+  }
+
+  /* counter_counter — waits for YOUR swing to answer; slow poke if you stall */
+  private mechCounterCounter(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      // hold at mid range with a light orbit
+      const d = dist(this.px, this.py, e.x, e.y) || 1;
+      const nx = (this.px - e.x) / d;
+      const ny = (this.py - e.y) / d;
+      const tx = (260 - d) * nx - ny * 40;
+      const ty = (260 - d) * ny + nx * 40;
+      e.vx += (tx - e.vx) * smooth(2.2, dt);
+      e.vy += (ty - e.vy) * smooth(2.2, dt);
+      this.mechFace(e);
+      if (e.cd > 0) e.cd -= dt;
+      e.mechT -= dt;
+      if (this.slashT > 0 && e.cd <= 0) {
+        // you swung — answer immediately
+        e.cd = 1.1;
+        e.mechPhase = 1;
+        e.mechT = 0.18;
+        this.text(e.x, e.y - e.r - 26, this.t().mechCounter, '#ff4d6d', 24);
+      } else if (e.mechT <= 0) {
+        // you stalled — force the engagement with a slow poke
+        e.mechPhase = 1;
+        e.mechT = 0.6;
+        this.mechFace(e);
+      }
+      return;
+    }
+    if (phase === 1) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        this.mechMeleeHit(e, e.r + this.pr + 44);
+        this.spark(e.x + e.aimX * e.r, e.y + e.aimY * e.r, 8, '#ffffff', 300, 2.4);
+        sfx.slash();
+        e.mechPhase = 2;
+        e.mechT = 0.8;
+      }
+      return;
+    }
+    this.mechIdle(e, dt);
+    if ((e.mechT -= dt) <= 0) {
+      e.mechPhase = 0;
+      e.mechT = 3.5;
+    }
+  }
+
+  /* attack_directions — radial volleys with a rotating safe gap */
+  private mechAttackDirections(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechIdle(e, dt);
+      if ((e.cd -= dt) <= 0) {
+        e.mechPhase = 1;
+        e.mechT = 0.6;
+        e.mechA = Math.random() * TAU;
+        this.text(e.x, e.y - e.r - 30, '!', '#ffd166', 32);
+        this.ring(e.x, e.y, e.r * 2, '#ffd166', 0.5, 4);
+        sfx.throwSword();
+      }
+      return;
+    }
+    if (phase === 1) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        const n = 8;
+        const gap = Math.floor(Math.random() * n);
+        for (let i = 0; i < n; i++) {
+          if (i === gap) continue; // the safe lane
+          this.mechShoot(e, e.mechA + (i / n) * TAU, 270);
+        }
+        sfx.throwSword();
+        e.mechPhase = 2;
+        e.mechT = 0.5;
+      }
+      return;
+    }
+    this.mechIdle(e, dt); // reload — free window
+    if ((e.mechT -= dt) <= 0) {
+      e.mechPhase = 0;
+      e.cd = rand(1.6, 1.2);
+    }
+  }
+
+  /* weak_point_rotation — an orbiting glow: hit through it, else armored */
+  private mechWeakPointRotation(e: Enemy, dt: number) {
+    e.mechA = (e.mechA ?? 0) + dt * 1.6; // orb orbit (render reads this)
+    this.mechPursue(e, dt, 2.4);
+    if (e.mechPhase === 1) {
+      e.mechT -= dt;
+      if (e.mechT > 0.2) {
+        this.mechIdle(e, dt);
+      } else if (!e.mechFlag) {
+        e.mechFlag = true;
+        e.vx = e.aimX * 620;
+        e.vy = e.aimY * 620;
+        this.mechMeleeHit(e, e.r + this.pr + 34);
+        sfx.slash();
+      }
+      if (e.mechT <= 0) {
+        e.mechFlag = false;
+        e.mechPhase = 0;
+        e.vx *= 0.4;
+        e.vy *= 0.4;
+      }
+      return;
+    }
+    if ((e.cd -= dt) <= 0) {
+      e.cd = rand(3, 2.2);
+      e.mechPhase = 1;
+      e.mechT = 0.4;
+      this.mechFace(e);
+    }
+  }
+
+  /* adaptive_rage — leads its shots at where you're going, not where you are */
+  private mechAdaptiveRage(e: Enemy, dt: number) {
+    this.mechPursue(e, dt, 2.6);
+    if ((e.cd -= dt) <= 0) {
+      e.cd = rand(2.8, 2.2);
+      const tx = clamp(this.px + this.pvx * 0.45, 60, this.W - 60);
+      const ty = clamp(this.py + this.pvy * 0.45, 60, this.H - 60);
+      const d = dist(e.x, e.y, tx, ty);
+      const a = Math.atan2(ty - e.y, tx - e.x);
+      this.mechShoot(e, a, Math.max(220, d / 0.5), 11, 3);
+      this.ring(tx, ty, 90, '#ffd166', 0.5, 4); // impact timer
+      sfx.throwSword();
+    }
+  }
+
+  /* ───────────────────────── Tier 4 (waves 155–200) ───────────────────────── */
+
+  /* delayed_attacks — a fast strike, then its shadow hits the same spot */
+  private mechDelayedAttacks(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.6);
+      if ((e.cd -= dt) <= 0) {
+        e.mechPhase = 1;
+        e.mechT = 0.35;
+        this.mechFace(e);
+        this.ring(this.px, this.py, 100, '#ff4d6d', 0.4, 4);
+      }
+      return;
+    }
+    if (phase === 1) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        const x = clamp(this.px, 100, this.W - 100);
+        const y = clamp(this.py, 100, this.H - 100);
+        this.mechMeleeHit(e, e.r + this.pr + 50);
+        this.mechBurst(x, y, 95, 0.8, e.dmg, e.id); // the echo
+        this.spark(e.x + e.aimX * e.r, e.y + e.aimY * e.r, 12, '#ffffff', 320, 2.8);
+        sfx.slash();
+        e.mechPhase = 2;
+        e.mechT = 1.4;
+      }
+      return;
+    }
+    this.mechIdle(e, dt);
+    if ((e.mechT -= dt) <= 0) {
+      e.mechPhase = 0;
+      e.cd = rand(3, 2.2);
+    }
+  }
+
+  /* teleport_chain — three quick hops, then a warned lunge */
+  private mechTeleportChain(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.6);
+      if ((e.cd -= dt) <= 0) {
+        e.mechPhase = 1;
+        e.mechT = 0.4;
+        e.mechA = 0;
+      }
+      return;
+    }
+    if (phase === 1) {
+      this.mechIdle(e, dt);
+      e.mechT -= dt;
+      if (e.mechT <= 0) {
+        if ((e.mechA ?? 0) < 3) {
+          const a = Math.random() * TAU;
+          e.x = clamp(e.x + Math.cos(a) * rand(190, 130), e.r + 10, this.W - e.r - 10);
+          e.y = clamp(e.y + Math.sin(a) * rand(190, 130), e.r + 10, this.H - e.r - 10);
+          this.ring(e.x, e.y, 56, '#a97bff', 0.4, 4);
+          e.mechA = (e.mechA ?? 0) + 1;
+          e.mechT = 0.22;
+          sfx.recall();
+        } else {
+          // final: warn + lock the lane toward the player
+          e.mechPhase = 2;
+          e.mechT = 0.55;
+          this.mechFace(e);
+          e.laneT = 0.55;
+          this.text(e.x, e.y - e.r - 30, '!', '#ff4d6d', 34);
+          sfx.throwSword();
+        }
+      }
+      return;
+    }
+    if (phase === 2) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 3;
+        e.mechT = 0.35;
+        e.vx = e.aimX * 820;
+        e.vy = e.aimY * 820;
+        sfx.slash();
+      }
+      return;
+    }
+    if (phase === 3) {
+      e.mechT -= dt;
+      this.mechMeleeHit(e, e.r + this.pr + 36);
+      if (e.mechT <= 0) {
+        e.vx = 0;
+        e.vy = 0;
+        e.mechPhase = 4;
+        e.mechT = 1.0;
+        this.text(e.x, e.y - e.r - 26, this.t().mechOpening, '#7dffb2', 24);
+      }
+      return;
+    }
+    this.mechIdle(e, dt);
+    if ((e.mechT -= dt) <= 0) {
+      e.mechPhase = 0;
+      e.cd = rand(4, 3);
+    }
+  }
+
+  /* sword_magnetism — vortex pulses pull you (and your blade) in */
+  private mechSwordMagnetism(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.4);
+      if ((e.cd -= dt) <= 0) {
+        e.mechPhase = 1;
+        e.mechT = 0.9;
+        this.text(e.x, e.y - e.r - 34, this.t().mechPull, '#a97bff', 26);
+        this.ring(e.x, e.y, e.r * 3, '#a97bff', 0.8, 6);
+        sfx.recall();
+      }
+      return;
+    }
+    if (phase === 1) {
+      this.mechIdle(e, dt);
+      // gentle pull toward the boss — escape by moving or blinking
+      const d = dist(this.px, this.py, e.x, e.y) || 1;
+      this.px += ((e.x - this.px) / d) * 85 * dt;
+      this.py += ((e.y - this.py) / d) * 85 * dt;
+      if (Math.random() < dt * 12) this.motes(this.px + rand(30, -30), this.py + rand(30, -30), 1, '#a97bff', 60, 6);
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 2;
+        e.mechT = 1.4;
+      }
+      return;
+    }
+    this.mechIdle(e, dt);
+    if ((e.mechT -= dt) <= 0) {
+      e.mechPhase = 0;
+      e.cd = rand(4.4, 3.4);
+    }
+  }
+
+  /* false_vulnerability — the flashy opening is bait; the plain one is real */
+  private mechFalseVulnerability(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.4);
+      if ((e.cd -= dt) <= 0) {
+        e.cd = rand(4.2, 3.4);
+        e.mechPhase = 1;
+        e.mechT = 1.2;
+        e.invulnT = 1.2; // fake: protected + flashy + answers attacks
+        this.text(e.x, e.y - e.r - 26, this.t().mechOpening, '#ffd166', 26);
+        this.ring(e.x, e.y, e.r * 1.7, '#ffd166', 0.6, 5);
+        sfx.catchSword();
+      }
+      return;
+    }
+    if (phase === 1) {
+      this.mechIdle(e, dt);
+      e.invulnT = Math.max(e.invulnT ?? 0, 0.1); // hold the fake window
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 2;
+        e.mechT = 2.0;
+        e.invulnT = 0;
+        // real opening — no text, no ring; the boss visibly sags (render)
+      }
+      return;
+    }
+    this.mechPursue(e, dt, 3.0);
+    if ((e.mechT -= dt) <= 0) e.mechPhase = 0;
+  }
+
+  /* arena_confinement — the walls breathe in; the reset gives you air */
+  private mechArenaConfinement(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      e.mechB = (e.mechB ?? 0) + dt;
+      const r = Math.max(190, 540 - e.mechB * 35);
+      e.mechA = r;
+      this.mechPursue(e, dt, 2.6);
+      if ((e.cd -= dt) <= 0) {
+        e.cd = rand(2.8, 2.1);
+        this.mechFan(e, 3, 0.7, 310);
+        sfx.throwSword();
+      }
+      // clamp both fighters inside the closing circle
+      const cx = this.W / 2;
+      const cy = this.H / 2;
+      const pd = dist(this.px, this.py, cx, cy);
+      if (pd > r) {
+        this.px = cx + ((this.px - cx) / pd) * r;
+        this.py = cy + ((this.py - cy) / pd) * r;
+      }
+      const ed = dist(e.x, e.y, cx, cy);
+      if (ed > r) {
+        e.x = cx + ((e.x - cx) / ed) * r;
+        e.y = cy + ((e.y - cy) / ed) * r;
+      }
+      if (e.mechB >= 10) {
+        e.mechPhase = 1;
+        e.mechT = 4;
+        e.mechB = 0;
+        this.text(e.x, e.y - e.r - 30, this.t().mechConstrict, '#ffd166', 24);
+      }
+      return;
+    }
+    e.mechA = 0; // circle off during the open phase
+    this.mechPursue(e, dt, 2.4);
+    if ((e.mechT -= dt) <= 0) {
+      e.mechPhase = 0;
+      e.mechB = 0;
+      this.text(e.x, e.y - e.r - 30, this.t().mechConstrict, '#ff4d6d', 24);
+    }
+  }
+
+  /* projectile_deflection — swats your blade off course; strike after */
+  private mechProjectileDeflection(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.6);
+      if ((e.cd -= dt) <= 0) {
+        e.mechPhase = 1;
+        e.mechT = 0.7;
+        this.text(e.x, e.y - e.r - 26, this.t().mechGuard, '#9be9ff', 22);
+        this.ring(e.x, e.y, e.r * 1.5, '#9be9ff', 0.5, 4);
+        sfx.ui();
+      }
+      return;
+    }
+    if (phase === 1) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 2;
+        e.mechT = 1.5;
+        this.text(e.x, e.y - e.r - 26, this.t().mechOpening, '#7dffb2', 24);
+        sfx.catchSword();
+      }
+      return;
+    }
+    this.mechPursue(e, dt, 3.0);
+    if ((e.mechT -= dt) <= 0) {
+      e.mechPhase = 0;
+      e.cd = rand(3.4, 2.6);
+    }
+  }
+
+  /* summoned_guards — calls up to two hounds, keeps applying pressure */
+  private mechSummonedGuards(e: Enemy, dt: number) {
+    if ((e.mechPhase ?? 0) === 4) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) e.mechPhase = 0;
+      return;
+    }
+    if ((e.mechT -= dt) <= 0) {
+      e.mechT = rand(9, 7);
+      if (this.mechAlive(e) < 2) {
+        this.mechMinion(e, 'hound', 0.14);
+        if (this.mechAlive(e) < 2) this.mechMinion(e, 'hound', 0.14);
+        this.text(e.x, e.y - e.r - 34, this.t().mechFury, '#a97bff', 22);
+        this.ring(e.x, e.y, e.r * 2, '#a97bff', 0.6, 5);
+        sfx.overcharge();
+      }
+    }
+    this.mechPursue(e, dt, 2.4);
+    if ((e.cd -= dt) <= 0) {
+      e.cd = rand(3, 2.2);
+      this.mechFan(e, 3, 0.7, 300);
+      sfx.throwSword();
+    }
+  }
+
+  /* stance_switching — turtle (½ dmg taken) then snap (130% dmg taken) */
+  private mechStanceSwitching(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.4);
+      if ((e.cd -= dt) <= 0) {
+        const next = (e.mechA ?? 0) === 0 ? 1 : 2;
+        e.mechA = next;
+        e.mechPhase = next;
+        e.mechT = next === 1 ? 6 : 5;
+        this.text(e.x, e.y - e.r - 30, next === 1 ? this.t().mechGuard : this.t().mechFury, next === 1 ? '#9be9ff' : '#ff4d6d', 24);
+        this.ring(e.x, e.y, e.r * 1.8, next === 1 ? '#9be9ff' : '#ff4d6d', 0.6, 5);
+        sfx.ui();
+      }
+      return;
+    }
+    if (phase === 1) {
+      // defensive: slow, tanky, occasional poke
+      this.mechPursue(e, dt, 1.4);
+      if ((e.cd -= dt) <= 0) {
+        e.cd = rand(3.4, 2.6);
+        this.mechShoot(e, Math.atan2(this.py - e.y, this.px - e.x), 300);
+      }
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 0;
+        e.cd = 0.6;
+      }
+      return;
+    }
+    if (phase === 2) {
+      // aggressive: fast, fragile, fans
+      this.mechPursue(e, dt, 3.4);
+      if ((e.cd -= dt) <= 0) {
+        e.cd = rand(1.7, 1.3);
+        this.mechFan(e, 4, 0.9, 330);
+        sfx.throwSword();
+      }
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 0;
+        e.cd = 0.6;
+      }
+      return;
+    }
+    this.mechPursue(e, dt, 2.4);
+  }
+
+  /* precision_counter — a ready pose punishes throws; slash instead */
+  private mechPrecisionCounter(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.6);
+      if ((e.cd -= dt) <= 0) {
+        e.mechPhase = 1;
+        e.mechT = 0.9;
+        this.text(e.x, e.y - e.r - 26, this.t().mechCounter, '#ffd166', 24);
+        this.ring(e.x, e.y, e.r * 1.6, '#ffd166', 0.5, 4);
+        sfx.catchSword();
+      }
+      return;
+    }
+    if (phase === 1) {
+      // ready — throwSword() snatches; slashing is free
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 2;
+        e.mechT = 0.25;
+        this.mechFace(e);
+      }
+      return;
+    }
+    if (phase === 2) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        this.mechMeleeHit(e, e.r + this.pr + 44);
+        this.spark(e.x + e.aimX * e.r, e.y + e.aimY * e.r, 10, '#ffffff', 320, 2.6);
+        sfx.slash();
+        e.mechPhase = 3;
+        e.mechT = 0.9;
+      }
+      return;
+    }
+    this.mechIdle(e, dt);
+    if ((e.mechT -= dt) <= 0) {
+      e.mechPhase = 0;
+      e.cd = rand(3, 2.2);
+    }
+  }
+
+  /* overdrive — a protected roar at 45%, then glass-cannon fury */
+  private mechOverdrive(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.6);
+      if ((e.cd -= dt) <= 0) e.cd = rand(2.8, 2.1);
+      if (e.hp < e.maxHp * 0.45 && (e.mechA ?? 0) === 0) {
+        e.mechA = 1;
+        e.mechPhase = 1;
+        e.mechT = 1.0;
+        e.invulnT = 1.0; // telegraphed protected channel
+        this.text(e.x, e.y - e.r - 34, this.t().mechFury, '#ffd166', 30);
+        this.ring(e.x, e.y, e.r * 2.6, '#ffd166', 0.8, 7);
+        this.shake(0.6);
+        sfx.overcharge();
+      }
+      return;
+    }
+    if (phase === 1) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        e.speed *= 1.3;
+        e.mechPhase = 2;
+        e.cd = rand(1.5, 1.1);
+        this.motes(e.x, e.y, 18, '#ffd166', 220, 8);
+      }
+      return;
+    }
+    // phase 2: overdrive — fast fans, takes 125% damage (bossReceiveMult)
+    this.mechPursue(e, dt, 3.6);
+    if ((e.cd -= dt) <= 0) {
+      e.cd = rand(1.7, 1.3);
+      this.mechFan(e, 4, 1.0, 340);
+      sfx.throwSword();
+    }
+  }
+
+  /* ───────────────────────── Tier 5 (waves 205–250) ───────────────────────── */
+
+  /* attack_prediction — marks where you'll be, then lands there */
+  private mechAttackPrediction(e: Enemy, dt: number) {
+    this.mechPursue(e, dt, 2.6);
+    if ((e.cd -= dt) <= 0) {
+      e.cd = rand(3, 2.2);
+      const tx = clamp(this.px + this.pvx * 0.5, 110, this.W - 110);
+      const ty = clamp(this.py + this.pvy * 0.5, 110, this.H - 110);
+      this.mechBurst(tx, ty, 105, 1.1, e.dmg, e.id);
+      this.ring(tx, ty, 105, '#ffd166', 0.5, 4);
+      this.text(tx, ty - 118, '!', '#ffd166', 30);
+      sfx.throwSword();
+    }
+  }
+
+  /* reversal — spiky windows reflect your damage; wait them out */
+  private mechReversal(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.6);
+      if ((e.cd -= dt) <= 0) {
+        e.cd = rand(4.4, 3.6);
+        e.mechPhase = 1;
+        e.mechT = 1.6;
+        this.text(e.x, e.y - e.r - 30, this.t().mechThorns, '#ff4d6d', 26);
+        this.ring(e.x, e.y, e.r * 1.9, '#ff4d6d', 0.7, 6);
+        sfx.ui();
+      }
+      return;
+    }
+    if (phase === 1) {
+      // spikes up — reflect handled in hurtEnemy
+      this.mechPursue(e, dt, 1.2);
+      if (Math.random() < dt * 8) this.spark(e.x + rand(e.r, -e.r), e.y + rand(e.r, -e.r), 1, '#ff4d6d', 120, 2.4);
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 2;
+        e.mechT = 1.6;
+        this.text(e.x, e.y - e.r - 26, this.t().mechOpening, '#7dffb2', 24);
+        this.ring(e.x, e.y, e.r * 1.5, '#7dffb2', 0.5, 4);
+      }
+      return;
+    }
+    this.mechPursue(e, dt, 3.0);
+    if ((e.mechT -= dt) <= 0) e.mechPhase = 0;
+  }
+
+  /* dual_phase — ranged volleys vs melee pressure; shifts every ~6.5s */
+  private mechDualPhase(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0; // 0 = ranged, 1 = melee, 2 = shifting
+    if (phase === 2) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = e.mechA === 0 ? 1 : 0;
+        e.mechT = 6.5;
+        e.cd = rand(1.6, 1.2);
+        this.text(e.x, e.y - e.r - 30, this.t().mechSwitch, '#ffd166', 24);
+        this.ring(e.x, e.y, e.r * 2, '#ffd166', 0.6, 5);
+        sfx.ui();
+      }
+      return;
+    }
+    e.mechT -= dt;
+    if (e.mechT <= 0) {
+      e.mechA = e.mechPhase; // remember the outgoing stance
+      e.mechPhase = 2;
+      e.mechT = 0.7;
+      e.invulnT = 0.7; // clean, telegraphed shift
+      return;
+    }
+    if (e.mechPhase === 0) {
+      // ranged: hold distance, aimed volleys
+      const d = dist(this.px, this.py, e.x, e.y) || 1;
+      const push = clamp(d - 300, -60, 60);
+      e.vx += (((this.px - e.x) / d) * push - e.vx) * smooth(2.2, dt);
+      e.vy += (((this.py - e.y) / d) * push - e.vy) * smooth(2.2, dt);
+      this.mechFace(e);
+      if ((e.cd -= dt) <= 0) {
+        e.cd = rand(2.1, 1.6);
+        this.mechFan(e, 3, 0.5, 330);
+        sfx.throwSword();
+      }
+    } else {
+      // melee: close hard, single taps
+      this.mechPursue(e, dt, 3.4);
+      if ((e.cd -= dt) <= 0) {
+        e.cd = rand(1.9, 1.4);
+        if (this.mechMeleeHit(e, e.r + this.pr + 40)) sfx.slash();
+      }
+    }
+  }
+
+  /* moving_weak_points — twin orbiting cores; dash between their sweeps */
+  private mechMovingWeakPoints(e: Enemy, dt: number) {
+    e.mechA = (e.mechA ?? 0) + dt * 2.4;
+    e.mechB = (e.mechB ?? 0) + dt * 2.4 + Math.PI;
+    this.mechPursue(e, dt, 2.8);
+    if (e.mechPhase === 1) {
+      e.mechT -= dt;
+      if (e.mechT <= 0) {
+        e.vx = e.aimX * 700;
+        e.vy = e.aimY * 700;
+        this.mechMeleeHit(e, e.r + this.pr + 34);
+        e.mechPhase = 0;
+        e.vx *= 0.4;
+        e.vy *= 0.4;
+      }
+      return;
+    }
+    if ((e.cd -= dt) <= 0) {
+      e.cd = rand(2.6, 1.9);
+      e.mechPhase = 1;
+      e.mechT = 0.35;
+      this.mechFace(e);
+    }
+  }
+
+  /* clone_combination — the twin echoes your punishment; kill it to stagger */
+  private mechCloneCombination(e: Enemy, dt: number) {
+    if ((e.mechPhase ?? 0) === 4) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) e.mechPhase = 0;
+      return;
+    }
+    let alive = this.mechAlive(e);
+    if (alive === 0) {
+      e.mechC = (e.mechC ?? 0) - dt;
+      if (e.mechC <= 0) {
+        this.mechMinion(e, 'phantom', 0.2);
+        e.mechC = 8;
+        alive = this.mechAlive(e);
+      }
+    }
+    this.mechPursue(e, dt, 2.6);
+    if ((e.cd -= dt) <= 0) {
+      e.cd = rand(2.6, 2);
+      this.mechFan(e, 3, 0.7, 320);
+      e.mechB = 0.5; // echo timer — the clone fires the same fan shortly
+      sfx.throwSword();
+    }
+    if (e.mechB > 0) {
+      e.mechB -= dt;
+      if (e.mechB <= 0 && alive > 0) {
+        const c = this.enemies.find((x) => x.id === e.mechIds?.[0] && x.hp > 0);
+        if (c) {
+          const base = Math.atan2(this.py - c.y, this.px - c.x);
+          for (let i = 0; i < 3; i++) {
+            const k = (i / 2 - 0.5) * 0.7;
+            this.mechShoot(c, base + k, 300);
+          }
+          this.spark(c.x, c.y, 8, '#a97bff', 240, 2.6);
+          sfx.throwSword();
+        }
+      }
+    }
+  }
+
+  /* perfect_dodge — blink THROUGH the lunge to stagger it for a counter */
+  private mechPerfectDodge(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.8);
+      if ((e.cd -= dt) <= 0) {
+        e.mechPhase = 1;
+        e.mechT = 0.6;
+        this.mechFace(e);
+        e.laneT = 0.6;
+        this.text(e.x, e.y - e.r - 30, '!', '#ffd166', 34);
+        sfx.throwSword();
+      }
+      return;
+    }
+    if (phase === 1) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 2;
+        e.mechT = 0.32;
+        e.vx = e.aimX * 860;
+        e.vy = e.aimY * 860;
+        e.mechFlag = false;
+        sfx.slash();
+      }
+      return;
+    }
+    if (phase === 2) {
+      e.mechT -= dt;
+      if (!e.mechFlag && e.contactCd <= 0 && e.state !== 'spawn' && dist(e.x, e.y, this.px, this.py) < e.r + this.pr + 8) {
+        e.contactCd = 0.6;
+        if (this.iframes > 0) {
+          // PERFECT — blinked through the strike
+          e.mechFlag = true;
+          e.mechPhase = 3;
+          e.mechT = 1.6;
+          e.vx = 0;
+          e.vy = 0;
+          e.counterT = 1.6;
+          this.text(e.x, e.y - e.r - 34, this.t().mechPerfect, '#7dffb2', 30);
+          this.ring(e.x, e.y, e.r * 2, '#7dffb2', 0.7, 6);
+          this.shake(0.3);
+          sfx.overcharge();
+        } else {
+          e.mechFlag = true;
+          this.hurtPlayer(e.dmg, e.x, e.y);
+        }
+      }
+      if (e.mechT <= 0 && (e.mechPhase ?? 0) === 2) {
+        // whiffed — small recovery
+        e.vx = 0;
+        e.vy = 0;
+        e.mechPhase = 4;
+        e.mechT = 0.9;
+      }
+      return;
+    }
+    if (phase === 3) {
+      // perfect-staggered: counter window open (throw = 2× damage)
+      this.mechIdle(e, dt);
+      e.counterT = Math.max(0, e.mechT);
+      e.mechT -= dt;
+      if (e.mechT <= 0) {
+        e.counterT = 0;
+        e.mechPhase = 0;
+        e.cd = rand(3, 2.2);
+      }
+      return;
+    }
+    this.mechIdle(e, dt); // whiff recovery
+    if ((e.mechT -= dt) <= 0) {
+      e.mechPhase = 0;
+      e.cd = rand(3, 2.2);
+    }
+  }
+
+  /* arena_transformation — ignites the floor once; learn the new lanes */
+  private mechArenaTransformation(e: Enemy, dt: number) {
+    if ((e.mechA ?? 0) === 0 && e.hp < e.maxHp * 0.55) {
+      e.mechA = 1;
+      e.invulnT = 1.2;
+      this.text(e.x, e.y - e.r - 40, this.t().mechSwitch, '#ff8a3d', 28);
+      this.shake(0.7);
+      const cx = this.W / 2;
+      const cy = this.H / 2;
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * TAU + Math.PI / 4;
+        this.mechField(
+          clamp(cx + Math.cos(a) * 215, 90, this.W - 90),
+          clamp(cy + Math.sin(a) * 215, 90, this.H - 90),
+          74, 60, 1, e.id,
+        );
+      }
+      this.ring(cx, cy, 320, '#ff8a3d', 1.0, 8);
+      sfx.overcharge();
+    }
+    this.mechPursue(e, dt, 2.6);
+    if ((e.cd -= dt) <= 0) {
+      e.cd = rand(2.8, 2.1);
+      this.mechFan(e, 4, 0.9, 320);
+      sfx.throwSword();
+    }
+  }
+
+  /* weapon_challenge — seals your throw, then opens a throw window */
+  private mechWeaponChallenge(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 2.6);
+      if ((e.mechC = (e.mechC ?? 0) - dt) <= 0) {
+        e.mechC = rand(7.5, 6);
+        e.mechPhase = 1;
+        e.mechT = 3;
+        e.cd = 1.8; // shot cadence during the seal
+        this.text(e.x, e.y - e.r - 34, this.t().mechSeal, '#ff4d6d', 26);
+        this.ring(e.x, e.y, e.r * 2.2, '#ff4d6d', 0.7, 6);
+        sfx.ui();
+      }
+      return;
+    }
+    if (phase === 1) {
+      this.mechPursue(e, dt, 2.6);
+      this.throwSealT = 0.5; // refreshed while sealed
+      if ((e.cd -= dt) <= 0) {
+        e.cd = rand(2.6, 2);
+        this.mechShoot(e, Math.atan2(this.py - e.y, this.px - e.x), 320);
+      }
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 2;
+        e.mechT = 1.8;
+        this.text(e.x, e.y - e.r - 26, this.t().mechOpening, '#7dffb2', 26);
+        this.ring(e.x, e.y, e.r * 1.7, '#7dffb2', 0.5, 4);
+        sfx.catchSword();
+      }
+      return;
+    }
+    // open window — unload the throw you couldn't use
+    this.mechIdle(e, dt);
+    if ((e.mechT -= dt) <= 0) e.mechPhase = 0;
+  }
+
+  /* final_judgment — three scripted strikes on your position, then worn out */
+  private mechFinalJudgment(e: Enemy, dt: number) {
+    const phase = e.mechPhase ?? 0;
+    if (phase >= 1 && phase <= 4) {
+      if (phase === 1 || phase === 2 || phase === 3) {
+        this.mechIdle(e, dt);
+        e.mechT -= dt;
+        if (e.mechT <= 0) {
+          const x = clamp(this.px, 110, this.W - 110);
+          const y = clamp(this.py, 110, this.H - 110);
+          this.mechBurst(x, y, 115, phase === 1 ? 1.0 : 0.7, e.dmg, e.id);
+          this.ring(x, y, 115, '#ffd166', 0.5, 4);
+          this.text(x, y - 125, '!', '#ffd166', 32);
+          sfx.throwSword();
+          e.mechPhase = phase + 1;
+          e.mechT = 0.6;
+          if (phase === 3) {
+            e.mechPhase = 4;
+            this.text(e.x, e.y - e.r - 30, this.t().mechOpening, '#7dffb2', 26);
+          }
+        }
+        return;
+      }
+      // phase 4 — worn out
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) e.mechPhase = 5;
+      return;
+    }
+    if (phase === 0 && (e.mechA ?? 0) === 0) {
+      // pre-judgment pressure + the trigger
+      this.mechPursue(e, dt, 2.6);
+      if ((e.cd -= dt) <= 0) {
+        e.cd = rand(2.8, 2.1);
+        this.mechFan(e, 3, 0.7, 310);
+        sfx.throwSword();
+      }
+      if (e.hp < e.maxHp * 0.45) {
+        e.mechA = 1;
+        e.mechPhase = 1;
+        e.mechT = 0.9;
+        e.invulnT = 0.9;
+        this.text(e.x, e.y - e.r - 40, this.t().mechJudgment, '#ffd166', 30);
+        this.ring(e.x, e.y, e.r * 3, '#ffd166', 0.9, 8);
+        this.shake(0.6);
+        sfx.overcharge();
+      }
+      return;
+    }
+    // phase 5 — normal pressure forever after
+    this.mechPursue(e, dt, 2.6);
+    if ((e.cd -= dt) <= 0) {
+      e.cd = rand(2.6, 2);
+      this.mechFan(e, 4, 0.9, 320);
+      sfx.throwSword();
+    }
+  }
+
+  /* final_boss — three phases: melee, volleys, dash storms */
+  private mechFinalBoss(e: Enemy, dt: number) {
+    const stage = e.mechA ?? 1; // 1..3
+    if (stage === 1 && e.hp <= e.maxHp * 0.66) {
+      e.mechA = 2;
+      e.invulnT = 1.5;
+      e.mechPhase = 6;
+      e.mechT = 1.5;
+      this.text(e.x, e.y - e.r - 44, this.t().mechPhase2, '#ffd166', 32);
+      this.ring(e.x, e.y, e.r * 3, '#ffd166', 1.0, 8);
+      this.shake(0.7);
+      sfx.overcharge();
+      return;
+    }
+    if (stage === 2 && e.hp <= e.maxHp * 0.33) {
+      e.mechA = 3;
+      e.invulnT = 1.5;
+      e.mechPhase = 6;
+      e.mechT = 1.5;
+      e.speed *= 1.15;
+      this.text(e.x, e.y - e.r - 44, this.t().mechPhase3, '#ff4d6d', 32);
+      this.ring(e.x, e.y, e.r * 3.4, '#ff4d6d', 1.0, 8);
+      this.shake(0.8);
+      sfx.overcharge();
+      return;
+    }
+    if (e.mechPhase === 6) {
+      // protected channel between stages
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 0;
+        e.cd = rand(1.6, 1.2);
+        this.motes(e.x, e.y, 22, '#ffd166', 240, 8);
+      }
+      return;
+    }
+    if (stage === 1) {
+      // melee double-tap
+      const phase = e.mechPhase ?? 0;
+      if (phase === 0) {
+        this.mechPursue(e, dt, 2.8);
+        if ((e.cd -= dt) <= 0) {
+          e.mechPhase = 1;
+          e.mechT = 0.26;
+          this.mechFace(e);
+        }
+        return;
+      }
+      if (phase === 1) {
+        this.mechIdle(e, dt);
+        if ((e.mechT -= dt) <= 0) {
+          this.mechMeleeHit(e, e.r + this.pr + 44);
+          sfx.slash();
+          e.mechPhase = 2;
+          e.mechT = 0.6;
+        }
+        return;
+      }
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 0;
+        e.cd = rand(2.4, 1.8);
+      }
+      return;
+    }
+    if (stage === 2) {
+      // melee pressure + aimed volleys
+      this.mechPursue(e, dt, 3.0);
+      if ((e.cd -= dt) <= 0) {
+        e.cd = rand(2.2, 1.7);
+        this.mechFan(e, 4, 0.8, 330);
+        sfx.throwSword();
+      }
+      return;
+    }
+    // stage 3: dash storms + rings
+    const phase = e.mechPhase ?? 0;
+    if (phase === 0) {
+      this.mechPursue(e, dt, 3.4);
+      if ((e.cd -= dt) <= 0) {
+        e.mechPhase = 1;
+        e.mechT = 0.3;
+        e.mechB = 0;
+        this.mechFace(e);
+        e.laneT = 0.3;
+      }
+      return;
+    }
+    if (phase === 1) {
+      this.mechIdle(e, dt);
+      if ((e.mechT -= dt) <= 0) {
+        e.mechPhase = 2;
+        e.mechT = 0.34;
+        e.vx = e.aimX * 900;
+        e.vy = e.aimY * 900;
+        sfx.slash();
+      }
+      return;
+    }
+    if (phase === 2) {
+      e.mechT -= dt;
+      this.mechMeleeHit(e, e.r + this.pr + 34);
+      if (e.mechT <= 0) {
+        e.vx = 0;
+        e.vy = 0;
+        e.mechB = (e.mechB ?? 0) + 1;
+        if (e.mechB >= 3) {
+          e.mechPhase = 3;
+          e.mechT = 1.4;
+          this.mechRingShots(e, 8, 260, Math.random() * TAU);
+          this.text(e.x, e.y - e.r - 30, this.t().mechOpening, '#7dffb2', 24);
+        } else {
+          e.mechPhase = 1;
+          e.mechT = 0.24;
+          this.mechFace(e);
+          e.laneT = 0.24;
+        }
+      }
+      return;
+    }
+    this.mechIdle(e, dt);
+    if ((e.mechT -= dt) <= 0) {
+      e.mechPhase = 0;
+      e.cd = rand(2.6, 2);
     }
   }
 
@@ -2794,6 +5070,24 @@ export class Game {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       if (Math.random() < dt * 24) this.motes(p.x, p.y, 1, '#a97bff', 20, 5);
+      // returning boss blade (sword_throw): reverse, then home back
+      if (p.ownerId !== undefined) {
+        if (p.back !== undefined && p.t >= p.back) p.back = undefined;
+        if (p.back === undefined) {
+          const owner = this.enemies.find((x) => x.id === p.ownerId && x.hp > 0);
+          if (!owner) {
+            p.life = 0;
+          } else if (dist(owner.x, owner.y, p.x, p.y) < owner.r) {
+            this.spark(p.x, p.y, 8, '#a97bff', 240, 2.4); // caught
+            p.life = 0;
+          } else {
+            const a = Math.atan2(owner.y - p.y, owner.x - p.x);
+            const RET = 330; // fixed return speed — must fully reverse, not stall
+            p.vx += (Math.cos(a) * RET - p.vx) * Math.min(1, dt * 6);
+            p.vy += (Math.sin(a) * RET - p.vy) * Math.min(1, dt * 6);
+          }
+        }
+      }
       let dead = p.life <= 0 || p.x < -30 || p.y < -30 || p.x > this.W + 30 || p.y > this.H + 30;
       if (!dead && dist(p.x, p.y, this.px, this.py) < p.r + this.pr - 2) {
         this.hurtPlayer(1, p.x, p.y);
