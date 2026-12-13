@@ -2596,22 +2596,25 @@ export class Game {
       e.x += e.vx * dt;
       e.y += e.vy * dt;
 
-      // bounds
-      const pad = e.r;
-      if (e.x < pad) {
-        e.x = pad;
+      // bounds — bodies may poke past the edge a little (tall silhouettes,
+      // shoulder spikes), but can never slide fully off-screen. Top pad is
+      // larger because head ornaments reach ~2.1r above the center.
+      const padX = e.r * 0.75;
+      const padTop = e.r * 1.6;
+      if (e.x < padX) {
+        e.x = padX;
         e.vx = Math.abs(e.vx) * 0.4;
       }
-      if (e.x > this.W - pad) {
-        e.x = this.W - pad;
+      if (e.x > this.W - padX) {
+        e.x = this.W - padX;
         e.vx = -Math.abs(e.vx) * 0.4;
       }
-      if (e.y < pad) {
-        e.y = pad;
+      if (e.y < padTop) {
+        e.y = padTop;
         e.vy = Math.abs(e.vy) * 0.4;
       }
-      if (e.y > this.H - pad) {
-        e.y = this.H - pad;
+      if (e.y > this.H - e.r) {
+        e.y = this.H - e.r;
         e.vy = -Math.abs(e.vy) * 0.4;
       }
 
@@ -2644,6 +2647,16 @@ export class Game {
           b.y += dy * push * mB;
         }
       }
+    }
+    // separation runs after the bounds clamp and used to fling bodies
+    // fully off-screen — re-clamp to the same small-overshoot allowance
+    for (const en of list) {
+      const ox = en.r * 0.75;
+      const oyTop = en.r * 1.6;
+      if (en.x < ox) en.x = ox;
+      if (en.x > this.W - ox) en.x = this.W - ox;
+      if (en.y < oyTop) en.y = oyTop;
+      if (en.y > this.H - en.r) en.y = this.H - en.r;
     }
   }
 
