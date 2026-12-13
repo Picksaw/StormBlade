@@ -2217,14 +2217,24 @@ export class Renderer {
     ctx.lineWidth = 3.5;
     ctx.beginPath();
     if (body === 0) {
-      ctx.moveTo(0, -e.r * 1.8);
+      // jagged crown top — broken-gem silhouette reads as a war helm
+      ctx.moveTo(-e.r * 0.6, -e.r * 1.35);
+      ctx.lineTo(-e.r * 0.3, -e.r * 1.95);
+      ctx.lineTo(0, -e.r * 1.55);
+      ctx.lineTo(e.r * 0.3, -e.r * 1.95);
+      ctx.lineTo(e.r * 0.6, -e.r * 1.35);
       ctx.lineTo(e.r * 0.9, -e.r * 0.4);
       ctx.lineTo(e.r * 0.7, e.r * 0.95);
       ctx.lineTo(-e.r * 0.7, e.r * 0.95);
       ctx.lineTo(-e.r * 0.9, -e.r * 0.4);
       ctx.closePath();
     } else if (body === 1) {
-      ctx.moveTo(0, -e.r * 1.9);
+      // asymmetric spike crest
+      ctx.moveTo(-e.r * 0.7, -e.r * 1.3);
+      ctx.lineTo(-e.r * 0.45, -e.r * 2.0);
+      ctx.lineTo(-e.r * 0.1, -e.r * 1.5);
+      ctx.lineTo(e.r * 0.25, -e.r * 2.05);
+      ctx.lineTo(e.r * 0.65, -e.r * 1.35);
       ctx.lineTo(e.r * 1.1, -e.r * 0.2);
       ctx.lineTo(e.r * 0.6, e.r * 0.9);
       ctx.lineTo(-e.r * 0.6, e.r * 0.9);
@@ -2247,7 +2257,12 @@ export class Renderer {
       }
       ctx.closePath();
     } else {
-      ctx.moveTo(0, -e.r * 2.1);
+      // tall demon crest — twin spires
+      ctx.moveTo(-e.r * 0.65, -e.r * 1.5);
+      ctx.lineTo(-e.r * 0.35, -e.r * 2.25);
+      ctx.lineTo(0, -e.r * 1.75);
+      ctx.lineTo(e.r * 0.35, -e.r * 2.25);
+      ctx.lineTo(e.r * 0.65, -e.r * 1.5);
       ctx.lineTo(e.r * 1.1, -e.r * 0.5);
       ctx.lineTo(e.r * 0.8, e.r * 0.95);
       ctx.lineTo(-e.r * 0.8, e.r * 0.95);
@@ -2279,10 +2294,23 @@ export class Renderer {
       ctx.lineTo(e.r * 0.9, -e.r * 2.3);
       ctx.stroke();
     } else if (orn === 3) {
-      ctx.strokeStyle = trim;
+      // thorn ring (replaces the halo) — spiked halo, menace not benediction
+      ctx.strokeStyle = accent;
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.arc(0, -e.r * 0.4, e.r * 1.3, 0, TAU);
+      ctx.stroke();
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * TAU;
+        const cx = Math.cos(a) * e.r * 1.3;
+        const cy = -e.r * 0.4 + Math.sin(a) * e.r * 1.3;
+        const px2 = -Math.sin(a) * e.r * 0.17;
+        const py2 = Math.cos(a) * e.r * 0.17;
+        ctx.moveTo(cx + px2, cy + py2);
+        ctx.lineTo(Math.cos(a) * e.r * 1.78, -e.r * 0.4 + Math.sin(a) * e.r * 1.78);
+        ctx.lineTo(cx - px2, cy - py2);
+      }
       ctx.stroke();
     }
 
@@ -2290,47 +2318,55 @@ export class Renderer {
     const glyph = app ? app.glyph : 0;
     if (glyph > 0) {
       ctx.save();
-      ctx.translate(0, e.r * 0.15);
+      ctx.translate(0, e.r * 0.3);
       const s = e.r * 0.42;
       ctx.strokeStyle = glyphColor;
       ctx.fillStyle = glyphColor;
       ctx.lineWidth = Math.max(2, e.r * 0.08);
       ctx.globalAlpha = flash > 0.1 ? 0.4 : 0.85;
       if (glyph === 1) {
-        // sword: blade, crossguard, pommel
-        ctx.beginPath();
-        ctx.moveTo(0, -s * 1.4);
-        ctx.lineTo(0, s * 0.8);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(-s * 0.7, s * 0.35);
-        ctx.lineTo(s * 0.7, s * 0.35);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(0, s * 0.95, s * 0.18, 0, TAU);
-        ctx.fill();
+        // fangs — two heavy downward canines (cross-like emblems removed)
+        for (const side of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(side * s * 0.12, -s * 0.7);
+          ctx.lineTo(side * s * 0.62, -s * 0.5);
+          ctx.lineTo(side * s * 0.3, s * 0.85);
+          ctx.closePath();
+          ctx.fill();
+        }
       } else {
-        // shield: rounded crest outline
-        ctx.beginPath();
-        ctx.moveTo(0, -s * 1.1);
-        ctx.lineTo(s * 0.85, -s * 0.55);
-        ctx.lineTo(s * 0.7, s * 0.5);
-        ctx.quadraticCurveTo(0, s * 1.3, -s * 0.7, s * 0.5);
-        ctx.lineTo(-s * 0.85, -s * 0.55);
-        ctx.closePath();
-        ctx.stroke();
+        // claw gashes — three ripped slashes across the chest
+        for (const off of [-0.5, 0, 0.5]) {
+          ctx.beginPath();
+          ctx.moveTo(s * (off - 0.16), -s * 1.0);
+          ctx.quadraticCurveTo(s * (off + 0.26), 0, s * (off - 0.04), s * 1.05);
+          ctx.stroke();
+        }
       }
       ctx.globalAlpha = 1;
       ctx.restore();
     }
 
-    // eyes
+    // eyes — narrow, steeply slanted slits (hostile by default)
     ctx.fillStyle = flash > 0.1 ? '#000000' : eye;
     for (const sx of [-1, 1]) {
       ctx.beginPath();
-      ctx.ellipse(sx * e.r * 0.33, -e.r * 0.6, e.r * 0.16, e.r * 0.1, sx * 0.45, 0, TAU);
+      ctx.ellipse(sx * e.r * 0.33, -e.r * 0.6, e.r * 0.19, e.r * 0.07, sx * 0.7, 0, TAU);
       ctx.fill();
     }
+    // jagged maw — permanent menace line under the eyes
+    ctx.strokeStyle = flash > 0.1 ? '#000000' : trim;
+    ctx.lineWidth = Math.max(2, e.r * 0.06);
+    ctx.globalAlpha = 0.75;
+    ctx.beginPath();
+    const mw = e.r * 0.55;
+    ctx.moveTo(-mw, -e.r * 0.36);
+    for (let i = 1; i <= 6; i++) {
+      const mx = -mw + (2 * mw * i) / 6;
+      ctx.lineTo(mx, i % 2 === 1 ? -e.r * 0.2 : -e.r * 0.36);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
     // mechanic readability cues
     const mphase = e.mechPhase ?? 0;
     const guarding =

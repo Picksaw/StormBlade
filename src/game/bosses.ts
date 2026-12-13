@@ -170,9 +170,9 @@ export const BOSS_HP_MULT = 1.7;
 export interface BossAppearance {
   /** Base body silhouette (0–4). */
   body: number;
-  /** Head ornament: 0 none, 1 crown, 2 horns, 3 halo. */
+  /** Head ornament: 0 none, 1 crown, 2 horns, 3 thorn ring. */
   ornament: number;
-  /** Chest glyph: 0 none, 1 sword, 2 shield. */
+  /** Chest glyph: 0 none, 1 fangs, 2 claw gashes — no cross-like emblems. */
   glyph: number;
   accent: string;
   glow: string;
