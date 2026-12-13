@@ -3146,12 +3146,26 @@ export class Game {
     for (let i = 0; i < n; i++) this.mechShoot(e, (i / n) * TAU + off, speed);
   }
 
-  /** One-shot melee contact check (suppresses the generic contact hit). */
+  /** One-shot melee check (suppresses the generic contact hit).
+   *  Review: swings whiffed against a strafing player — added a short
+   *  strike-step (the windup flash is the tell) and +20 reach so melee
+   *  kits connect; a landed hit gets its own red impact burst. */
   private mechMeleeHit(e: Enemy, reach: number, dmgMul = 1): boolean {
     if (e.state === 'spawn' || e.contactCd > 0) return false;
-    if (dist(e.x, e.y, this.px, this.py) < reach) {
+    let d = dist(e.x, e.y, this.px, this.py);
+    if (d > reach && d < reach + 130) {
+      const a = Math.atan2(this.py - e.y, this.px - e.x);
+      const step = Math.min(d - reach + 12, 105);
+      e.x = clamp(e.x + Math.cos(a) * step, e.r * 0.75, this.W - e.r * 0.75);
+      e.y = clamp(e.y + Math.sin(a) * step, e.r * 1.6, this.H - e.r);
+      this.spark(e.x, e.y, 8, '#ffd166', 260, 2.4);
+      d = dist(e.x, e.y, this.px, this.py);
+    }
+    if (d < reach + 20) {
       e.contactCd = 0.55;
       this.hurtPlayer(e.dmg * dmgMul, e.x, e.y);
+      this.ring(this.px, this.py, 74, '#ff4d6d', 0.35, 5);
+      this.spark(this.px, this.py, 14, '#ff4d6d', 380, 2.8);
       return true;
     }
     return false;
@@ -3219,8 +3233,9 @@ export class Game {
     if (phase === 1 || phase === 3) {
       this.mechIdle(e, dt);
       if ((e.mechT -= dt) <= 0) {
-        this.mechMeleeHit(e, e.r + this.pr + 44);
-        this.spark(e.x + e.aimX * e.r, e.y + e.aimY * e.r, 10, '#ffffff', 320, 2.6, 1.2, Math.atan2(e.aimY, e.aimX));
+        const hit = this.mechMeleeHit(e, e.r + this.pr + 44);
+        // swing whoosh: bigger cone, red trail on a landed blow
+        this.spark(e.x + e.aimX * e.r, e.y + e.aimY * e.r, hit ? 18 : 12, hit ? '#ff4d6d' : '#ffffff', hit ? 420 : 320, hit ? 3.2 : 2.6, 1.5, Math.atan2(e.aimY, e.aimX));
         sfx.slash();
         e.mechPhase = phase + 1;
         e.mechT = phase === 1 ? 0.18 : 0.75;
