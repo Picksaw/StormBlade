@@ -730,5 +730,60 @@ t('perfect_dodge: blinking through the lunge opens the counter window', () => {
   assert.ok((b.counterT ?? 0) > 0, 'counter window not armed');
 });
 
+console.log('halls of bosses mode:');
+t('halls: every fight is a single boss, chassis cycles by count', () => {
+  const g = freshGame();
+  g.mode = 'halls';
+  const kinds = [];
+  for (let n = 1; n <= 7; n++) kinds.push(g.buildWave(n)[0]);
+  assert.deepStrictEqual(
+    kinds.slice(0, 5),
+    ['boss_warden', 'boss_gargoyle', 'boss_serpent', 'boss_colossus', 'boss_sovereign'],
+    `chassis cycle wrong: ${kinds.join(',')}`
+  );
+  assert.strictEqual(kinds[5], 'boss_warden', 'cycle restarts at fight 6');
+  for (let n = 1; n <= 7; n++) assert.strictEqual(g.buildWave(n).length, 1, `fight ${n} must be boss-only`);
+});
+t('halls: mechanic is randomized from the 50-pool every fight', () => {
+  const g = freshGame();
+  g.mode = 'halls';
+  const ids = new Set();
+  for (let i = 0; i < 40; i++) {
+    g.wave = i + 1;
+    g.enemies.length = 0;
+    g.spawnEnemy(g.buildWave(g.wave)[0], 120, 120);
+    const b = g.enemies[g.enemies.length - 1];
+    assert.ok(
+      bosses.MECHANICS.some((m) => m.id === b.mech),
+      `spawned with non-canonical mechanic: ${b.mech}`
+    );
+    ids.add(b.mech);
+    assert.ok(b.app, 'appearance still assigned');
+  }
+  assert.ok(ids.size >= 2, `random pool should vary across fights (saw ${ids.size})`);
+});
+t('halls: difficulty ramps with count — same chassis, later fight = more HP', () => {
+  const g = freshGame();
+  g.mode = 'halls';
+  g.swordPower = { dmg: 1, blinkCd: 1, slashCd: 1 };
+  g.wave = 1;
+  g.enemies.length = 0;
+  g.spawnEnemy('boss_warden', 120, 120);
+  const hp1 = g.enemies[g.enemies.length - 1].hp;
+  g.wave = 6;
+  g.enemies.length = 0;
+  g.spawnEnemy('boss_warden', 120, 120);
+  const hp6 = g.enemies[g.enemies.length - 1].hp;
+  assert.ok(hp6 > hp1, `HP must ramp with count: ${hp1} → ${hp6}`);
+  const ratio = hp6 / hp1;
+  assert.ok(ratio > 1.4 && ratio < 1.6, `fight-6 warden ratio ${ratio.toFixed(2)} ≈ 1.5 (+10%/fight)`);
+  // damage ramp still rides the wave counter (wave = fight count in halls)
+  g.wave = 11;
+  g.enemies.length = 0;
+  g.spawnEnemy('boss_warden', 120, 120);
+  const b11 = g.enemies[g.enemies.length - 1];
+  assert.strictEqual(b11.dmg, 3 + Math.floor((11 - 1) / 10), 'wave damage ramp applies in halls');
+});
+
 console.log(`\n${passed} assertions passed${process.exitCode ? ' (WITH FAILURES)' : ''}`);
 rmSync(outDir, { recursive: true, force: true });
