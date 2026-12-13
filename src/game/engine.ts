@@ -337,11 +337,13 @@ const DEFS: Record<EnemyKind, { r: number; hp: number; speed: number; score: num
   apex: { r: 32, hp: 85, speed: 112, score: 1400, dmg: 4 },
   // Boss base HP is LOW — it gets multiplied by the player's sword damage
   // so every fight takes ~25-35 hits regardless of weapon tier.
-  boss_warden: { r: 44, hp: 45, speed: 82, score: 5000, dmg: 3 },
-  boss_gargoyle: { r: 48, hp: 55, speed: 96, score: 12000, dmg: 4 },
-  boss_serpent: { r: 52, hp: 65, speed: 110, score: 25000, dmg: 5 },
-  boss_colossus: { r: 58, hp: 80, speed: 72, score: 50000, dmg: 6 },
-  boss_sovereign: { r: 64, hp: 100, speed: 120, score: 100000, dmg: 7 },
+  // Review: boss chassis speeds raised ~35% — they close and reposition
+  // faster, so kiting at the old pace no longer works.
+  boss_warden: { r: 44, hp: 45, speed: 112, score: 5000, dmg: 3 },
+  boss_gargoyle: { r: 48, hp: 55, speed: 132, score: 12000, dmg: 4 },
+  boss_serpent: { r: 52, hp: 65, speed: 150, score: 25000, dmg: 5 },
+  boss_colossus: { r: 58, hp: 80, speed: 98, score: 50000, dmg: 6 },
+  boss_sovereign: { r: 64, hp: 100, speed: 164, score: 100000, dmg: 7 },
 };
 
 const MAX_PARTICLES = 480;
@@ -2652,6 +2654,9 @@ export class Game {
    * (mechanics without a handler keep their original behaviour).
    */
   private updateBossMechanic(e: Enemy, dt: number): boolean {
+    // Review: every mechanic runs 30% faster — wind-ups, cadences and
+    // in-handler movement all tighten together.
+    dt *= 1.3;
     switch (e.mech) {
       // Tier 1 — fundamental combat (waves 5–50)
       case 'heavy_strike':
@@ -2818,8 +2823,10 @@ export class Game {
     const d = dist(this.px, this.py, e.x, e.y) || 1;
     const dx = (this.px - e.x) / d;
     const dy = (this.py - e.y) / d;
-    e.vx += (dx * e.speed - e.vx) * smooth(k, dt);
-    e.vy += (dy * e.speed - e.vy) * smooth(k, dt);
+    // sharper pursuit — bosses commit to the chase line faster
+    const kk = k * 1.3;
+    e.vx += (dx * e.speed - e.vx) * smooth(kk, dt);
+    e.vy += (dy * e.speed - e.vy) * smooth(kk, dt);
   }
 
   /** Shared: damped standstill (wind-ups, recoveries, vanished states). */
@@ -3106,7 +3113,10 @@ export class Game {
 
   private mechShoot(e: Enemy, ang: number, speed = 300, r = 10, life = 5) {
     if (this.projs.length > 90) return;
-    this.projs.push({ x: e.x, y: e.y, vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed, r, life, t: 0, dmg: e.dmg });
+    // Review: mechanic shots fly 25% faster — reads as pressure, not a slow
+    // parade. All fans/rings/aimed shots funnel through here.
+    const v = speed * 1.25;
+    this.projs.push({ x: e.x, y: e.y, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v, r, life, t: 0, dmg: e.dmg });
   }
 
   /** Fan of shots centred on the player. */
