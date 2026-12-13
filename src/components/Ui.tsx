@@ -461,7 +461,7 @@ export function HudLayer({
                   key={hud.wave}
                   className="animate-slide text-xl font-bold tracking-[0.14em] text-violet-200 sm:text-2xl"
                 >
-                  {t.waveLabel} {hud.wave}
+                  {hud.mode === 'halls' ? t.bossLabel : t.waveLabel} {hud.wave}
                 </div>
                 <div className="tabnum text-[10px] tracking-[0.2em] text-cyan-200/45">
                   {hud.kills} {t.slain}
@@ -598,6 +598,7 @@ export function ScoreTable({
   showBlade,
   wordMode,
   lang,
+  rankOffset = 0,
 }: {
   scores: HighScore[];
   highlight?: number;
@@ -605,6 +606,8 @@ export function ScoreTable({
   showBlade?: boolean;
   wordMode?: boolean;
   lang?: Lang;
+  /** Rows already shown elsewhere (e.g. a top-3 podium) — display ranks start after them. */
+  rankOffset?: number;
 }) {
   const tt = STR[lang || 'en'];
   if (!scores.length) {
@@ -635,7 +638,7 @@ export function ScoreTable({
                 highlight === i ? 'bg-amber-300/10 text-amber-200' : i === 0 ? 'text-cyan-100' : 'text-cyan-200/70'
               }`}
             >
-              <td className="px-3 py-1.5 font-bold opacity-60">{i + 1}</td>
+              <td className="px-3 py-1.5 font-bold opacity-60">{i + 1 + rankOffset}</td>
               <td className="max-w-[110px] px-2 py-1.5">
                 <span className="flex items-center gap-1.5">
                   <PlatformIcon p={s.platform} />
@@ -703,8 +706,8 @@ export function StartScreen({
 }: {
   onStart: () => void;
   onArmory: () => void;
-  mode: 'battle' | 'race' | 'rush' | 'word';
-  onMode: (m: 'battle' | 'race' | 'rush' | 'word') => void;
+  mode: 'battle' | 'race' | 'rush' | 'word' | 'halls';
+  onMode: (m: 'battle' | 'race' | 'rush' | 'word' | 'halls') => void;
   scores: HighScore[];
   isTouch: boolean;
   coins: number;
@@ -1040,14 +1043,15 @@ export function GameOverScreen({
   onQuit: () => void;
   isTouch: boolean;
   lang: Lang;
-  mode?: 'battle' | 'race' | 'rush' | 'word';
+  mode?: 'battle' | 'race' | 'rush' | 'word' | 'halls';
   sector?: number;
   dodged?: number;
 }) {
   const t = STR[lang];
   return (
     <div className="overlay-scroll absolute inset-0 z-20 flex items-center justify-center overflow-y-auto bg-gradient-to-b from-[#12030a]/80 via-[#05060f]/88 to-[#05060f]/95 p-4">
-      <div className="animate-pop w-full max-w-sm pb-2">
+      {/* m-auto keeps the card centred but lets short (landscape) screens scroll all the way to its top */}
+      <div className="animate-pop m-auto w-full max-w-sm pb-2">
         <div className="text-center">
           <h2 className="text-4xl font-bold tracking-[0.16em] text-rose-300 glow-red sm:text-5xl">{t.youFell}</h2>
           {rank === 0 && (
@@ -1375,7 +1379,7 @@ export function ArmoryScreen({
                   onAction={() => (profile.ownedSwords.includes(s.id) ? onEquip('sword', s.id) : onBuy('sword', s.id))}
                   equipBtn={t.equipBtn}
                   equippedWord={t.equipped}
-                  desc={t[s.powerKey as keyof Strings]}
+                  desc={t[s.powerKey as keyof Strings] as string}
                   gemCost={gemPriceOf(s.id)}
                   gems={profile.gems || 0}
                   altGemCost={altGemCostOf(s.id)}
@@ -1471,7 +1475,8 @@ export function DailyScreen({
       className="overlay-scroll absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-[#05060f]/95 p-4 backdrop-blur-sm"
       data-uiblock
     >
-      <div className="panel animate-pop w-full max-w-md rounded-2xl p-5 sm:p-6">
+      {/* m-auto keeps the card centred but lets short (landscape) screens scroll all the way to its top */}
+      <div className="panel animate-pop m-auto w-full max-w-md rounded-2xl p-5 sm:p-6">
         <div className="flex items-start justify-between">
           <div>
             <h2 className="text-xl font-bold tracking-[0.14em] text-cyan-100 glow-cyan">{t.dailyTitle}</h2>

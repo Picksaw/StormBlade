@@ -1,5 +1,7 @@
 /** English / Persian (Farsi) localization. */
 
+import type { MechanicId } from './bosses';
+
 export type Lang = 'en' | 'fa';
 
 export interface Strings {
@@ -53,6 +55,7 @@ export interface Strings {
   armoryNote: string;
   publisher: string;
   waveLabel: string;
+  bossLabel: string;
   stormRises: string;
   chain: string;
   slain: string;
@@ -137,6 +140,28 @@ export interface Strings {
   boss_sovereign: string;
   bossAlert: string;
   bossDefeated: string;
+  /** Display name per encounter mechanic (boss HP bar) — keyed by wave. */
+  bossMech: Record<MechanicId, string>;
+  /** Mechanic telegraph cues (short, shown above the boss). */
+  mechGuard: string;
+  mechOpening: string;
+  mechCounter: string;
+  mechBehind: string;
+  mechHeal: string;
+  mechArmor: string;
+  mechBroken: string;
+  mechDisarm: string;
+  mechSeal: string;
+  mechDisrupt: string;
+  mechPerfect: string;
+  mechFury: string;
+  mechPhase2: string;
+  mechPhase3: string;
+  mechSwitch: string;
+  mechPull: string;
+  mechThorns: string;
+  mechJudgment: string;
+  mechConstrict: string;
   apkBtn: string;
   apkTitle: string;
   apkSub: string;
@@ -210,6 +235,8 @@ export interface Strings {
   authNoNetwork: string;
   modeWord: string;
   wordStrategy: string;
+  modeHalls: string;
+  hallsStrategy: string;
   wordSolved: string;
   wordWrong: string;
   wordErased: string;
@@ -357,6 +384,7 @@ export const STR: Record<Lang, Strings> = {
     armoryNote: 'EARN 20 COINS FOR EVERY 1000 SCORE · SKINS APPLY INSTANTLY',
     publisher: 'PUBLISHER',
     waveLabel: 'WAVE',
+    bossLabel: 'BOSS',
     stormRises: 'THE STORM RISES',
     chain: 'CHAIN',
     slain: 'SLAIN',
@@ -441,6 +469,77 @@ export const STR: Record<Lang, Strings> = {
     boss_sovereign: 'GOD OF THE STORM',
     bossAlert: 'WARNING: BOSS APPROACHING',
     bossDefeated: 'BOSS SLAIN +{n}',
+    mechGuard: 'GUARD',
+    mechOpening: 'OPENING',
+    mechCounter: 'COUNTER',
+    mechBehind: 'BEHIND!',
+    mechHeal: 'HEALING',
+    mechArmor: 'ARMORED',
+    mechBroken: 'ARMOR BROKEN',
+    mechDisarm: 'DISARMED',
+    mechSeal: 'THROW SEALED',
+    mechDisrupt: 'SWORD DISRUPTED',
+    mechPerfect: 'PERFECT!',
+    mechFury: 'FURY',
+    mechPhase2: 'PHASE 2',
+    mechPhase3: 'PHASE 3',
+    mechSwitch: 'STANCE SHIFT',
+    mechPull: 'MAGNET',
+    mechThorns: 'SPIKES',
+    mechJudgment: 'JUDGMENT',
+    mechConstrict: 'CLOSING IN',
+    bossMech: {
+      heavy_strike: 'HEAVY STRIKE',
+      double_slash: 'DOUBLE SLASH',
+      shield_guard: 'SHIELD GUARD',
+      charging_attack: 'CHARGING ATTACK',
+      counter_stance: 'COUNTER STANCE',
+      ground_slam: 'GROUND SLAM',
+      quick_combo: 'QUICK COMBO',
+      healing_phase: 'HEALING PHASE',
+      rotating_attack: 'ROTATING ATTACK',
+      rage_transformation: 'RAGE TRANSFORMATION',
+      teleport_behind: 'TELEPORT BEHIND',
+      fake_teleport: 'FAKE TELEPORT',
+      sword_throw: 'SWORD THROW',
+      shadow_clone: 'SHADOW CLONE',
+      trap_placement: 'TRAP PLACEMENT',
+      disarming_strike: 'DISARMING STRIKE',
+      dash_combo: 'DASH COMBO',
+      vanishing_attack: 'VANISHING ATTACK',
+      delayed_explosion: 'DELAYED EXPLOSION',
+      multi_stage_rage: 'MULTI-STAGE RAGE',
+      parry_duel: 'PARRY DUEL',
+      mirror_fighter: 'MIRROR FIGHTER',
+      armor_break: 'ARMOR BREAK',
+      weapon_disruption: 'WEAPON DISRUPTION',
+      arena_hazards: 'ARENA HAZARDS',
+      berserker_rush: 'BERSERKER RUSH',
+      counter_counter: 'COUNTER-COUNTER',
+      attack_directions: 'MULTIPLE DIRECTIONS',
+      weak_point_rotation: 'WEAK-POINT ROTATION',
+      adaptive_rage: 'ADAPTIVE RAGE',
+      delayed_attacks: 'DELAYED ATTACKS',
+      teleport_chain: 'TELEPORT CHAIN',
+      sword_magnetism: 'SWORD MAGNETISM',
+      false_vulnerability: 'FALSE VULNERABILITY',
+      arena_confinement: 'ARENA CONFINEMENT',
+      projectile_deflection: 'PROJECTILE DEFLECTION',
+      summoned_guards: 'SUMMONED GUARDS',
+      stance_switching: 'STANCE SWITCHING',
+      precision_counter: 'PRECISION COUNTER',
+      overdrive: 'OVERDRIVE',
+      attack_prediction: 'ATTACK PREDICTION',
+      reversal: 'REVERSAL',
+      dual_phase: 'DUAL-PHASE COMBAT',
+      moving_weak_points: 'MOVING WEAK POINTS',
+      clone_combination: 'CLONE COMBINATION',
+      perfect_dodge: 'PERFECT DODGE',
+      arena_transformation: 'ARENA TRANSFORMATION',
+      weapon_challenge: 'WEAPON CHALLENGE',
+      final_judgment: 'FINAL JUDGMENT',
+      final_boss: 'FINAL BOSS',
+    },
     apkBtn: 'ANDROID APK',
     apkTitle: 'GET ANDROID OFFLINE APK',
     apkSub: 'PLAY 100% OFFLINE ON YOUR PHONE',
@@ -517,6 +616,9 @@ export const STR: Record<Lang, Strings> = {
     authOffline: 'OFFLINE MODE — scores stay on this device. Deploy the worker to go global.',
     authNoNetwork: 'NO CONNECTION — signing in needs internet. Your guest save stays on this device.',
     modeWord: 'LEXICON',
+    modeHalls: 'HALLS OF BOSSES',
+    hallsStrategy:
+      'Straight-up endless boss duels — no minions, no waves. Every fight rolls one of the 50 mechanics at random, the chassis rotates, and each win adds +10% HP to the next boss.',
     wordStrategy:
       'A word appears in the centre. Teleport onto the scattered letters to spell it — IN ORDER. Grabbed the wrong one? SLASH the red eraser rune to delete it. Phase 1 = 3 letters, Phase 2 = 4, Phase 3 = 5, Phase 4 = all mixed. Each phase rolls a random arena. No orbs, no combat — pure precision teleporting.',
     wordSolved: 'SOLVED!',
@@ -667,6 +769,7 @@ export const STR: Record<Lang, Strings> = {
     armoryNote: 'هر ۱۰۰۰ امتیاز = ۲۰ سکه · پوسته‌ها فوراً اعمال می‌شوند',
     publisher: 'ناشر',
     waveLabel: 'موج',
+    bossLabel: 'غول',
     stormRises: 'طوفان برمی‌خیزد',
     chain: 'زنجیره',
     slain: 'کشته',
@@ -751,6 +854,77 @@ export const STR: Record<Lang, Strings> = {
     boss_sovereign: 'خدای طوفان',
     bossAlert: 'هشدار: ورود غول قدرتمند',
     bossDefeated: 'شکست غول +{n}',
+    mechGuard: 'دفاع',
+    mechOpening: 'آسیب‌پذیر',
+    mechCounter: 'ضدحمله',
+    mechBehind: 'پشت سرت!',
+    mechHeal: 'درمان',
+    mechArmor: 'زره',
+    mechBroken: 'شکسته',
+    mechDisarm: 'خنثی',
+    mechSeal: 'پرتاب مسدود',
+    mechDisrupt: 'شمشیر مختل',
+    mechPerfect: 'عالی!',
+    mechFury: 'خشم',
+    mechPhase2: 'فاز ۲',
+    mechPhase3: 'فاز ۳',
+    mechSwitch: 'تغییر حالت',
+    mechPull: 'مغناطیس',
+    mechThorns: 'خار',
+    mechJudgment: 'داوری',
+    mechConstrict: 'تنگنا',
+    bossMech: {
+      heavy_strike: 'ضربه سنگین',
+      double_slash: 'ضربه دوتایی',
+      shield_guard: 'سپر دفاعی',
+      charging_attack: 'حمله شتابی',
+      counter_stance: 'ضدحمله',
+      ground_slam: 'ضربه زمینی',
+      quick_combo: 'ترکیب سریع',
+      healing_phase: 'فاز درمان',
+      rotating_attack: 'حمله چرخشی',
+      rage_transformation: 'فرم خشم',
+      teleport_behind: 'تله‌پورت پشت‌سر',
+      fake_teleport: 'تله‌پورت فریبکارانه',
+      sword_throw: 'پرتاب شمشیر',
+      shadow_clone: 'کلون سایه',
+      trap_placement: 'کاشت تله',
+      disarming_strike: 'ضربه سلب سلاح',
+      dash_combo: 'حمله پیاپی',
+      vanishing_attack: 'حمله نامرئی',
+      delayed_explosion: 'انفجار تاخیری',
+      multi_stage_rage: 'خشم چندمرحله‌ای',
+      parry_duel: 'دوئل پارویی',
+      mirror_fighter: 'جنگجوی آینه‌ای',
+      armor_break: 'شکست زره',
+      weapon_disruption: 'اختلال سلاح',
+      arena_hazards: 'تله‌های میدان',
+      berserker_rush: 'هجوم بی‌امان',
+      counter_counter: 'تله ضدحمله',
+      attack_directions: 'جهت‌های متعدد',
+      weak_point_rotation: 'چرخش نقاط ضعف',
+      adaptive_rage: 'خشم تطبیقی',
+      delayed_attacks: 'حملات تاخیری',
+      teleport_chain: 'زنجیره تله‌پورت',
+      sword_magnetism: 'مغناطیس شمشیر',
+      false_vulnerability: 'آسیب‌پذیری دروغین',
+      arena_confinement: 'انقباض میدان',
+      projectile_deflection: 'انعکاس پرتابه',
+      summoned_guards: 'نگهبانان فراخوانده',
+      stance_switching: 'تغییر حالت',
+      precision_counter: 'ضدحمله دقیق',
+      overdrive: 'اورودرایو',
+      attack_prediction: 'پیش‌بینی حمله',
+      reversal: 'واژگونی حمله',
+      dual_phase: 'نبرد دومرحله‌ای',
+      moving_weak_points: 'نقاط ضعف متحرک',
+      clone_combination: 'هماهنگی کلون‌ها',
+      perfect_dodge: 'پرهیز بی‌نقص',
+      arena_transformation: 'دگرگونی میدان',
+      weapon_challenge: 'چالش سلاح',
+      final_judgment: 'قضاوت نهایی',
+      final_boss: 'فرمانروای نهایی',
+    },
     apkBtn: 'نسخه آفلاین اندروید',
     apkTitle: 'دانلود نسخه آفلاین اندروید (APK)',
     apkSub: 'بازی ۱۰۰٪ آفلاین روی گوشی و تبلت',
@@ -827,6 +1001,9 @@ export const STR: Record<Lang, Strings> = {
     authOffline: 'حالت آفلاین — امتیازها فقط روی این دستگاه می‌ماند.',
     authNoNetwork: 'اتصالی نیست — ورود به حساب به اینترنت نیاز دارد. ذخیره مهمان شما روی همین دستگاه می‌ماند.',
     modeWord: 'واژه‌یاب',
+    modeHalls: 'تالار غول‌ها',
+    hallsStrategy:
+      'نبرد بی‌پایان و مستقیم با غول‌ها — بدون سرباز، بدون موج. هر نبرد یکی از ۵۰ مکانیک را به‌صورت تصادفی انتخاب می‌کند، بدنه عوض می‌شود و هر پیروزی ۱۰٪ HP به غول بعدی اضافه می‌کند.',
     wordStrategy:
       'یک واژه در مرکز میدان ظاهر می‌شود. با جهش روی حروف پراکنده، آن را به‌ترتیب کامل کن. حرف اشتباه گرفتی؟ روی نشان قرمز برش بزن تا پاک شود. مرحله ۱ = ۳ حرف، مرحله ۲ = ۴ حرف، مرحله ۳ = ۵ حرف، مرحله ۴ = ترکیبی. هر مرحله میدان تصادفی دارد.',
     wordSolved: 'درست!',

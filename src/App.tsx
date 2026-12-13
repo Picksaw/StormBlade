@@ -78,7 +78,7 @@ const EMPTY_HUD: Hud = {
 };
 
 type RunResult = {
-  mode: 'battle' | 'race' | 'rush' | 'word';
+  mode: 'battle' | 'race' | 'rush' | 'word' | 'halls';
   score: number;
   wave: number;
   kills: number;
@@ -123,7 +123,7 @@ export default function App() {
   const [daily, setDaily] = useState<DailyState>(() => loadDaily());
   const dailyOpenRef = useRef(false);
   const [account, setAccount] = useState<string | null>(null);
-  const [gameMode, setGameMode] = useState<'battle' | 'race' | 'rush' | 'word'>('battle');
+  const [gameMode, setGameMode] = useState<'battle' | 'race' | 'rush' | 'word' | 'halls'>('battle');
   const armoryRef = useRef(false);
   const accountRef = useRef<string | null>(null);
   const authOpenRef = useRef(false);
@@ -169,7 +169,14 @@ export default function App() {
   }, [updateProfile]);
 
   /** Displayed board = registered accounts + this device's runs + any global rows. */
-  const refreshScores = useCallback((local: HighScore[], mode: 'battle' | 'race' | 'rush' | 'word' = 'battle') => {
+  const refreshScores = useCallback((local: HighScore[], mode: 'battle' | 'race' | 'rush' | 'word' | 'halls' = 'battle') => {
+    // Halls of Bosses: device-local board only. The server's MODES whitelist
+    // can't learn a new mode without touching the worker, and a coerced
+    // submit would land on the battle board — so never fetch or mix for it.
+    if (mode === 'halls') {
+      setScores(local);
+      return;
+    }
     const accounts = accountBoard(mode) as HighScore[];
     // Local board (this device's runs + on-device accounts) — always
     // available, kept completely separate from the global server board.
@@ -453,7 +460,7 @@ export default function App() {
   }, [setPhase, refreshScores, gameMode]);
 
   const switchMode = useCallback(
-    (m: 'battle' | 'race' | 'rush' | 'word') => {
+    (m: 'battle' | 'race' | 'rush' | 'word' | 'halls') => {
       sfx.ui();
       setGameMode(m);
       gameRef.current!.mode = m;
@@ -594,7 +601,8 @@ export default function App() {
       // which blade finished the run — shown on the leaderboard
       const bladeId = mode === 'rush' ? game.rushBlade.id : profileRef.current.sword;
       // persist the run onto the signed-in account so it lands on the board
-      if (accountRef.current) recordRun(accountRef.current, mode, score, wave, mode === 'rush' ? broken : sector, bladeId);
+      // (halls keeps its board device-local — never fold it into bestBattle)
+      if (accountRef.current && mode !== 'halls') recordRun(accountRef.current, mode, score, wave, mode === 'rush' ? broken : sector, bladeId);
       const entry: HighScore = {
         name,
         score,
@@ -633,17 +641,21 @@ export default function App() {
       }
 
       // push to the shared online board so every player competes together —
-      // the unique runId lets the offline queue replay it without duplicates
-      const runId = newRunId();
-      void submitOnlineScore(
-        mode,
-        score,
-        mode === 'word' ? game.wordsDone : mode === 'rush' ? broken : mode === 'race' ? sector : wave,
-        bladeId,
-        mode === 'word' ? game.wordsFailed : kills,
-        runId,
-      );
-      void pushGlobalScore({ name, score, wave, mode });
+      // the unique runId lets the offline queue replay it without duplicates.
+      // Halls of Bosses stays off the server boards (worker MODES whitelist
+      // would coerce it onto the battle board — see refreshScores).
+      if (mode !== 'halls') {
+        const runId = newRunId();
+        void submitOnlineScore(
+          mode,
+          score,
+          mode === 'word' ? game.wordsDone : mode === 'rush' ? broken : mode === 'race' ? sector : wave,
+          bladeId,
+          mode === 'word' ? game.wordsFailed : kills,
+          runId,
+        );
+        void pushGlobalScore({ name, score, wave, mode });
+      }
       // let the death explosion breathe before the panel drops in
       window.clearTimeout(overTimerRef.current);
       overTimerRef.current = window.setTimeout(() => {
