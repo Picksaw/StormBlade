@@ -461,7 +461,7 @@ export function HudLayer({
                   key={hud.wave}
                   className="animate-slide text-xl font-bold tracking-[0.14em] text-violet-200 sm:text-2xl"
                 >
-                  {t.waveLabel} {hud.wave}
+                  {hud.mode === 'halls' ? t.bossLabel : t.waveLabel} {hud.wave}
                 </div>
                 <div className="tabnum text-[10px] tracking-[0.2em] text-cyan-200/45">
                   {hud.kills} {t.slain}
@@ -706,8 +706,8 @@ export function StartScreen({
 }: {
   onStart: () => void;
   onArmory: () => void;
-  mode: 'battle' | 'race' | 'rush' | 'word';
-  onMode: (m: 'battle' | 'race' | 'rush' | 'word') => void;
+  mode: 'battle' | 'race' | 'rush' | 'word' | 'halls';
+  onMode: (m: 'battle' | 'race' | 'rush' | 'word' | 'halls') => void;
   scores: HighScore[];
   isTouch: boolean;
   coins: number;
@@ -1043,7 +1043,7 @@ export function GameOverScreen({
   onQuit: () => void;
   isTouch: boolean;
   lang: Lang;
-  mode?: 'battle' | 'race' | 'rush' | 'word';
+  mode?: 'battle' | 'race' | 'rush' | 'word' | 'halls';
   sector?: number;
   dodged?: number;
 }) {

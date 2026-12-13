@@ -55,6 +55,7 @@ export interface Strings {
   armoryNote: string;
   publisher: string;
   waveLabel: string;
+  bossLabel: string;
   stormRises: string;
   chain: string;
   slain: string;
@@ -234,6 +235,8 @@ export interface Strings {
   authNoNetwork: string;
   modeWord: string;
   wordStrategy: string;
+  modeHalls: string;
+  hallsStrategy: string;
   wordSolved: string;
   wordWrong: string;
   wordErased: string;
@@ -381,6 +384,7 @@ export const STR: Record<Lang, Strings> = {
     armoryNote: 'EARN 20 COINS FOR EVERY 1000 SCORE · SKINS APPLY INSTANTLY',
     publisher: 'PUBLISHER',
     waveLabel: 'WAVE',
+    bossLabel: 'BOSS',
     stormRises: 'THE STORM RISES',
     chain: 'CHAIN',
     slain: 'SLAIN',
@@ -612,6 +616,9 @@ export const STR: Record<Lang, Strings> = {
     authOffline: 'OFFLINE MODE — scores stay on this device. Deploy the worker to go global.',
     authNoNetwork: 'NO CONNECTION — signing in needs internet. Your guest save stays on this device.',
     modeWord: 'LEXICON',
+    modeHalls: 'HALLS OF BOSSES',
+    hallsStrategy:
+      'Straight-up endless boss duels — no minions, no waves. Every fight rolls one of the 50 mechanics at random, the chassis rotates, and each win adds +10% HP to the next boss.',
     wordStrategy:
       'A word appears in the centre. Teleport onto the scattered letters to spell it — IN ORDER. Grabbed the wrong one? SLASH the red eraser rune to delete it. Phase 1 = 3 letters, Phase 2 = 4, Phase 3 = 5, Phase 4 = all mixed. Each phase rolls a random arena. No orbs, no combat — pure precision teleporting.',
     wordSolved: 'SOLVED!',
@@ -762,6 +769,7 @@ export const STR: Record<Lang, Strings> = {
     armoryNote: 'هر ۱۰۰۰ امتیاز = ۲۰ سکه · پوسته‌ها فوراً اعمال می‌شوند',
     publisher: 'ناشر',
     waveLabel: 'موج',
+    bossLabel: 'غول',
     stormRises: 'طوفان برمی‌خیزد',
     chain: 'زنجیره',
     slain: 'کشته',
@@ -993,6 +1001,9 @@ export const STR: Record<Lang, Strings> = {
     authOffline: 'حالت آفلاین — امتیازها فقط روی این دستگاه می‌ماند.',
     authNoNetwork: 'اتصالی نیست — ورود به حساب به اینترنت نیاز دارد. ذخیره مهمان شما روی همین دستگاه می‌ماند.',
     modeWord: 'واژه‌یاب',
+    modeHalls: 'تالار غول‌ها',
+    hallsStrategy:
+      'نبرد بی‌پایان و مستقیم با غول‌ها — بدون سرباز، بدون موج. هر نبرد یکی از ۵۰ مکانیک را به‌صورت تصادفی انتخاب می‌کند، بدنه عوض می‌شود و هر پیروزی ۱۰٪ HP به غول بعدی اضافه می‌کند.',
     wordStrategy:
       'یک واژه در مرکز میدان ظاهر می‌شود. با جهش روی حروف پراکنده، آن را به‌ترتیب کامل کن. حرف اشتباه گرفتی؟ روی نشان قرمز برش بزن تا پاک شود. مرحله ۱ = ۳ حرف، مرحله ۲ = ۴ حرف، مرحله ۳ = ۵ حرف، مرحله ۴ = ترکیبی. هر مرحله میدان تصادفی دارد.',
     wordSolved: 'درست!',

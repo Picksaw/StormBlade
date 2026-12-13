@@ -4,7 +4,7 @@ import { coinsForScore } from './meta';
 import { STR, type Lang } from './i18n';
 import { alphabetFor, wordPool, type WordLen } from './words';
 import { DEFAULT_POWER, MAP_SKINS, RUSH_BLADES, rushBladeById, type MapSkin, type RushBlade, type SwordPower } from './skins';
-import { appearanceFor, BOSS_HP_EXP, BOSS_HP_MULT, mechanicForWave, type BossAppearance, type MechanicId } from './bosses';
+import { appearanceFor, BOSS_HP_EXP, BOSS_HP_MULT, MECHANICS, mechanicForWave, type BossAppearance, type MechanicId } from './bosses';
 import { tgHaptic } from './telegram';
 import type { Input } from './input';
 
@@ -289,7 +289,7 @@ export interface BladeDrop {
 }
 
 export interface Hud {
-  mode: 'battle' | 'race' | 'rush' | 'word';
+  mode: 'battle' | 'race' | 'rush' | 'word' | 'halls';
   phase?: number;
   target?: string;
   typed?: string;
@@ -395,7 +395,7 @@ export class Game {
   speedMult = 1.0;
   swordPower: SwordPower = DEFAULT_POWER;
   mapSkin: MapSkin = MAP_SKINS[0];
-  mode: 'battle' | 'race' | 'rush' | 'word' = 'battle';
+  mode: 'battle' | 'race' | 'rush' | 'word' | 'halls' = 'battle';
   obstacles: Obstacle[] = [];
   obstacleCd = 1.5;
   raceSpeed = 260;
@@ -842,6 +842,12 @@ export class Game {
 
   // ---------------------------------------------------------------- waves
   buildWave(n: number) {
+    // Halls of Bosses: every fight IS a boss — no minions, no wave mixing.
+    // Chassis cycles by count so the roster itself hardens fight by fight.
+    if (this.mode === 'halls') {
+      const halls: EnemyKind[] = ['boss_warden', 'boss_gargoyle', 'boss_serpent', 'boss_colossus', 'boss_sovereign'];
+      return [halls[(n - 1) % halls.length]];
+    }
     // Boss every 5 waves. 10 bosses cycle: waves 5-50, then repeat with scaling.
     if (n % 5 === 0) {
       const bossList: EnemyKind[] = [
@@ -889,7 +895,7 @@ export class Game {
     this.wave++;
     this.queue = this.buildWave(this.wave);
     this.spawnCd = 0.15;
-    const isBossWave = this.wave % 5 === 0;
+    const isBossWave = this.mode === 'halls' || this.wave % 5 === 0;
     if (isBossWave) {
       this.waveBannerText = `${this.t().bossAlert} — ${this.t().waveLabel} ${this.wave}`;
       this.waveBanner = 3.2;
@@ -945,7 +951,12 @@ export class Game {
     // Cycle adds +40% per full 50-wave loop so repeat bosses stay challenging.
     const cycle = boss ? Math.max(0, Math.floor((this.wave - 1) / 50)) : 0;
     const scale = boss
-      ? BOSS_HP_MULT * Math.pow(this.swordPower.dmg, BOSS_HP_EXP) * (1 + cycle * 0.4)
+      ? BOSS_HP_MULT *
+        Math.pow(this.swordPower.dmg, BOSS_HP_EXP) *
+        (1 + cycle * 0.4) *
+        // Halls of Bosses: +10% boss HP per cleared fight — the count is
+        // the difficulty curve (chassis cycle + wave damage ramp stack on top)
+        (this.mode === 'halls' ? 1 + (this.wave - 1) * 0.1 : 1)
       : 1 + (this.wave - 1) * 0.1 + Math.pow(this.wave - 1, 1.1) * 0.03;
     const extraDmg = Math.floor((this.wave - 1) / 10);
     const e: Enemy = {
@@ -981,7 +992,12 @@ export class Game {
     if (boss) {
       // Mechanic is keyed to the wave (deterministic across runs);
       // appearance is seeded by run+wave (varies between runs, fixed here).
-      e.mech = mechanicForWave(this.wave).id;
+      // Halls of Bosses rolls a random mechanic per fight; everywhere else
+      // the mechanic stays deterministic per wave (identical across runs).
+      e.mech =
+        this.mode === 'halls'
+          ? MECHANICS[Math.floor(Math.random() * MECHANICS.length)].id
+          : mechanicForWave(this.wave).id;
       e.app = appearanceFor(this.runSeed, this.wave);
       e.mechPhase = 0;
       e.mechT = 0;

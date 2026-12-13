@@ -38,6 +38,17 @@ function ModeIcon({ id, className = 'h-5 w-5' }: { id: string; className?: strin
       </svg>
     );
   }
+  if (id === 'halls') {
+    // horned skull — the boss gauntlet
+    return (
+      <svg viewBox="0 0 24 24" className={className} {...p}>
+        <path d="M5.2 4.5c.9 1.6 1.2 3 1.2 4.2M18.8 4.5c-.9 1.6-1.2 3-1.2 4.2" />
+        <path d="M6.5 9.3a5.5 5.5 0 1 1 11 0c0 2.4-1.4 4-2.6 4.9l-.9 3.3h-4l-.9-3.3C7.9 13.3 6.5 11.7 6.5 9.3z" />
+        <path d="M9.6 10.2h.01M14.4 10.2h.01" strokeWidth="2.4" />
+        <path d="M10.4 17.5l.8-1.6M13.6 17.5l-.8-1.6" />
+      </svg>
+    );
+  }
   // word: letter tiles
   return (
     <svg viewBox="0 0 24 24" className={className} {...p}>
@@ -259,8 +270,8 @@ export function StartScreen({
   onStart: () => void;
   onArmory: () => void;
   onGuide: () => void;
-  mode: 'battle' | 'race' | 'rush' | 'word';
-  onMode: (m: 'battle' | 'race' | 'rush' | 'word') => void;
+  mode: 'battle' | 'race' | 'rush' | 'word' | 'halls';
+  onMode: (m: 'battle' | 'race' | 'rush' | 'word' | 'halls') => void;
   scores: HighScore[];
   isTouch: boolean;
   coins: number;
@@ -286,6 +297,7 @@ export function StartScreen({
     { id: 'race', label: t.modeRace, accent: '#a97bff' },
     { id: 'rush', label: t.modeRush, accent: '#ffd166' },
     { id: 'word', label: t.modeWord, accent: '#6dffb0' },
+    { id: 'halls', label: t.modeHalls, accent: '#ff5522' },
   ] as const;
 
   const active = modes.find((m) => m.id === mode)!;
@@ -544,13 +556,15 @@ export function StartScreen({
               </div>
 
               <p className="mt-3 border-t border-slate-800 pt-3 text-[11px] leading-relaxed text-slate-400">
-                {mode === 'word'
-                  ? t.wordStrategy
-                  : mode === 'rush'
-                    ? t.rushStrategy
-                    : mode === 'race'
-                      ? t.raceStrategy
-                      : t.strategy}
+                {mode === 'halls'
+                  ? t.hallsStrategy
+                  : mode === 'word'
+                    ? t.wordStrategy
+                    : mode === 'rush'
+                      ? t.rushStrategy
+                      : mode === 'race'
+                        ? t.raceStrategy
+                        : t.strategy}
               </p>
             </Panel>
 
