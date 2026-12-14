@@ -670,7 +670,7 @@ export class Game {
       this.sw.x *= sx;
       this.sw.y *= sy;
     }
-    this.sw.maxDist = this.baseReach() * (this.mode === 'rush' ? this.rushBlade.reach : this.swordPower.reach ?? 1);
+    this.sw.maxDist = this.baseReach() * (this.mode === 'rush' ? this.rushBlade.reach : this.swordPower.reach ?? 1) * this.reachMul();
   }
 
   /** Base throw distance before the blade's reach multiplier. */
@@ -864,7 +864,7 @@ export class Game {
       this.waveBannerText = this.t().outlandsSurvive;
     }
     // apply the equipped blade's reach for this run
-    this.sw.maxDist = this.baseReach() * (this.mode === 'rush' ? this.rushBlade.reach : this.swordPower.reach ?? 1);
+    this.sw.maxDist = this.baseReach() * (this.mode === 'rush' ? this.rushBlade.reach : this.swordPower.reach ?? 1) * this.reachMul();
     this.state = 'playing';
     this.emitHud();
   }
@@ -1620,9 +1620,9 @@ export class Game {
     }
     // Twin Edge blessing: extra blades fan out wider than the triangle's pair
     if (this.mode === 'outlands') {
-      const twin = Math.min(this.buffs.twin ?? 6, 6);
+      const twin = Math.min(this.buffs.twin ?? 0, 6);
       const sideSpeed = 1150;
-      const offs = [-0.55, 0.55, -0.85];
+      const offs = [-0.55, 0.55, -0.85, 0.85, -1.1, 1.1];
       for (let i = 0; i < twin; i++) {
         const ang = s.angle + offs[i];
         this.sideSwords.push({
@@ -6140,7 +6140,7 @@ export class Game {
       this.swordPower = swordPowerOf(id) ?? DEFAULT_POWER;
       this.bladeId = id;
       this.swordOpens++;
-      this.sw.maxDist = this.baseReach() * (this.swordPower.reach ?? 1);
+      this.sw.maxDist = this.baseReach() * (this.swordPower.reach ?? 1) * this.reachMul();
       const skin = SWORD_SKINS.find((s) => s.id === id);
       this.text(this.px, this.py - 60, skin ? skin.name : id, skin ? skin.glow : '#79f2ff', 20);
       this.ring(this.px, this.py, 80, skin ? skin.glow : '#79f2ff', 0.5, 3);
@@ -6153,10 +6153,12 @@ export class Game {
 
   private applyOutBuff(id: string, n = 1) {
     const cap = BUFF_CAPS[id] ?? 99;
-    this.buffs[id] = Math.min(cap, (this.buffs[id] ?? 0) + n);
-    if (id === 'fortitude') {
-      this.maxHp += 25 * n;
-      this.hp = Math.min(this.maxHp, this.hp + 25 * n);
+    const before = this.buffs[id] ?? 0;
+    this.buffs[id] = Math.min(cap, before + n);
+    const granted = this.buffs[id] - before; // what the cap actually let through
+    if (id === 'fortitude' && granted > 0) {
+      this.maxHp += 25 * granted;
+      this.hp = Math.min(this.maxHp, this.hp + 25 * granted);
     }
     if (id === 'reach') {
       this.sw.maxDist = this.baseReach() * (this.swordPower.reach ?? 1) * this.reachMul();
