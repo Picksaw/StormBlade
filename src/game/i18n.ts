@@ -39,6 +39,7 @@ export interface Strings {
   setCamSmooth: string;
   setMasterVol: string;
   setMusicVol: string;
+  setSfxVol: string;
   setShake: string;
   setReduceMotion: string;
   setMinimap: string;
@@ -432,6 +433,7 @@ export const STR: Record<Lang, Strings> = {
     setCamSmooth: 'Camera Smoothness',
     setMasterVol: 'Master Volume',
     setMusicVol: 'Music Volume',
+    setSfxVol: 'SFX Volume',
     setShake: 'Screen Shake',
     setReduceMotion: 'Reduce Motion',
     setMinimap: 'Minimap',
@@ -882,6 +884,7 @@ export const STR: Record<Lang, Strings> = {
     setCamSmooth: 'نرمی دوربین',
     setMasterVol: 'صدای اصلی',
     setMusicVol: 'موسیقی',
+    setSfxVol: 'صدای افکت',
     setShake: 'لرزش صفحه',
     setReduceMotion: 'کاهش حرکت',
     setMinimap: 'نقشه کوچک',

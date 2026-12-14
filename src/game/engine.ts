@@ -1362,7 +1362,7 @@ export class Game {
     this.applyElement(e, dmg);
     if (e.hp <= 0) this.killEnemy(e);
     else {
-      sfx.hit();
+      sfx.hit(e.kind === 'brute' || e.kind === 'goliath' || e.kind === 'apex' || isBoss(e.kind) ? 'heavy' : undefined);
       this.shake(big ? 0.16 : 0.07);
       this.hitStop = Math.max(this.hitStop, big ? 0.035 : 0.018);
     }
@@ -1396,6 +1396,7 @@ export class Game {
       this.ring(this.portal.x, this.portal.y, 100, '#7dffb2', 0.8, 4);
       this.motes(this.portal.x, this.portal.y, 14, '#7dffb2', 100, 6);
       sfx.wave();
+      sfx.victory();
       this.emitHud();
     }
     if (this.mode === 'outlands') {
@@ -1418,7 +1419,7 @@ export class Game {
     this.text(e.x, e.y - e.r, `${gained}`, m > 1 ? '#ffd166' : '#bff6ff', m > 3 ? 22 : 16);
     const isBossEnemy = isBoss(e.kind);
     const isHeavy = e.kind === 'brute' || e.kind === 'goliath' || e.kind === 'apex' || isBossEnemy;
-    sfx.kill();
+    sfx.kill(isBossEnemy ? 'boss' : e.kind === 'apex' ? 'apex' : isHeavy ? 'heavy' : undefined);
     tgHaptic(isHeavy ? 'rigid' : 'light');
     this.shake(isBossEnemy ? 1.0 : e.kind === 'apex' ? 0.75 : isHeavy ? 0.55 : 0.22);
     this.hitStop = Math.max(this.hitStop, isBossEnemy ? 0.18 : e.kind === 'apex' ? 0.12 : isHeavy ? 0.09 : 0.04);
@@ -1441,6 +1442,7 @@ export class Game {
       // mechanic-owned ground markers die with the boss
       for (let i = this.zones.length - 1; i >= 0; i--) if (this.zones[i].owner === e.id) this.zones.splice(i, 1);
       this.text(e.x, e.y - 48, this.t().bossDefeated.replace('{n}', `${gained}`), '#ffd166', 28);
+      sfx.bossDown();
       for (let i = this.enemies.length - 1; i >= 0; i--) {
         if (!isBoss(this.enemies[i].kind) && this.enemies[i].id !== e.id) {
           this.enemies.splice(i, 1);
@@ -3252,7 +3254,7 @@ export class Game {
         e.mechT = 0.9; // brief recovery while the zone resolves
         e.cd = rand(3.2, 2.4);
         this.shake(0.4);
-        sfx.hit();
+        sfx.hit('heavy');
       }
     } else {
       this.mechIdle(e, dt);
@@ -3483,7 +3485,7 @@ export class Game {
     this.ring(z.x, z.y, z.r * 0.7, '#ffffff', 0.4, 4);
     this.spark(z.x, z.y, 22, '#ff8a3d', 380, 3);
     this.shake(0.55);
-    sfx.hit();
+    sfx.hit('heavy');
     if (dist(z.x, z.y, this.px, this.py) < z.r) this.hurtPlayer(z.dmg, z.x, z.y);
   }
 
@@ -3723,7 +3725,7 @@ export class Game {
         e.mechPhase = 2;
         e.mechT = 0.9;
         this.shake(0.5);
-        sfx.hit();
+        sfx.hit('heavy');
       }
       return;
     }
@@ -4355,7 +4357,7 @@ export class Game {
         this.text(e.x, e.y - e.r - 30, this.t().mechBroken, '#ffd166', 26);
         this.ring(e.x, e.y, e.r * 2, '#ffd166', 0.7, 6);
         this.spark(e.x, e.y, 18, '#9be9ff', 340, 3);
-        sfx.hit();
+        sfx.hit('heavy');
       }
       return;
     }

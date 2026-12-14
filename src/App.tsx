@@ -65,7 +65,8 @@ import {
 export type UserSettings = {
   uiScale: number;      // rem scale for the whole UI (0.85 – 1.5)
   masterVol: number;    // sfx master gain multiplier
-  musicVol: number;     // lofi bus gain multiplier
+  musicVol: number;     // music bus gain multiplier
+  sfxVol: number;       // sound-effects bus gain multiplier
   shake: boolean;       // engine screen shake
   reduceMotion: boolean; // DOM animations off + thinned game FX
   minimap: boolean;     // outlands minimap
@@ -76,6 +77,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   uiScale: 1,
   masterVol: 1,
   musicVol: 1,
+  sfxVol: 1,
   shake: true,
   reduceMotion: false,
   minimap: true,
@@ -90,6 +92,7 @@ function loadSettings(): UserSettings {
       uiScale: clamp(Number(parsed.uiScale ?? 1), 0.85, 1.5),
       masterVol: clamp(Number(parsed.masterVol ?? 1), 0, 1),
       musicVol: clamp(Number(parsed.musicVol ?? 1), 0, 1),
+      sfxVol: clamp(Number(parsed.sfxVol ?? 1), 0, 1),
       shake: parsed.shake !== false,
       reduceMotion: parsed.reduceMotion === true,
       minimap: parsed.minimap !== false,
@@ -486,9 +489,7 @@ export default function App() {
   const startGame = useCallback(() => {
     sfx.init();
     sfx.ui();
-    music.start();
-    // lofi ramps to a fixed level on start — re-apply the user's music volume after it settles
-    window.setTimeout(() => applyVolRef.current(), 1800);
+    music.start(gameMode);
     const g = gameRef.current!;
     window.clearTimeout(overTimerRef.current);
     inputRef.current!.clear();
@@ -509,7 +510,7 @@ export default function App() {
 
   const goMenu = useCallback(() => {
     sfx.ui();
-    music.stop();
+    music.start('menu');
     const g = gameRef.current!;
     g.reset();
     g.state = 'menu';
@@ -537,15 +538,13 @@ export default function App() {
       inputRef.current!.clear();
       setPhase('paused');
       sfx.ui();
-      music.stop();
+      music.setPaused(true);
     } else if (phaseRef.current === 'paused') {
       g.state = 'playing';
       inputRef.current!.clear();
       setPhase('playing');
       sfx.ui();
-      music.start();
-    // lofi ramps to a fixed level on start — re-apply the user's music volume after it settles
-    window.setTimeout(() => applyVolRef.current(), 1800);
+      music.setPaused(false);
     }
   }, [setPhase]);
 
@@ -560,21 +559,19 @@ export default function App() {
   /* settings → real effects ------------------------------------------- */
   const applyVolumes = useCallback(() => {
     const st = settingsRef.current;
-    if (sfx.master) sfx.master.gain.value = muted ? 0 : 0.5 * st.masterVol;
-    const bus = (music as unknown as { bus: GainNode | null }).bus;
-    const actx = (music as unknown as { ctx: AudioContext | null }).ctx;
-    const playing = (music as unknown as { playing: boolean }).playing;
-    if (bus && actx && !muted && playing) {
-      bus.gain.cancelScheduledValues(actx.currentTime);
-      bus.gain.setValueAtTime(bus.gain.value, actx.currentTime);
-      bus.gain.linearRampToValueAtTime(0.34 * st.musicVol, actx.currentTime + 0.12);
-    }
+    sfx.setLevels(st.masterVol, st.sfxVol, muted);
+    music.setLevels(st.masterVol, st.musicVol, muted);
   }, [muted]);
   applyVolRef.current = applyVolumes;
 
   useEffect(() => {
     applyVolumes();
-  }, [applyVolumes, settings.masterVol, settings.musicVol]);
+  }, [applyVolumes, settings.masterVol, settings.musicVol, settings.sfxVol]);
+
+  // the main menu carries its own theme from the moment the page wakes
+  useEffect(() => {
+    music.start('menu');
+  }, []);
 
   useEffect(() => {
     settingsRef.current = settings;
@@ -888,12 +885,13 @@ export default function App() {
         }
       }
 
-      // keep the lo-fi track scheduled + reactive to tension
+      // keep the adaptive score scheduled + reactive to combat state
       music.update();
       if (phaseRef.current === 'playing') {
         const tension =
           game.mode === 'race' ? game.raceRamp() : clamp((game.wave - 1) / 20 + (game.hp <= 2 ? 0.3 : 0), 0, 1);
         music.setIntensity(tension);
+        music.setDanger(game.hp <= 2);
       }
 
       renderer.draw(game, input, phaseRef.current === 'playing' ? 1 : 0);

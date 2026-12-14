@@ -1894,6 +1894,7 @@ export type UserSettings = {
   uiScale: number;
   masterVol: number;
   musicVol: number;
+  sfxVol: number;
   shake: boolean;
   reduceMotion: boolean;
   minimap: boolean;
@@ -1978,6 +1979,7 @@ export function SettingsScreen({
           {slider(t.setCamSmooth, settings.camSmooth, 0, 1, (v) => onChange({ camSmooth: v }))}
           {slider(t.setMasterVol, settings.masterVol, 0, 1, (v) => onChange({ masterVol: v }))}
           {slider(t.setMusicVol, settings.musicVol, 0, 1, (v) => onChange({ musicVol: v }))}
+          {slider(t.setSfxVol, settings.sfxVol, 0, 1, (v) => onChange({ sfxVol: v }))}
           {toggle(t.setShake, settings.shake, (v) => onChange({ shake: v }))}
           {toggle(t.setReduceMotion, settings.reduceMotion, (v) => onChange({ reduceMotion: v }))}
           {toggle(t.setMinimap, settings.minimap, (v) => onChange({ minimap: v }))}
