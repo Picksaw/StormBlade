@@ -254,6 +254,188 @@ export function GuideScreen({
 
 /* -------------------------------------------------------------- main menu */
 
+/* ── illustrated mode-card scenes — deterministic per-mode SVG art ── */
+function ModeArt({ id, accent }: { id: string; accent: string }) {
+  const gid = `ma-${id}`;
+  const line = { fill: 'none', stroke: accent, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+  return (
+    <svg aria-hidden viewBox="0 0 320 176" preserveAspectRatio="xMidYMid slice" className="sb2-art h-full w-full">
+      <defs>
+        <radialGradient id={`${gid}-g`} cx="50%" cy="32%" r="85%">
+          <stop offset="0%" stopColor={accent} stopOpacity="0.32" />
+          <stop offset="55%" stopColor={accent} stopOpacity="0.07" />
+          <stop offset="100%" stopColor="#04060f" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <rect width="320" height="176" fill={`url(#${gid}-g)`} />
+      {id === 'battle' && (
+        <g {...line} strokeWidth="1.6" opacity="0.75">
+          <ellipse cx="160" cy="118" rx="132" ry="42" opacity="0.5" />
+          <ellipse cx="160" cy="118" rx="88" ry="28" opacity="0.35" />
+          <path d="M138 96l44 44M182 96l-44 44" strokeWidth="2.4" />
+          <rect x="58" y="104" width="10" height="10" transform="rotate(45 63 109)" fill={accent} opacity="0.8" />
+          <rect x="250" y="118" width="8" height="8" transform="rotate(45 254 122)" fill={accent} opacity="0.7" />
+          <rect x="216" y="84" width="7" height="7" transform="rotate(45 219 87)" fill={accent} opacity="0.6" />
+          <rect x="92" y="80" width="7" height="7" transform="rotate(45 95 83)" fill={accent} opacity="0.6" />
+        </g>
+      )}
+      {id === 'race' && (
+        <g {...line} strokeWidth="1.7" opacity="0.8">
+          <path d="M40 176 148 64M280 176 172 64" opacity="0.7" />
+          <path d="M110 176 154 64M210 176 166 64" opacity="0.4" />
+          <path d="M138 96l22 16 22-16M142 124l18 13 18-13" strokeWidth="2.2" />
+          <path d="M24 44h60M236 34h60" opacity="0.5" />
+          <path d="M24 56h40M256 46h40" opacity="0.3" />
+        </g>
+      )}
+      {id === 'rush' && (
+        <g {...line} strokeWidth="1.7" opacity="0.85">
+          <path d="M64 152 236 38" strokeWidth="3" />
+          <path d="M64 152l14-4-4-14" strokeWidth="2.4" />
+          <path d="M96 150c40-16 76-44 104-84" opacity="0.5" />
+          <path d="M120 158c46-18 86-52 116-98" opacity="0.3" />
+          <circle cx="252" cy="44" r="3.5" fill={accent} stroke="none" />
+          <circle cx="266" cy="66" r="2.4" fill={accent} stroke="none" opacity="0.7" />
+          <circle cx="236" cy="72" r="2" fill={accent} stroke="none" opacity="0.55" />
+        </g>
+      )}
+      {id === 'word' && (
+        <g opacity="0.85">
+          {[0, 1, 2, 3].map((c) =>
+            [0, 1, 2].map((r) => (
+              <rect
+                key={`${c}-${r}`}
+                x={74 + c * 46}
+                y={44 + r * 34}
+                width="38"
+                height="27"
+                rx="5"
+                fill={c === 2 && r === 1 ? `${accent}44` : 'rgba(148,163,184,0.10)'}
+                stroke={c === 2 && r === 1 ? accent : 'rgba(148,163,184,0.35)'}
+                strokeWidth="1.4"
+              />
+            )),
+          )}
+          <path d="M166 76v14M160 83h12" stroke={accent} strokeWidth="2.4" strokeLinecap="round" />
+        </g>
+      )}
+      {id === 'halls' && (
+        <g opacity="0.9">
+          <circle cx="160" cy="94" r="34" fill={`${accent}18`} stroke={accent} strokeWidth="2" />
+          <path d="M138 66c-8-14-16-20-26-24 4 12 6 22 6 30M182 66c8-14 16-20 26-24-4 12-6 22-6 30" fill="none" stroke={accent} strokeWidth="2.4" strokeLinecap="round" />
+          <circle cx="148" cy="92" r="7" fill="#04060f" />
+          <circle cx="172" cy="92" r="7" fill="#04060f" />
+          <circle cx="148" cy="92" r="3" fill={accent} />
+          <circle cx="172" cy="92" r="3" fill={accent} />
+          <path d="M152 116h16M156 116v8M164 116v8" stroke={accent} strokeWidth="2" strokeLinecap="round" />
+        </g>
+      )}
+      {id === 'outlands' && (
+        <g opacity="0.85">
+          <path d="M20 150 Q160 128 300 150" fill="none" stroke={accent} strokeWidth="1.6" opacity="0.55" />
+          <path d="M126 148l16-58 16 58z" fill={`${accent}30`} stroke={accent} strokeWidth="1.8" />
+          <path d="M166 148l22-76 22 76z" fill={`${accent}22`} stroke={accent} strokeWidth="1.8" />
+          <path d="M92 148l10-38 10 38z" fill={`${accent}18`} stroke={accent} strokeWidth="1.5" />
+          <ellipse cx="160" cy="86" rx="120" ry="26" fill="none" stroke={accent} strokeWidth="1.2" opacity="0.4" strokeDasharray="6 9" />
+          <rect x="248" y="52" width="9" height="9" transform="rotate(45 252 56)" fill={accent} opacity="0.8" />
+          <rect x="66" y="64" width="7" height="7" transform="rotate(45 69 67)" fill={accent} opacity="0.6" />
+        </g>
+      )}
+    </svg>
+  );
+}
+
+/* ── challenge-row glyphs ─────────────────────────────────────────── */
+function ChallengeIcon({ id, className = 'h-3.5 w-3.5' }: { id: string; className?: string }) {
+  const p = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+  const k = id.toLowerCase();
+  if (k.includes('boss') || k.includes('mini'))
+    return (
+      <svg viewBox="0 0 24 24" className={className} {...p}>
+        <path d="M6 10a6 6 0 1 1 12 0c0 3-1.5 4.5-2.5 5.2V18h-7v-2.8C7.5 14.5 6 13 6 10Z" />
+        <path d="M9.5 10.5h.01M14.5 10.5h.01" strokeWidth="2.6" />
+        <path d="M10 18h4" />
+      </svg>
+    );
+  if (k.includes('kill') || k.includes('slay') || k.includes('defeat'))
+    return (
+      <svg viewBox="0 0 24 24" className={className} {...p}>
+        <path d="M4.5 4.5 15 15M19.5 4.5 9 15" />
+        <path d="M4 17.5 7 14.5l2 2-3 3a1.4 1.4 0 0 1-2-2ZM20 17.5l-3-3-2 2 3 3a1.4 1.4 0 0 0 2-2Z" />
+      </svg>
+    );
+  if (k.includes('wave') || k.includes('minute') || k.includes('phase') || k.includes('survive'))
+    return (
+      <svg viewBox="0 0 24 24" className={className} {...p}>
+        <path d="M4 17c2.5-3 5-4.5 8-4.5S17.5 14 20 17" />
+        <path d="M4 11c2.5-3 5-4.5 8-4.5S17.5 8 20 11" opacity=".6" />
+        <path d="M4 5.5C6.5 3 9 1.8 12 1.8S17.5 3 20 5.5" opacity=".35" />
+      </svg>
+    );
+  if (k.includes('gem') || k.includes('collect') || k.includes('orb'))
+    return (
+      <svg viewBox="0 0 24 24" className={className} {...p}>
+        <path d="M12 2.5 19 9l-7 12.5L5 9Z" />
+        <path d="M5 9h14M12 2.5 9 9l3 12.5M12 2.5 15 9l-3 12.5" opacity=".55" />
+      </svg>
+    );
+  if (k.includes('word') || k.includes('letter'))
+    return (
+      <svg viewBox="0 0 24 24" className={className} {...p}>
+        <rect x="3.5" y="3.5" width="17" height="17" rx="3" />
+        <path d="M8.5 16V8l3.5 6 3.5-6v8" />
+      </svg>
+    );
+  if (k.includes('dodge') || k.includes('hit') || k.includes('damage'))
+    return (
+      <svg viewBox="0 0 24 24" className={className} {...p}>
+        <path d="M12 2.8 19.5 6v6.2c0 4.6-3.2 7.6-7.5 9-4.3-1.4-7.5-4.4-7.5-9V6Z" />
+        <path d="M12 7.5v8M8.5 11.5h7" opacity=".7" />
+      </svg>
+    );
+  if (k.includes('score') || k.includes('reach') || k.includes('high'))
+    return (
+      <svg viewBox="0 0 24 24" className={className} {...p}>
+        <path d="m12 3 2.7 6.1 6.6.5-5 4.4 1.5 6.5L12 17l-5.8 3.5 1.5-6.5-5-4.4 6.6-.5Z" />
+      </svg>
+    );
+  return (
+    <svg viewBox="0 0 24 24" className={className} {...p}>
+      <circle cx="12" cy="12" r="8.5" />
+      <circle cx="12" cy="12" r="3.5" />
+      <path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3" />
+    </svg>
+  );
+}
+
+function CrownIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden>
+      <path d="M3 8.5 7.2 12 12 5l4.8 7L21 8.5 19.2 19H4.8Z" />
+      <path d="M5 20.5h14" stroke="currentColor" strokeWidth="1.6" />
+    </svg>
+  );
+}
+
+function StarOrnament({ className = 'h-4 w-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden>
+      <path d="m12 2 2.9 6.6 7.1.6-5.4 4.7 1.6 7L12 17.3 5.8 20.9l1.6-7L2 9.2l7.1-.6Z" />
+    </svg>
+  );
+}
+
+function GiftIcon({ className = 'h-4 w-4' }: { className?: string }) {
+  const p = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+  return (
+    <svg viewBox="0 0 24 24" className={className} {...p} aria-hidden>
+      <rect x="3.5" y="8.5" width="17" height="4" rx="1" />
+      <path d="M5 12.5V20h14v-7.5M12 8.5V20" />
+      <path d="M12 8.5c-2.5 0-5.5-1-5.5-3.2S9 3 12 8.5Zm0 0c2.5 0 5.5-1 5.5-3.2S15 3 12 8.5Z" />
+    </svg>
+  );
+}
+
 export function StartScreen({
   onStart,
   onArmory,
@@ -272,6 +454,8 @@ export function StartScreen({
   onName,
   lang,
   onLang,
+  onSettings,
+  reduceMotion,
   account,
   onAuth,
   onLogout,
@@ -293,6 +477,8 @@ export function StartScreen({
   onName: (n: string) => void;
   lang: Lang;
   onLang: () => void;
+  onSettings: () => void;
+  reduceMotion: boolean;
   account: string | null;
   onAuth: () => void;
   onLogout: () => void;
@@ -334,7 +520,7 @@ export function StartScreen({
     <div className="overlay-scroll fixed inset-0 z-50 overflow-y-auto bg-[#04060f]" data-uiblock>
       {/* living arena backdrop */}
       <div aria-hidden className="pointer-events-none fixed inset-0">
-        <StormBackdrop className="absolute inset-0 h-full w-full" />
+        <StormBackdrop key={reduceMotion ? 'rm' : 'anim'} className="absolute inset-0 h-full w-full" />
         {/* readability wash — light pools + vignette over the canvas */}
         <div
           className="absolute inset-0"
@@ -374,6 +560,21 @@ export function StartScreen({
               <GemIcon className="h-4 w-4" />
               <span className="tabnum">{formatScore(gems)}</span>
             </span>
+            <button
+              type="button"
+              aria-label="settings"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                onSettings();
+              }}
+              className="sb2-btn sb2-btn-quiet pointer-events-auto !px-3"
+            >
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <path d="M12 15.5A3.5 3.5 0 1 0 12 8.5a3.5 3.5 0 0 0 0 7Z" />
+                <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.65 8.85a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01A1.7 1.7 0 0 0 10.02 3V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56h.01a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51.87Z" />
+              </svg>
+            </button>
             <LangBtn lang={lang} onLang={onLang} />
             <button
               onPointerDown={(e) => {
@@ -411,7 +612,13 @@ export function StartScreen({
                 return (
                   <div key={id} className={claimed ? 'opacity-40' : ''}>
                     <div className="flex items-start justify-between gap-2">
-                      <span className="text-[10.5px] leading-snug text-slate-300">{dict[c.key] || c.key}</span>
+                      <span className="flex min-w-0 items-start gap-1.5 text-[10.5px] leading-snug text-slate-300">
+                        <ChallengeIcon
+                          id={id}
+                          className={`mt-px inline-block h-3.5 w-3.5 shrink-0 ${done ? 'text-emerald-300' : 'text-cyan-300/80'}`}
+                        />
+                        <span>{dict[c.key] || c.key}</span>
+                      </span>
                       <span className="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-bold text-cyan-300">
                         <GemIcon className="h-3 w-3" />
                         {c.gems}
@@ -443,7 +650,10 @@ export function StartScreen({
                 dailyReady > 0 ? 'sb2-btn-primary' : 'sb2-btn-ghost'
               }`}
             >
-              {dailyReady > 0 ? `${t.dailyClaim} (${dailyReady})` : t.dailyBtn}
+              <span className="inline-flex items-center justify-center gap-2">
+                <GiftIcon className={`h-3.5 w-3.5 ${dailyReady > 0 ? 'text-amber-200' : ''}`} />
+                {dailyReady > 0 ? `${t.dailyClaim} (${dailyReady})` : t.dailyBtn}
+              </span>
             </button>
           </Panel>
 
@@ -544,8 +754,11 @@ export function StartScreen({
                       style={{ ['--sb2-accent' as string]: m.accent }}
                       className="sb2-mode pointer-events-auto"
                     >
-                      <ModeIcon id={m.id} className="h-6 w-6" />
-                      <span className="truncate">{m.label}</span>
+                      <ModeArt id={m.id} accent={m.accent} />
+                      <span className="relative z-10 flex flex-col items-center gap-1 text-center">
+                        <ModeIcon id={m.id} className="h-6 w-6 drop-shadow-[0_0_10px_var(--sb2-accent)]" />
+                        <span className="truncate">{m.label}</span>
+                      </span>
                     </button>
                   );
                 })}
@@ -598,7 +811,10 @@ export function StartScreen({
           <Panel className="sb2-enter sb2-enter-3 order-3 overflow-hidden lg:self-start">
             <div className="border-b border-cyan-400/12 bg-white/[0.03] px-4 py-3">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="sb2-eyebrow !text-[0.6875rem] !text-slate-200">{t.hall}</h3>
+                <h3 className="sb2-eyebrow flex items-center gap-1.5 !text-[0.6875rem] !text-slate-200">
+                  <CrownIcon className="h-3.5 w-3.5 text-amber-300 drop-shadow-[0_0_6px_rgba(255,209,102,0.8)]" />
+                  {t.hall}
+                </h3>
                 <span
                   className="sb2-chip !text-[9px]"
                   style={{ color: active.accent, borderColor: `${active.accent}55`, background: `${active.accent}14` }}
@@ -615,11 +831,18 @@ export function StartScreen({
                 {[1, 0, 2].map((idx) => {
                   const s = scores[idx];
                   if (!s) return <div key={idx} className="w-1/3" />;
-                  const h = idx === 0 ? 'h-14' : idx === 1 ? 'h-10' : 'h-8';
+                  const h = idx === 0 ? 'h-16' : idx === 1 ? 'h-10' : 'h-8';
                   const medal = idx === 0 ? '#fbbf24' : idx === 1 ? '#cbd5e1' : '#d97706';
                   return (
                     <div key={idx} className="flex w-1/3 flex-col items-center">
-                      <div className="max-w-full truncate text-[10px] font-bold text-slate-200">{s.name}</div>
+                      {idx === 0 && (
+                        <StarOrnament className="mb-0.5 h-5 w-5 text-amber-300 drop-shadow-[0_0_10px_rgba(255,209,102,0.95)]" />
+                      )}
+                      <div
+                        className={`max-w-full truncate font-bold ${idx === 0 ? 'text-[11px] text-amber-100' : 'text-[10px] text-slate-200'}`}
+                      >
+                        {s.name}
+                      </div>
                       {s.blade && <BladeBadge id={s.blade} />}
                       <div className="tabnum text-[10px] text-slate-500">{formatScore(s.score)}</div>
                       <div
