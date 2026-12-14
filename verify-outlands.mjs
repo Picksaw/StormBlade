@@ -440,6 +440,60 @@ t('Frenzy shortens the slash cooldown', () => {
   assert.ok(g2.slashCd < base * 0.5, `${g2.slashCd} vs ${base}`);
   assert.ok(Math.abs(g2.slashCd - 0.28 * Math.pow(0.85, 5)) < 1e-9);
 });
+t('fresh run throws NO extra blades (twin defaults to zero)', () => {
+  const g = freshOutlands();
+  g.throwSword();
+  assert.strictEqual(g.sideSwords.length, 0, 'no twin stacks → no side blades');
+  assert.ok(g.sideSwords.every((s) => Number.isFinite(s.vx) && Number.isFinite(s.vy)), 'no NaN blades');
+});
+t('picking Twin Edge ADDS blades instead of removing them', () => {
+  const g = freshOutlands();
+  g.throwSword();
+  const before = g.sideSwords.length; // 0
+  g.chestPick = { kind: 'buff', options: ['twin'], tier: 1 }; // grants 2 stacks
+  g.chooseChest(0);
+  g.sw.state = 'held';
+  g.throwSword();
+  assert.ok(g.sideSwords.length > before, `went ${before} → ${g.sideSwords.length}`);
+  assert.strictEqual(g.sideSwords.length, 2, 'tier-1 Twin Edge = 2 extra blades');
+  // full cap: every one of the 6 slots must produce a finite vector
+  const full = freshOutlands();
+  full.buffs.twin = 6;
+  full.throwSword();
+  assert.strictEqual(full.sideSwords.length, 6);
+  assert.ok(full.sideSwords.every((s) => Number.isFinite(s.vx) && Number.isFinite(s.vy)), 'all 6 finite');
+});
+t('Fortitude cannot farm max HP once capped', () => {
+  const g = freshOutlands();
+  g.maxHp = g.hp = 100;
+  g.buffs.fortitude = 3; // cap reached
+  g.chestPick = { kind: 'buff', options: ['fortitude'], tier: 3 }; // would request +4
+  g.chooseChest(0);
+  assert.strictEqual(g.buffs.fortitude, 3, 'stacks stay capped');
+  assert.strictEqual(g.maxHp, 100, 'no free HP from an overflow pick');
+  // a real grant still works
+  const h = freshOutlands();
+  h.maxHp = h.hp = 100;
+  h.chestPick = { kind: 'buff', options: ['fortitude'], tier: 1 }; // +2
+  h.chooseChest(0);
+  assert.strictEqual(h.maxHp, 150, '+25 HP per granted stack');
+});
+t('Reach survives opening a new blade chest', () => {
+  // same blade pick with and without the buff — the ×1.16 must still apply
+  const withReach = freshOutlands();
+  withReach.chestPick = { kind: 'buff', options: ['reach'], tier: 1 };
+  withReach.chooseChest(0);
+  const pool = withReach.pickChestOptions('sword');
+  withReach.chestPick = { kind: 'sword', options: pool, tier: 0 };
+  withReach.chooseChest(0);
+  const without = freshOutlands();
+  without.chestPick = { kind: 'sword', options: pool, tier: 0 }; // identical blade
+  without.chooseChest(0);
+  assert.ok(
+    Math.abs(withReach.sw.maxDist / without.sw.maxDist - 1.16) < 1e-9,
+    `ratio ${withReach.sw.maxDist / without.sw.maxDist}`,
+  );
+});
 t('Twin Edge throws extra swords', () => {
   const g = freshOutlands();
   g.buffs.twin = 2;
