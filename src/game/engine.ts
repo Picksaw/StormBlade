@@ -935,7 +935,11 @@ export class Game {
     return clamp(1 + Math.floor(this.combo / 4), 1, 12);
   }
 
+  /** Settings toggle — when false, shake() is a no-op. */
+  shakeEnabled = true;
+
   shake(a: number) {
+    if (!this.shakeEnabled) return;
     this.trauma = Math.min(1, this.trauma + a);
   }
 
@@ -1929,6 +1933,8 @@ export class Game {
     this.updatePlayer(dt, input);
     this.updateSword(dt);
     this.updateSideSwords(dt);
+    // banner decay runs for every mode — outlands/race never called updateWaves
+    if (this.waveBanner > 0) this.waveBanner -= dt;
     if (this.mode === 'word') {
       // NOTE: updatePlayer/updateSword already ran above — calling them again
       // here double-stepped movement and broke the feel. Just run word logic.
@@ -6172,8 +6178,6 @@ export class Game {
   }
 
   private updateWaves(dt: number) {
-    if (this.waveBanner > 0) this.waveBanner -= dt;
-
     for (let i = this.marks.length - 1; i >= 0; i--) {
       const m = this.marks[i];
       m.t += dt;
