@@ -46,7 +46,7 @@ export const PALETTE = {
   bone: '#e8f4ff',
 };
 
-export type GameMode = 'battle' | 'race' | 'rush' | 'word' | 'halls';
+export type GameMode = 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands';
 export type HighScore = {
   name: string;
   score: number;

@@ -290,8 +290,41 @@ export function HudLayer({
   const t = STR[lang];
   const chargePct = hud.overcharge > 0 ? (hud.overcharge / 8) * 100 : hud.charge;
   const oc = hud.overcharge > 0;
+  const mm = hud.map;
   return (
     <div className="pointer-events-none absolute inset-0 z-10 select-none p-3 sm:p-5">
+      {/* Outlands minimap — chests, bosses, portal, player */}
+      {mm && (
+        <div
+          className="absolute right-3 top-40 w-28 overflow-hidden rounded-lg border border-white/30 bg-slate-950/90 shadow-[0_4px_16px_rgba(0,0,0,.55)] ring-1 ring-black/60 sm:right-5 sm:top-44 sm:w-36"
+          style={{ aspectRatio: `${mm.w} / ${mm.h}` }}
+          aria-label="minimap"
+        >
+          <div
+            className="absolute inset-0 opacity-40"
+            style={{
+              backgroundImage:
+                'linear-gradient(rgba(255,255,255,.14) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.14) 1px, transparent 1px)',
+              backgroundSize: '25% 33.333%',
+            }}
+          />
+          {mm.blips.map((b, i) => (
+            <span
+              key={i}
+              className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full"
+              style={{
+                left: `${(b.x / mm.w) * 100}%`,
+                top: `${(b.y / mm.h) * 100}%`,
+                width: b.big ? 11 : 7,
+                height: b.big ? 11 : 7,
+                background: b.c,
+                border: '1.5px solid rgba(4,7,18,.95)',
+                boxShadow: `0 0 0 1px rgba(4,7,18,.55), 0 0 7px ${b.c}, inset 0 0 2.5px rgba(255,255,255,.75)`,
+              }}
+            />
+          ))}
+        </div>
+      )}
       <div className="flex items-start justify-between gap-3">
         {/* score + hp */}
         <div className="min-w-0">
@@ -308,17 +341,52 @@ export function HudLayer({
               </div>
             )}
           </div>
-          <div className="mt-1.5 flex items-center gap-0.5">
-            {Array.from({ length: hud.maxHp }).map((_, i) => (
-              <Heart key={i} full={i < hud.hp} />
-            ))}
-            {armor > 0 && (
-              <span className="ms-1.5 inline-flex items-center gap-0.5 rounded-md bg-sky-300/15 px-1 py-0.5 text-[10px] font-bold text-sky-200">
-                <ShieldIcon className="h-3 w-3" />
-                {armor}
+          {hud.mode === 'outlands' ? (
+            <div className="mt-1.5 flex items-center gap-2">
+              <div className="h-3.5 w-40 overflow-hidden rounded-full border border-white/15 bg-black/40 sm:w-52">
+                <div
+                  className="h-full rounded-full transition-[width] duration-150"
+                  style={{
+                    width: `${Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100))}%`,
+                    background:
+                      hud.hp / Math.max(1, hud.maxHp) > 0.5
+                        ? '#4ade80'
+                        : hud.hp / Math.max(1, hud.maxHp) > 0.25
+                          ? '#ffd166'
+                          : '#ff4d6d',
+                  }}
+                />
+              </div>
+              <span className="tabnum text-[11px] font-bold text-white/85">
+                {Math.max(0, Math.ceil(hud.hp))}/{hud.maxHp}
               </span>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div className="mt-1.5 flex items-center gap-0.5">
+              {Array.from({ length: hud.maxHp }).map((_, i) => (
+                <Heart key={i} full={i < hud.hp} />
+              ))}
+              {armor > 0 && (
+                <span className="ms-1.5 inline-flex items-center gap-0.5 rounded-md bg-sky-300/15 px-1 py-0.5 text-[10px] font-bold text-sky-200">
+                  <ShieldIcon className="h-3 w-3" />
+                  {armor}
+                </span>
+              )}
+            </div>
+          )}
+          {hud.mode === 'outlands' && (
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="text-[11px] font-bold text-amber-300">
+                ◆ {hud.credits ?? 0} <span className="text-amber-300/60">{t.creditsLabel}</span>
+              </span>
+              {Object.entries(hud.buffs ?? {}).map(([k, n]) => (
+                <span key={k} className="rounded bg-amber-300/10 px-1 py-0.5 text-[9px] font-bold text-amber-200/90">
+                  {(t as unknown as Record<string, string>)[`outB_${k}`] ?? k}
+                  {n > 1 ? ` ×${n}` : ''}
+                </span>
+              ))}
+            </div>
+          )}
           <div className="mt-2 h-1.5 w-32 overflow-hidden rounded-full bg-white/10 sm:w-44">
             <div
               className={`h-full rounded-full transition-[width] duration-100 ${
@@ -461,7 +529,11 @@ export function HudLayer({
                   key={hud.wave}
                   className="animate-slide text-xl font-bold tracking-[0.14em] text-violet-200 sm:text-2xl"
                 >
-                  {hud.mode === 'halls' ? t.bossLabel : t.waveLabel} {hud.wave}
+                  {hud.mode === 'halls'
+                    ? `${t.bossLabel} ${hud.wave}`
+                    : hud.mode === 'outlands'
+                      ? `${t.timeLabel} ${Math.floor((hud.runTime ?? 0) / 60)}:${String(Math.floor((hud.runTime ?? 0) % 60)).padStart(2, '0')}`
+                      : `${t.waveLabel} ${hud.wave}`}
                 </div>
                 <div className="tabnum text-[10px] tracking-[0.2em] text-cyan-200/45">
                   {hud.kills} {t.slain}
@@ -706,8 +778,8 @@ export function StartScreen({
 }: {
   onStart: () => void;
   onArmory: () => void;
-  mode: 'battle' | 'race' | 'rush' | 'word' | 'halls';
-  onMode: (m: 'battle' | 'race' | 'rush' | 'word' | 'halls') => void;
+  mode: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands';
+  onMode: (m: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands') => void;
   scores: HighScore[];
   isTouch: boolean;
   coins: number;
@@ -894,13 +966,15 @@ export function StartScreen({
           <div className="my-4 h-px bg-gradient-to-r from-transparent via-cyan-300/25 to-transparent" />
 
           <p className="text-center text-[11px] leading-relaxed text-cyan-200/60">
-            {mode === 'word'
-              ? t.wordStrategy
-              : mode === 'rush'
-                ? t.rushStrategy
-                : mode === 'race'
-                  ? t.raceStrategy
-                  : t.strategy}
+            {mode === 'outlands'
+              ? t.outlandsStrategy
+              : mode === 'word'
+                ? t.wordStrategy
+                : mode === 'rush'
+                  ? t.rushStrategy
+                  : mode === 'race'
+                    ? t.raceStrategy
+                    : t.strategy}
           </p>
 
           <div className="mt-5 grid grid-cols-[1fr_auto] gap-2.5">
@@ -941,7 +1015,17 @@ export function StartScreen({
         <div className="mt-4">
           <div className="mb-2 text-center text-[10px] tracking-[0.28em] text-violet-200/50">
             {t.hall} ·{' '}
-            {mode === 'word' ? t.modeWord : mode === 'rush' ? t.modeRush : mode === 'race' ? t.modeRace : t.modeBattle}
+            {mode === 'word'
+              ? t.modeWord
+              : mode === 'rush'
+                ? t.modeRush
+                : mode === 'race'
+                  ? t.modeRace
+                  : mode === 'outlands'
+                    ? t.modeOutlands
+                    : mode === 'halls'
+                      ? t.modeHalls
+                      : t.modeBattle}
           </div>
           <ScoreTable
             scores={scores.slice(0, 5)}
@@ -1043,7 +1127,7 @@ export function GameOverScreen({
   onQuit: () => void;
   isTouch: boolean;
   lang: Lang;
-  mode?: 'battle' | 'race' | 'rush' | 'word' | 'halls';
+  mode?: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands';
   sector?: number;
   dodged?: number;
 }) {
@@ -1138,7 +1222,7 @@ export function GameOverScreen({
 
         <div className="mt-4">
           <div className="mb-2 text-center text-[10px] tracking-[0.28em] text-violet-200/50">
-            {t.hall} · {mode === 'rush' ? t.modeRush : mode === 'race' ? t.modeRace : t.modeBattle}
+            {t.hall} · {mode === 'rush' ? t.modeRush : mode === 'race' ? t.modeRace : mode === 'outlands' ? t.modeOutlands : mode === 'halls' ? t.modeHalls : t.modeBattle}
           </div>
           <ScoreTable
             scores={scores}
@@ -1756,6 +1840,80 @@ export function ApkGuideScreen({ onClose, lang }: { onClose: () => void; lang: L
           <Btn onClick={onClose} className="w-full">
             {t.apkClose}
           </Btn>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+/* ---------------------------------------------------------- chest choice */
+
+/** Outlands chest: pick 1 of 3 blessings (or blades). Freezes the world. */
+export function ChestOverlay({
+  chest,
+  lang,
+  onPick,
+}: {
+  chest: { kind: 'buff' | 'sword'; options: string[] };
+  lang: Lang;
+  onPick: (i: number) => void;
+}) {
+  const t = STR[lang];
+  const labels = t as unknown as Record<string, string>;
+  return (
+    <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-black/65 p-4">
+      <div className="w-full max-w-md rounded-xl border border-amber-300/40 bg-slate-900/95 p-5 shadow-2xl">
+        <div className="mb-3 text-center text-[11px] font-bold tracking-[0.3em] text-amber-300 uppercase">
+          {chest.kind === 'buff' ? t.pickBuff : t.pickSword}
+        </div>
+        <div className="grid gap-2">
+          {chest.options.map((id, i) => (
+            <button
+              key={id}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                onPick(i);
+              }}
+              className="rounded-lg border border-slate-700 bg-slate-800/80 px-4 py-3 text-left transition hover:border-amber-300/60 active:scale-[0.98]"
+            >
+              {chest.kind === 'buff' ? (
+                <>
+                  <div className="text-sm font-bold text-amber-200">{labels[`outB_${id}`] ?? id}</div>
+                  <div className="text-[11px] text-slate-400">{labels[`outB_${id}D`] ?? ''}</div>
+                </>
+              ) : (() => {
+                const sk = SWORD_SKINS.find((x) => x.id === id);
+                return (
+                  <div className="flex items-center gap-3">
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="h-6 w-6 shrink-0"
+                      fill="none"
+                      stroke={sk?.glow ?? '#79f2ff'}
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M20.5 3.5 12 12" />
+                      <path d="M9.9 9.9 14.1 14.1" />
+                      <path d="M12 12 9 15" />
+                      <circle cx="8.4" cy="15.6" r="1.5" />
+                    </svg>
+                    <div>
+                      <div className="text-sm font-bold" style={{ color: sk?.glow ?? '#79f2ff' }}>
+                        {sk?.name ?? id}
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        {sk ? `${sk.type} · ×${sk.dmg.toFixed(2)}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+            </button>
+          ))}
         </div>
       </div>
     </div>

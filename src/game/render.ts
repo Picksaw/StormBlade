@@ -1,6 +1,6 @@
 import { clamp, lerp, TAU } from './core';
 import { drawShuriken } from './axe-path';
-import { isBoss, type Enemy, type Game } from './engine';
+import { isBoss, type Enemy, type Game, type PropKind } from './engine';
 import type { Input } from './input';
 import { STR, type Lang } from './i18n';
 import { HERO_SKINS, MAP_SKINS, rushBladeById, SWORD_SKINS, type HeroSkin, type MapSkin, type SwordSkin } from './skins';
@@ -17,6 +17,8 @@ export class Renderer {
   cssH = 0;
   heroSkin: HeroSkin = HERO_SKINS[0];
   swordSkin: SwordSkin = SWORD_SKINS[0];
+  /** Outlands worlds stretch the bg — bake without grid, draw it crisp in-world. */
+  private bgNoGrid = false;
   mapSkin: MapSkin = MAP_SKINS[0];
   lang: Lang = 'en';
 
@@ -119,20 +121,22 @@ export class Renderer {
     g.fillStyle = grad;
     g.fillRect(0, 0, w, h);
 
-    // grid
-    const step = 60;
-    g.lineWidth = 1;
-    g.strokeStyle = ms.grid;
-    g.beginPath();
-    for (let x = step; x < w; x += step) {
-      g.moveTo(x, 0);
-      g.lineTo(x, h);
+    // grid (skipped for Outlands — drawn crisp in world space instead)
+    if (!this.bgNoGrid) {
+      const step = 60;
+      g.lineWidth = 1;
+      g.strokeStyle = ms.grid;
+      g.beginPath();
+      for (let x = step; x < w; x += step) {
+        g.moveTo(x, 0);
+        g.lineTo(x, h);
+      }
+      for (let y = step; y < h; y += step) {
+        g.moveTo(0, y);
+        g.lineTo(w, y);
+      }
+      g.stroke();
     }
-    for (let y = step; y < h; y += step) {
-      g.moveTo(0, y);
-      g.lineTo(w, y);
-    }
-    g.stroke();
 
     // cracks / runes
     g.strokeStyle = ms.cracks;
@@ -172,8 +176,15 @@ export class Renderer {
 
   // ------------------------------------------------------------------ draw
   draw(game: Game, input: Input, uiAlpha: number) {
-    if (game.mapSkin.id !== this.mapSkin.id) {
+    const wantNoGrid = game.mode === 'outlands';
+    if (game.mapSkin.id !== this.mapSkin.id || wantNoGrid !== this.bgNoGrid) {
+      this.bgNoGrid = wantNoGrid;
       this.setMap(game.mapSkin);
+    }
+    // Outlands chest blades override the equipped skin for this run
+    if (game.bladeId && game.bladeId !== this.swordSkin.id) {
+      const picked = SWORD_SKINS.find((x) => x.id === game.bladeId);
+      if (picked) this.swordSkin = picked;
     }
     const ctx = this.ctx;
     const s = this.scale;
@@ -186,8 +197,16 @@ export class Renderer {
     ctx.fillRect(0, 0, this.cssW, this.cssH);
 
     ctx.setTransform(s * dpr, 0, 0, s * dpr, game.shakeX * s * dpr, game.shakeY * s * dpr);
+    // world camera — zero offset in screen-sized modes
+    ctx.save();
+    ctx.translate(-game.camX, -game.camY);
     if (this.bg) {
-      ctx.drawImage(this.bg, -this.bgPad, -this.bgPad, this.bg.width / (s * dpr), this.bg.height / (s * dpr));
+      if (game.mode === 'outlands') {
+        // the world is larger than the viewport — stretch the map skin over it
+        ctx.drawImage(this.bg, -this.bgPad, -this.bgPad, game.W + this.bgPad * 2, game.H + this.bgPad * 2);
+      } else {
+        ctx.drawImage(this.bg, -this.bgPad, -this.bgPad, this.bg.width / (s * dpr), this.bg.height / (s * dpr));
+      }
     }
 
     if (game.mode === 'race') {
@@ -204,6 +223,8 @@ export class Renderer {
       ctx.stroke();
       ctx.restore();
     }
+
+    this.drawWorldProps(game);
 
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -389,18 +410,23 @@ export class Renderer {
       ctx.fillStyle = '#79f2ff';
       ctx.strokeStyle = 'rgba(4,6,18,0.9)';
       ctx.lineWidth = 8;
-      const y = H * 0.28;
-      ctx.strokeText(game.waveBannerText, W / 2, y);
-      ctx.fillText(game.waveBannerText, W / 2, y);
+      const vw = game.viewW > 0 ? game.viewW : W;
+      const vh = game.viewH > 0 ? game.viewH : H;
+      const bx = game.camX + vw / 2;
+      const y = game.camY + vh * 0.28;
+      ctx.strokeText(game.waveBannerText, bx, y);
+      ctx.fillText(game.waveBannerText, bx, y);
       ctx.globalAlpha = a * 0.8;
       ctx.font = `600 15px ${CANVAS_FONT}`;
       ctx.fillStyle = '#a97bff';
-      ctx.fillText(this.t().stormRises, W / 2, y + 34);
+      ctx.fillText(this.t().stormRises, bx, y + 34);
       ctx.globalAlpha = 1;
     }
 
+    this.drawChests(game);
     this.drawHints(game, input);
     this.drawBossBar(game);
+    ctx.restore();
 
     // ---- screen-space overlays
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -2503,11 +2529,11 @@ export class Renderer {
     const boss = game.enemies.find((e) => isBoss(e.kind));
     if (!boss || game.state !== 'playing') return;
     const ctx = this.ctx;
-    const W = game.W;
-    const barW = Math.min(520, W * 0.65);
+    const vw = game.viewW > 0 ? game.viewW : game.W;
+    const barW = Math.min(520, vw * 0.65);
     const barH = 14;
-    const x = (W - barW) / 2;
-    const y = 32;
+    const x = game.camX + (vw - barW) / 2;
+    const y = game.camY + 32;
 
     ctx.save();
     const t = this.t();
@@ -2529,17 +2555,17 @@ export class Renderer {
     ctx.font = `800 15px ${CANVAS_FONT}`;
     ctx.strokeStyle = 'rgba(4,6,18,0.95)';
     ctx.lineWidth = 5;
-    ctx.strokeText(name, W / 2, y - 4);
+    ctx.strokeText(name, x + barW / 2, y - 4);
     ctx.fillStyle = '#ff4d6d';
-    ctx.fillText(name, W / 2, y - 4);
+    ctx.fillText(name, x + barW / 2, y - 4);
 
     // chassis identity — small, dim, under the bar
     ctx.textBaseline = 'top';
     ctx.font = `700 9px ${CANVAS_FONT}`;
     ctx.lineWidth = 4;
-    ctx.strokeText(chassis, W / 2, y + barH + 6);
+    ctx.strokeText(chassis, x + barW / 2, y + barH + 6);
     ctx.fillStyle = 'rgba(255,255,255,0.42)';
-    ctx.fillText(chassis, W / 2, y + barH + 6);
+    ctx.fillText(chassis, x + barW / 2, y + barH + 6);
 
     // bar background
     ctx.fillStyle = 'rgba(10,4,14,0.85)';
@@ -2561,6 +2587,629 @@ export class Renderer {
     ctx.fillRect(x, y + 2, barW * k, 2);
 
     ctx.restore();
+  }
+
+  /** Outlands world dressing: edge cliffs, worn paths, structures, portal. */
+  private drawWorldProps(game: Game) {
+    if (game.mode !== 'outlands') return;
+    const ctx = this.ctx;
+    const ms = this.mapSkin;
+    const W = game.W;
+    const H = game.H;
+    const t = game.time;
+    const hash = (i: number) => {
+      const x = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+      return x - Math.floor(x);
+    };
+
+    // ---- crisp world grid (the stretched bg carries no grid)
+    ctx.strokeStyle = ms.grid;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = 0; x <= W; x += 60) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, H);
+    }
+    for (let y = 0; y <= H; y += 60) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y);
+    }
+    ctx.stroke();
+
+    // ---- Flame Ground pools (blessing): ember rings that fade out
+    for (const sc of game.scorches) {
+      const k = 1 - sc.t / sc.life;
+      ctx.beginPath();
+      ctx.arc(sc.x, sc.y, 64, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255,120,40,${0.14 * k})`;
+      ctx.fill();
+      ctx.strokeStyle = `rgba(255,170,80,${0.55 * k})`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2 + sc.t * (i % 2 ? 1.6 : -1.2);
+        const rr = 18 + ((i * 37) % 40);
+        ctx.beginPath();
+        ctx.arc(sc.x + Math.cos(a) * rr, sc.y + Math.sin(a) * rr, 2.5 + (i % 3), 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255,190,90,${0.7 * k})`;
+        ctx.fill();
+      }
+    }
+
+    // ---- Storm Aura ring (blessing)
+    if ((game.buffs.aura ?? 0) > 0) {
+      ctx.beginPath();
+      ctx.arc(game.px, game.py, 110, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(155,233,255,0.28)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(game.px, game.py, 104, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(155,233,255,0.12)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // ---- edge cliffs: frame the arena so it never reads as a bare rectangle
+    const band = 96;
+    const grads: [CanvasGradient, number, number, number, number][] = [
+      [ctx.createLinearGradient(0, 0, 0, band), 0, 0, W, band],
+      [ctx.createLinearGradient(0, H, 0, H - band), 0, H - band, W, band],
+      [ctx.createLinearGradient(0, 0, band, 0), 0, 0, band, H],
+      [ctx.createLinearGradient(W, 0, W - band, 0), W - band, 0, band, H],
+    ];
+    for (const [g, gx, gy, gw, gh] of grads) {
+      g.addColorStop(0, 'rgba(2,4,12,0.8)');
+      g.addColorStop(1, 'rgba(2,4,12,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(gx, gy, gw, gh);
+    }
+    // rock humps hugging the border, rim-lit toward the arena
+    for (let i = 0; i < 40; i++) {
+      const side = i % 4;
+      const u = hash(i * 3 + side * 17);
+      const j = hash(i * 7 + 5);
+      const size = 15 + j * 26;
+      let x = 0;
+      let y = 0;
+      let rot = 0;
+      if (side === 0) {
+        x = u * W;
+        y = band * 0.3 + j * 12;
+        rot = Math.PI;
+      } else if (side === 1) {
+        x = u * W;
+        y = H - band * 0.3 - j * 12;
+        rot = 0;
+      } else if (side === 2) {
+        x = band * 0.3 + j * 12;
+        y = u * H;
+        rot = Math.PI / 2;
+      } else {
+        x = W - band * 0.3 - j * 12;
+        y = u * H;
+        rot = -Math.PI / 2;
+      }
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rot + (hash(i * 11) - 0.5) * 0.5);
+      ctx.fillStyle = 'rgba(3,5,13,0.92)';
+      ctx.beginPath();
+      ctx.moveTo(-size, 0);
+      ctx.quadraticCurveTo(-size * 0.45, -size * 0.95, 0, -size * 0.5);
+      ctx.quadraticCurveTo(size * 0.5, -size, size, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = ms.gridHot;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // ---- props, ground decals first so structures sit on top of them
+    const order: PropKind[] = ['crater', 'debris', 'obelisk', 'arch', 'column', 'spire', 'crystal', 'antenna', 'sign'];
+    const body2 = '#141b3d';
+    const hot = ms.gridHot;
+    for (const kind of order) {
+      for (const p of game.mapProps) {
+        if (p.k !== kind) continue;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.a);
+        const sc = p.s;
+        if (kind === 'crater') {
+          const r = 36 * sc;
+          const g = ctx.createRadialGradient(0, 0, r * 0.1, 0, 0, r);
+          g.addColorStop(0, 'rgba(0,0,0,0.55)');
+          g.addColorStop(0.7, 'rgba(0,0,0,0.26)');
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, r, r * 0.72, 0, 0, TAU);
+          ctx.fill();
+          ctx.strokeStyle = hot;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, r * 0.8, r * 0.56, 0, 0, TAU);
+          ctx.stroke();
+          for (let i = 0; i < 5; i++) {
+            const a = p.v * 6.28 + (i / 5) * TAU;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(a) * r * 0.35, Math.sin(a) * r * 0.25);
+            ctx.lineTo(Math.cos(a + 0.2) * r * 1.1, Math.sin(a + 0.2) * r * 0.8);
+            ctx.strokeStyle = ms.cracks;
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+          }
+        } else if (kind === 'debris') {
+          ctx.fillStyle = 'rgba(10,14,30,0.92)';
+          ctx.strokeStyle = hot;
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(-11 * sc, 6 * sc);
+          ctx.lineTo(4 * sc, -9 * sc);
+          ctx.lineTo(15 * sc, -2 * sc);
+          ctx.lineTo(1 * sc, 11 * sc);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(-15 * sc, -6 * sc);
+          ctx.lineTo(-4 * sc, -11 * sc);
+          ctx.lineTo(-2 * sc, -4 * sc);
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(22,28,54,0.95)';
+          ctx.fill();
+        } else if (kind === 'obelisk') {
+          const h = 94 * sc;
+          const w = 26 * sc;
+          ctx.fillStyle = 'rgba(0,0,0,0.4)';
+          ctx.beginPath();
+          ctx.ellipse(7, 9, w * 1.5, w * 0.55, 0, 0, TAU);
+          ctx.fill();
+          ctx.fillStyle = body2;
+          ctx.fillRect(-w * 1.4, -11, w * 2.8, 21);
+          ctx.strokeStyle = hot;
+          ctx.lineWidth = 1.3;
+          ctx.strokeRect(-w * 1.4, -11, w * 2.8, 21);
+          ctx.beginPath();
+          ctx.moveTo(-w * 0.6, -11);
+          ctx.lineTo(-w * 0.36, -h);
+          ctx.lineTo(w * 0.36, -h);
+          ctx.lineTo(w * 0.6, -11);
+          ctx.closePath();
+          const g = ctx.createLinearGradient(-w, 0, w, 0);
+          g.addColorStop(0, '#0a0f26');
+          g.addColorStop(0.5, body2);
+          g.addColorStop(1, '#0a0f26');
+          ctx.fillStyle = g;
+          ctx.fill();
+          ctx.strokeStyle = hot;
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(-w * 0.5, -h);
+          ctx.lineTo(0, -h - 17 * sc);
+          ctx.lineTo(w * 0.5, -h);
+          ctx.closePath();
+          ctx.fillStyle = body2;
+          ctx.fill();
+          ctx.stroke();
+          // glowing rune slot
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.5 + Math.sin(t * 2 + p.v * 6) * 0.28;
+          ctx.fillStyle = ms.borderOuter;
+          ctx.fillRect(-3.5 * sc, -h * 0.74, 7 * sc, h * 0.36);
+          ctx.globalAlpha = 1;
+          ctx.globalCompositeOperation = 'source-over';
+        } else if (kind === 'arch') {
+          const span = 76 * sc;
+          const ph = 80 * sc;
+          const pw = 16 * sc;
+          ctx.fillStyle = 'rgba(0,0,0,0.4)';
+          ctx.beginPath();
+          ctx.ellipse(6, 8, span * 0.72, 16, 0, 0, TAU);
+          ctx.fill();
+          for (const side of [-1, 1]) {
+            ctx.fillStyle = body2;
+            ctx.fillRect((side * span) / 2 - pw / 2, -ph, pw, ph);
+            ctx.strokeStyle = hot;
+            ctx.lineWidth = 1.3;
+            ctx.strokeRect((side * span) / 2 - pw / 2, -ph, pw, ph);
+            ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo((side * span) / 2 - pw * 0.18, -ph + 6);
+            ctx.lineTo((side * span) / 2 - pw * 0.18, -8);
+            ctx.moveTo((side * span) / 2 + pw * 0.18, -ph + 6);
+            ctx.lineTo((side * span) / 2 + pw * 0.18, -8);
+            ctx.stroke();
+            ctx.fillStyle = '#0a0f26';
+            ctx.fillRect((side * span) / 2 - pw * 0.85, -9, pw * 1.7, 11);
+          }
+          // lintel with a jagged break
+          ctx.fillStyle = body2;
+          ctx.beginPath();
+          ctx.moveTo(-span / 2 - 9, -ph);
+          ctx.lineTo(span / 2 + 9, -ph);
+          ctx.lineTo(span / 2 + 9, -ph + 15);
+          ctx.lineTo(8, -ph + 11);
+          ctx.lineTo(-2, -ph + 22);
+          ctx.lineTo(-12, -ph + 9);
+          ctx.lineTo(-span / 2 - 9, -ph + 15);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = hot;
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+          // rune dots on the lintel
+          ctx.fillStyle = ms.borderOuter;
+          for (let i = -2; i <= 2; i++) {
+            if (i === 0) continue;
+            ctx.beginPath();
+            ctx.arc(i * 15 * sc, -ph + 7, 2.2, 0, TAU);
+            ctx.fill();
+          }
+        } else if (kind === 'column') {
+          ctx.fillStyle = 'rgba(0,0,0,0.4)';
+          ctx.beginPath();
+          ctx.ellipse(6, 8, 34 * sc, 12, 0, 0, TAU);
+          ctx.fill();
+          ctx.fillStyle = '#0a0f26';
+          ctx.fillRect(-27 * sc, -11, 54 * sc, 15);
+          ctx.strokeStyle = hot;
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(-27 * sc, -11, 54 * sc, 15);
+          for (let i = 0; i < 3; i++) {
+            const dy = -14 - i * 19 * sc;
+            const wob = i === 2 ? 5 * sc : 0;
+            ctx.fillStyle = body2;
+            ctx.fillRect(-14 * sc + wob, dy, 28 * sc, 17);
+            ctx.strokeStyle = hot;
+            ctx.lineWidth = 1.2;
+            ctx.strokeRect(-14 * sc + wob, dy, 28 * sc, 17);
+            ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(-14 * sc + wob + 9, dy + 3);
+            ctx.lineTo(-14 * sc + wob + 9, dy + 14);
+            ctx.stroke();
+          }
+          // jagged broken top
+          ctx.fillStyle = body2;
+          ctx.beginPath();
+          ctx.moveTo(-9 * sc + 5 * sc, -14 - 2 * 19 * sc);
+          ctx.lineTo(2 * sc + 5 * sc, -20 - 2 * 19 * sc);
+          ctx.lineTo(11 * sc + 5 * sc, -14 - 2 * 19 * sc);
+          ctx.closePath();
+          ctx.fill();
+          // fallen drum beside
+          ctx.save();
+          ctx.translate(30 * sc, 7);
+          ctx.rotate(1.25);
+          ctx.fillStyle = body2;
+          ctx.fillRect(-13 * sc, -8 * sc, 26 * sc, 15 * sc);
+          ctx.strokeStyle = hot;
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(-13 * sc, -8 * sc, 26 * sc, 15 * sc);
+          ctx.restore();
+        } else if (kind === 'spire') {
+          const h = 76 * sc;
+          ctx.fillStyle = 'rgba(0,0,0,0.42)';
+          ctx.beginPath();
+          ctx.ellipse(6, 7, 24 * sc, 9, 0, 0, TAU);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(-18 * sc, 0);
+          ctx.lineTo(-8 * sc, -h * 0.7);
+          ctx.lineTo(0, -h);
+          ctx.lineTo(9 * sc, -h * 0.6);
+          ctx.lineTo(17 * sc, 0);
+          ctx.closePath();
+          ctx.fillStyle = ms.chunkColor;
+          ctx.fill();
+          // shaded right facet
+          ctx.beginPath();
+          ctx.moveTo(0, -h);
+          ctx.lineTo(9 * sc, -h * 0.6);
+          ctx.lineTo(17 * sc, 0);
+          ctx.lineTo(2 * sc, 0);
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(0,0,0,0.38)';
+          ctx.fill();
+          // rim light
+          ctx.strokeStyle = hot;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(-18 * sc, 0);
+          ctx.lineTo(-8 * sc, -h * 0.7);
+          ctx.lineTo(0, -h);
+          ctx.stroke();
+          // base pebbles
+          ctx.fillStyle = 'rgba(0,0,0,0.5)';
+          ctx.beginPath();
+          ctx.ellipse(-20 * sc, 4, 7 * sc, 4, 0, 0, TAU);
+          ctx.ellipse(20 * sc, 6, 5 * sc, 3, 0, 0, TAU);
+          ctx.fill();
+        } else if (kind === 'crystal') {
+          ctx.globalCompositeOperation = 'lighter';
+          const g = ctx.createRadialGradient(0, -8, 2, 0, -8, 40 * sc);
+          g.addColorStop(0, 'rgba(140,240,255,0.34)');
+          g.addColorStop(1, 'rgba(140,240,255,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(0, -8, 40 * sc, 0, TAU);
+          ctx.fill();
+          for (let i = 0; i < 4; i++) {
+            const ang = -0.5 + i * 0.34 + (p.v - 0.5) * 0.4;
+            const len = (30 + ((p.v * 7 + i * 3) % 1) * 26) * sc;
+            ctx.save();
+            ctx.rotate(ang);
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(-6 * sc, -len * 0.55);
+            ctx.lineTo(0, -len);
+            ctx.lineTo(6 * sc, -len * 0.5);
+            ctx.closePath();
+            ctx.fillStyle = 'rgba(120,230,255,0.16)';
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(190,250,255,0.75)';
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+            ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(0, -len * 0.15);
+            ctx.lineTo(0, -len * 0.85);
+            ctx.stroke();
+            ctx.restore();
+          }
+          ctx.globalCompositeOperation = 'source-over';
+        } else if (kind === 'antenna') {
+          ctx.fillStyle = 'rgba(0,0,0,0.4)';
+          ctx.beginPath();
+          ctx.ellipse(5, 7, 20 * sc, 7, 0, 0, TAU);
+          ctx.fill();
+          ctx.fillStyle = body2;
+          ctx.fillRect(-14 * sc, -9, 28 * sc, 15);
+          ctx.strokeStyle = hot;
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(-14 * sc, -9, 28 * sc, 15);
+          ctx.strokeStyle = '#1a2348';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(0, -8);
+          ctx.lineTo(0, -98 * sc);
+          ctx.stroke();
+          ctx.strokeStyle = hot;
+          ctx.lineWidth = 1.4;
+          for (let i = 1; i <= 3; i++) {
+            const ry = -20 * sc - i * 20 * sc;
+            ctx.beginPath();
+            ctx.moveTo(-8 - i, ry);
+            ctx.lineTo(8 + i, ry);
+            ctx.stroke();
+          }
+          // dish
+          ctx.strokeStyle = '#22305e';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(12 * sc, -74 * sc, 13 * sc, -1.1, 1.1);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(0, -74 * sc);
+          ctx.lineTo(12 * sc, -74 * sc);
+          ctx.stroke();
+          // guy wires
+          ctx.strokeStyle = 'rgba(150,180,255,0.28)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(0, -84 * sc);
+          ctx.lineTo(-34 * sc, 0);
+          ctx.moveTo(0, -84 * sc);
+          ctx.lineTo(34 * sc, 0);
+          ctx.stroke();
+          // blinking beacon
+          const blink = Math.sin(t * 3 + p.v * 9) > 0.35;
+          if (blink) {
+            ctx.globalCompositeOperation = 'lighter';
+            const bg = ctx.createRadialGradient(0, -102 * sc, 1, 0, -102 * sc, 14);
+            bg.addColorStop(0, 'rgba(255,77,109,0.9)');
+            bg.addColorStop(1, 'rgba(255,77,109,0)');
+            ctx.fillStyle = bg;
+            ctx.beginPath();
+            ctx.arc(0, -102 * sc, 14, 0, TAU);
+            ctx.fill();
+            ctx.globalCompositeOperation = 'source-over';
+          }
+          ctx.fillStyle = blink ? '#ff8fa3' : 'rgba(140,40,56,0.9)';
+          ctx.beginPath();
+          ctx.arc(0, -102 * sc, 3.6, 0, TAU);
+          ctx.fill();
+        } else if (kind === 'sign') {
+          ctx.strokeStyle = '#1a2348';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(0, -46 * sc);
+          ctx.stroke();
+          const glitch = Math.sin(t * 13 + p.v * 20) > 0.965 ? 3 : 0;
+          ctx.save();
+          ctx.translate(glitch, -58 * sc);
+          ctx.rotate(-0.07 + Math.sin(t * 0.7 + p.v * 5) * 0.02);
+          ctx.fillStyle = 'rgba(8,12,28,0.94)';
+          ctx.fillRect(-27, -16, 54, 32);
+          ctx.strokeStyle = hot;
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(-27, -16, 54, 32);
+          // scanline
+          const sy = -14 + ((t * 26 + p.v * 40) % 28);
+          ctx.fillStyle = 'rgba(140,240,255,0.22)';
+          ctx.fillRect(-24, sy, 48, 2);
+          // glyph bars
+          ctx.fillStyle = 'rgba(160,240,255,0.85)';
+          ctx.fillRect(-20, -9, 22, 4);
+          ctx.fillRect(-20, -1, 13, 4);
+          ctx.fillRect(-20, 7, 28, 4);
+          ctx.fillStyle = 'rgba(255,120,160,0.9)';
+          ctx.fillRect(14, -9, 7, 4);
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+    }
+
+    // ---- portal to the next map
+    if (game.portal) {
+      const { x, y } = game.portal;
+      ctx.save();
+      ctx.translate(x, y);
+      const pulse = 0.75 + Math.sin(t * 3) * 0.25;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = pulse;
+      const g = ctx.createRadialGradient(0, 0, 6, 0, 0, 80);
+      g.addColorStop(0, 'rgba(125,255,178,0.5)');
+      g.addColorStop(0.5, 'rgba(125,255,178,0.16)');
+      g.addColorStop(1, 'rgba(125,255,178,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, 80, 0, TAU);
+      ctx.fill();
+      // vertical beam
+      const beam = ctx.createLinearGradient(0, -180, 0, 12);
+      beam.addColorStop(0, 'rgba(125,255,178,0)');
+      beam.addColorStop(1, 'rgba(125,255,178,0.32)');
+      ctx.fillStyle = beam;
+      ctx.fillRect(-17, -180, 34, 192);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+      const guarded = game.portalGuardId > 0;
+      const pc = guarded ? '#ff4d6d' : '#7dffb2';
+      // stone ring base
+      ctx.strokeStyle = 'rgba(6,10,24,0.95)';
+      ctx.lineWidth = 11;
+      ctx.beginPath();
+      ctx.arc(0, 0, 42, 0, TAU);
+      ctx.stroke();
+      // rotating segmented arcs (red while the guardian lives)
+      ctx.strokeStyle = pc;
+      ctx.lineWidth = 5;
+      for (let i = 0; i < 6; i++) {
+        const a0 = t * (guarded ? 0.4 : 0.9) + (i / 6) * TAU;
+        ctx.beginPath();
+        ctx.arc(0, 0, 42, a0, a0 + 0.55);
+        ctx.stroke();
+      }
+      // inner swirl
+      ctx.globalCompositeOperation = 'lighter';
+      const ig = ctx.createRadialGradient(0, 0, 2, 0, 0, 35);
+      if (guarded) {
+        ig.addColorStop(0, 'rgba(255,190,200,0.55)');
+        ig.addColorStop(0.45, 'rgba(255,77,109,0.3)');
+        ig.addColorStop(1, 'rgba(255,77,109,0.05)');
+      } else {
+        ig.addColorStop(0, 'rgba(225,255,238,0.9)');
+        ig.addColorStop(0.45, 'rgba(125,255,178,0.42)');
+        ig.addColorStop(1, 'rgba(125,255,178,0.06)');
+      }
+      ctx.fillStyle = ig;
+      ctx.beginPath();
+      ctx.arc(0, 0, 35, 0, TAU);
+      ctx.fill();
+      // orbiting motes
+      for (let i = 0; i < 6; i++) {
+        const a = -t * (guarded ? 0.8 : 1.6) + (i / 6) * TAU;
+        const mr = 26 + Math.sin(t * 2 + i) * 6;
+        ctx.fillStyle = guarded ? 'rgba(255,200,210,0.9)' : 'rgba(235,255,244,0.95)';
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * mr, Math.sin(a) * mr * 0.6, 2.4, 0, TAU);
+        ctx.fill();
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      // marker chevron above (only when open)
+      if (!guarded) {
+        ctx.globalAlpha = 0.55 + Math.sin(t * 4) * 0.3;
+        ctx.fillStyle = '#7dffb2';
+        ctx.beginPath();
+        ctx.moveTo(-8, -104);
+        ctx.lineTo(8, -104);
+        ctx.lineTo(0, -90);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      ctx.restore();
+    }
+  }
+
+  /** Outlands chests — bobbing, glowing, with their credit cost floating above. */
+  private drawChests(game: Game) {
+    if (game.mode !== 'outlands' || !game.chests.length) return;
+    const ctx = this.ctx;
+    for (const c of game.chests) {
+      const bob = Math.sin(game.time * 3 + c.x * 0.05) * 4;
+      const col = c.kind === 'buff' ? '#ffd166' : '#79f2ff';
+      ctx.save();
+      ctx.translate(c.x, c.y + bob);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.3 + Math.sin(game.time * 4) * 0.1;
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(0, 0, 34, 0, TAU);
+      ctx.fill();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(10,14,32,0.92)';
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(-20, -14, 40, 28, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-20, -2);
+      ctx.lineTo(20, -2);
+      ctx.stroke();
+      if (c.kind === 'sword') {
+        // sword glyph across the lid
+        ctx.save();
+        ctx.rotate(-0.32);
+        ctx.fillStyle = '#eaf9ff';
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(-9, -3.4);
+        ctx.lineTo(12, -2.2);
+        ctx.lineTo(17, 0);
+        ctx.lineTo(12, 2.2);
+        ctx.lineTo(-9, 3.4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = col;
+        ctx.fillRect(-12.5, -6.5, 3.5, 13);
+        ctx.fillStyle = '#2a3f7a';
+        ctx.fillRect(-18, -2, 6, 4);
+        ctx.beginPath();
+        ctx.arc(-19.5, 0, 2.4, 0, TAU);
+        ctx.fillStyle = col;
+        ctx.fill();
+        ctx.restore();
+      } else {
+        ctx.fillStyle = col;
+        ctx.fillRect(-3, -6, 6, 9);
+      }
+      const afford = game.credits >= c.cost;
+      const roman = c.tier > 0 ? ['I', 'II', 'III'][c.tier - 1] + ' ' : '';
+      ctx.font = `800 14px ${CANVAS_FONT}`;
+      ctx.textAlign = 'center';
+      ctx.strokeStyle = 'rgba(4,6,18,0.9)';
+      ctx.lineWidth = 4;
+      ctx.fillStyle = afford ? '#ffe9a8' : 'rgba(255,170,170,0.95)';
+      ctx.strokeText(`${roman}${c.cost}`, 0, -26);
+      ctx.fillText(`${roman}${c.cost}`, 0, -26);
+      ctx.restore();
+    }
   }
 
   private drawHints(game: Game, input: Input) {
