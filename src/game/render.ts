@@ -2525,18 +2525,36 @@ export class Renderer {
     }
   }
 
+  /* boss bar damage feedback — decays each frame, spikes on HP loss */
+  private bossHpPrev = -1;
+  private bossFlash = 0;
+
   private drawBossBar(game: Game) {
     const boss = game.enemies.find((e) => isBoss(e.kind));
-    if (!boss || game.state !== 'playing') return;
+    if (!boss || game.state !== 'playing') {
+      this.bossHpPrev = -1;
+      this.bossFlash = 0;
+      return;
+    }
     const ctx = this.ctx;
     const vw = game.viewW > 0 ? game.viewW : game.W;
-    const barW = Math.min(520, vw * 0.65);
-    const barH = 14;
+    const barW = Math.min(640, vw * 0.7);
+    const barH = 16;
     const x = game.camX + (vw - barW) / 2;
-    const y = game.camY + 32;
+    const y = game.camY + 34;
+
+    const hpK = clamp(boss.hp / boss.maxHp, 0, 1);
+    if (this.bossHpPrev < 0) this.bossHpPrev = boss.hp;
+    if (boss.hp < this.bossHpPrev - 0.001) this.bossFlash = 1;
+    this.bossHpPrev = boss.hp;
+    this.bossFlash = Math.max(0, this.bossFlash - 0.07);
 
     ctx.save();
     const t = this.t();
+    if (this.bossFlash > 0.01) {
+      ctx.translate((Math.random() - 0.5) * 7 * this.bossFlash, (Math.random() - 0.5) * 4 * this.bossFlash);
+    }
+
     const chassis =
       boss.kind === 'boss_warden'
         ? t.boss_warden
@@ -2550,41 +2568,89 @@ export class Renderer {
     // mechanic-specific name leads; chassis identity stays secondary
     const name = boss.mech ? t.bossMech[boss.mech] : chassis;
 
+    // ── name plate: big, gradient, flashes white on damage
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-    ctx.font = `800 15px ${CANVAS_FONT}`;
+    ctx.font = `800 17px ${CANVAS_FONT}`;
     ctx.strokeStyle = 'rgba(4,6,18,0.95)';
     ctx.lineWidth = 5;
-    ctx.strokeText(name, x + barW / 2, y - 4);
-    ctx.fillStyle = '#ff4d6d';
-    ctx.fillText(name, x + barW / 2, y - 4);
+    ctx.strokeText(name, x + barW / 2, y - 6);
+    if (this.bossFlash > 0.02) {
+      ctx.fillStyle = `rgba(255,255,255,${0.55 + 0.45 * this.bossFlash})`;
+    } else {
+      const ng = ctx.createLinearGradient(x, y - 20, x + barW, y - 4);
+      ng.addColorStop(0, '#ff7a8c');
+      ng.addColorStop(0.5, '#ff4d6d');
+      ng.addColorStop(1, '#ffb347');
+      ctx.fillStyle = ng;
+    }
+    ctx.fillText(name, x + barW / 2, y - 6);
 
-    // chassis identity — small, dim, under the bar
+    // ── chassis identity — small, dim, under the bar
     ctx.textBaseline = 'top';
     ctx.font = `700 9px ${CANVAS_FONT}`;
     ctx.lineWidth = 4;
-    ctx.strokeText(chassis, x + barW / 2, y + barH + 6);
+    ctx.strokeText(chassis, x + barW / 2, y + barH + 7);
     ctx.fillStyle = 'rgba(255,255,255,0.42)';
-    ctx.fillText(chassis, x + barW / 2, y + barH + 6);
+    ctx.fillText(chassis, x + barW / 2, y + barH + 7);
 
-    // bar background
-    ctx.fillStyle = 'rgba(10,4,14,0.85)';
-    ctx.fillRect(x - 2, y - 2, barW + 4, barH + 4);
-    ctx.strokeStyle = '#ff4d6d';
+    // ── chassis frame with red bloom
+    ctx.shadowColor = 'rgba(255,77,109,0.55)';
+    ctx.shadowBlur = 16 + 10 * this.bossFlash;
+    ctx.fillStyle = 'rgba(8,4,14,0.88)';
+    ctx.fillRect(x - 3, y - 3, barW + 6, barH + 6);
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = this.bossFlash > 0.3 ? '#ffffff' : '#ff4d6d';
     ctx.lineWidth = 2;
-    ctx.strokeRect(x - 2, y - 2, barW + 4, barH + 4);
+    ctx.strokeRect(x - 3, y - 3, barW + 6, barH + 6);
 
-    // bar fill
-    const k = clamp(boss.hp / boss.maxHp, 0, 1);
-    const grad = ctx.createLinearGradient(x, y, x + barW * k, y);
-    grad.addColorStop(0, '#ff2e55');
-    grad.addColorStop(1, '#ff8a3d');
-    ctx.fillStyle = grad;
-    ctx.fillRect(x, y, barW * k, barH);
+    // ── segment ticks at 25 / 50 / 75 %
+    ctx.fillStyle = 'rgba(255,255,255,0.26)';
+    for (const f of [0.25, 0.5, 0.75]) {
+      ctx.fillRect(Math.round(x + barW * f) - 1, y, 2, barH);
+    }
 
-    // highlight line
-    ctx.fillStyle = 'rgba(255,255,255,0.3)';
-    ctx.fillRect(x, y + 2, barW * k, 2);
+    // ── fill: gradient + travelling sheen + top highlight
+    const fw = barW * hpK;
+    if (fw > 0.5) {
+      const grad = ctx.createLinearGradient(x, y, x + fw, y);
+      grad.addColorStop(0, '#ff2e55');
+      grad.addColorStop(1, '#ff8a3d');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y, fw, barH);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, y, fw, barH);
+      ctx.clip();
+      const sh = ((game.time * 0.4) % 1) * (fw + 140) - 70;
+      const shg = ctx.createLinearGradient(x + sh - 55, y, x + sh + 55, y);
+      shg.addColorStop(0, 'rgba(255,255,255,0)');
+      shg.addColorStop(0.5, 'rgba(255,255,255,0.32)');
+      shg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = shg;
+      ctx.fillRect(x, y, fw, barH);
+      ctx.restore();
+
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fillRect(x + 2, y + 2, fw - 4, 2);
+
+      if (this.bossFlash > 0) {
+        ctx.fillStyle = `rgba(255,255,255,${0.4 * this.bossFlash})`;
+        ctx.fillRect(x, y, fw, barH);
+      }
+    }
+
+    // ── live percentage, right-aligned inside the bar
+    ctx.font = `800 11px ${CANVAS_FONT}`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(4,6,18,0.9)';
+    const pct = `${Math.ceil(hpK * 100)}%`;
+    ctx.strokeText(pct, x + barW - 6, y + barH / 2 + 0.5);
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.fillText(pct, x + barW - 6, y + barH / 2 + 0.5);
 
     ctx.restore();
   }
