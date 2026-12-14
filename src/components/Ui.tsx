@@ -21,9 +21,9 @@ import { SHURIKEN_PATH, SHURIKEN_CENTRE } from '../game/axe-path';
 
 /* ------------------------------------------------------------------ atoms */
 
-function Heart({ full }: { full: boolean }) {
+function Heart({ full, className = 'h-5 w-5 sm:h-6 sm:w-6' }: { full: boolean; className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" className={`h-5 w-5 sm:h-6 sm:w-6 ${full ? '' : 'opacity-25'}`}>
+    <svg viewBox="0 0 24 24" className={`${className} ${full ? '' : 'opacity-25'}`}>
       <path
         d="M12 21s-8-5.1-8-10.4C4 7.3 6.3 5 9.2 5c1.7 0 3 .8 2.8 2 .2-1.2 1.1-2 2.8-2C17.7 5 20 7.3 20 10.6 20 15.9 12 21 12 21z"
         fill={full ? '#ff4d6d' : '#2a3350'}
@@ -47,6 +47,15 @@ export function CoinIcon({ className = 'h-4 w-4' }: { className?: string }) {
     <svg viewBox="0 0 24 24" className={className}>
       <circle cx="12" cy="12" r="9" fill="#ffd166" stroke="#8a6a1c" strokeWidth="2" />
       <path d="M12.6 6.5 8.8 13h2.9l-1.1 4.5L14.4 11h-2.9l1.1-4.5z" fill="#7a4c0c" />
+    </svg>
+  );
+}
+
+function GearIcon({ className = '' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className} aria-hidden>
+      <path d="M12 15.5A3.5 3.5 0 1 0 12 8.5a3.5 3.5 0 0 0 0 7Z" />
+      <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.65 8.85a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01A1.7 1.7 0 0 0 10.02 3V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56h.01a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51.87Z" />
     </svg>
   );
 }
@@ -279,6 +288,7 @@ export function HudLayer({
   onPause,
   muted,
   onMute,
+  showMinimap,
 }: {
   hud: Hud;
   coins: number;
@@ -287,6 +297,7 @@ export function HudLayer({
   onPause: () => void;
   muted: boolean;
   onMute: () => void;
+  showMinimap: boolean;
 }) {
   const t = STR[lang];
   const dict = t as unknown as Record<string, string>;
@@ -296,6 +307,7 @@ export function HudLayer({
   const hpMax = Math.max(1, hud.maxHp);
   const hpPct = clamp((hud.hp / hpMax) * 100, 0, 100);
   const hpCol = hpPct > 50 ? '#4ade80' : hpPct > 25 ? '#ffd166' : '#ff4d6d';
+  const hpLow = hpPct <= 30;
 
   /* score count-up — the number climbs into place instead of snapping */
   const [shown, setShown] = useState(hud.score);
@@ -334,7 +346,7 @@ export function HudLayer({
   return (
     <div className="pointer-events-none absolute inset-0 z-10 select-none p-4 sm:p-6">
       {/* Outlands minimap — framed, corner-ticked, always readable */}
-      {mm && (
+      {mm && showMinimap && (
         <div
           className="sb2-corner absolute top-32 right-4 w-32 overflow-hidden rounded-lg border border-cyan-400/25 bg-slate-950/92 shadow-[0_6px_24px_rgba(0,0,0,0.6),inset_0_0_18px_rgba(121,242,255,0.05)] ring-1 ring-black/60 sm:top-36 sm:right-6 sm:w-40"
           style={{ aspectRatio: `${mm.w} / ${mm.h}` }}
@@ -386,28 +398,40 @@ export function HudLayer({
             )}
           </div>
 
-          {/* health */}
-          {hud.mode === 'outlands' ? (
-            <div className="mt-2.5 flex items-center gap-2.5">
-              <div className="sb2-bar h-4 w-44 sm:w-56">
-                <i style={{ width: `${hpPct}%`, background: `linear-gradient(90deg, ${hpCol}cc, ${hpCol})`, boxShadow: `0 0 12px ${hpCol}66` }} />
-              </div>
-              <span className="tabnum text-[0.8125rem] font-black text-white/90">
-                {Math.max(0, Math.ceil(hud.hp))}/{hud.maxHp}
+          {/* health — one big, impossible-to-miss vitals plate (both modes) */}
+          <div
+            key={Math.ceil(hud.hp)}
+            className={`sb2-vital sb2-vital-hp sb2-hit mt-2.5 w-56 sm:w-72 ${hpLow ? 'sb2-vital-low' : ''}`}
+          >
+            <Heart full={hpPct > 0} className="h-6 w-6 shrink-0 sm:h-7 sm:w-7" />
+            <div className="sb2-bar h-3.5 flex-1 sm:h-4">
+              <i
+                style={{
+                  width: `${hpPct}%`,
+                  background: `linear-gradient(90deg, ${hpCol}bb, ${hpCol})`,
+                  boxShadow: `0 0 10px ${hpCol}88`,
+                }}
+              />
+            </div>
+            <span className="tabnum text-[0.8125rem] leading-none font-black text-white/95">
+              {Math.max(0, Math.ceil(hud.hp))}/{hud.maxHp}
+            </span>
+          </div>
+          {armor > 0 && (
+            <div className="mt-1.5 flex items-center gap-1.5">
+              <span className="sb2-chip !border-sky-300/40 !bg-sky-300/12 !text-sky-200">
+                <ShieldIcon className="h-3.5 w-3.5" />
+                {armor}
               </span>
             </div>
-          ) : (
-            <div className="mt-2 flex flex-wrap items-center gap-1">
-              {Array.from({ length: hud.maxHp }).map((_, i) => (
-                <Heart key={i} full={i < hud.hp} />
-              ))}
-              {armor > 0 && (
-                <span className="sb2-chip ms-1.5 !border-sky-300/40 !bg-sky-300/12 !text-sky-200">
-                  <ShieldIcon className="h-3.5 w-3.5" />
-                  {armor}
-                </span>
-              )}
-            </div>
+          )}
+          {/* low-HP edge glow — peripheral warning for fast combat */}
+          {hpLow && (
+            <div
+              aria-hidden
+              className="pointer-events-none fixed inset-0 z-[-1]"
+              style={{ boxShadow: 'inset 0 0 130px rgba(255,45,90,0.38)' }}
+            />
           )}
 
           {/* outlands: credits + owned blessing tiers */}
@@ -567,47 +591,8 @@ export function HudLayer({
         </div>
       </div>
 
-      {/* kill-streak charge meter */}
-      {(hud.streak || 0) > 0 && (
-        <div className="pointer-events-none absolute inset-x-0 top-36 flex justify-center sm:top-40">
-          <div className="text-center">
-            <div className="flex items-center justify-center gap-1.5">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <span
-                  key={i}
-                  className={`h-3 w-8 rounded-full transition-all duration-150 ${
-                    i < (hud.streak || 0)
-                      ? 'bg-amber-300 shadow-[0_0_12px_rgba(255,209,102,0.9)]'
-                      : 'bg-white/12'
-                  }`}
-                />
-              ))}
-            </div>
-            <div className="mt-1.5 text-[10.5px] font-black tracking-[0.24em] text-amber-300/85">
-              {(hud.streak || 0)}/5 · {(hud.streakT || 0).toFixed(1)}s
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* combo tally */}
-      {(hud.combos || 0) > 0 && (
-        <div className="pointer-events-none absolute inset-x-0 top-52 flex justify-center sm:top-56">
-          <div key={hud.combos} className="sb2-pop text-3xl font-black text-amber-300 glow-gold sm:text-4xl">
-            {t.comboWord} ×{hud.combos}
-          </div>
-        </div>
-      )}
-
-      {/* combo */}
-      {hud.combo > 1 && (
-        <div className="pointer-events-none absolute inset-x-0 top-24 flex justify-center sm:top-28">
-          <div key={hud.combo} className="sb2-pop text-center">
-            <div className="text-3xl font-black text-amber-300 glow-gold sm:text-4xl">{hud.combo} {t.chain}</div>
-            <BoltDivider className="mx-auto mt-1 h-2 w-32" color="#ffd166" />
-          </div>
-        </div>
-      )}
+      {/* combo / streak indicators intentionally removed — center stays
+          clear for combat (per design direction: fast-paced readability) */}
     </div>
   );
 }
@@ -1074,6 +1059,7 @@ export function PauseScreen({
   onMute,
   lang,
   onLang,
+  onSettings,
 }: {
   onResume: () => void;
   onRestart: () => void;
@@ -1082,6 +1068,7 @@ export function PauseScreen({
   onMute: () => void;
   lang: Lang;
   onLang: () => void;
+  onSettings: () => void;
 }) {
   const t = STR[lang];
   return (
@@ -1114,6 +1101,12 @@ export function PauseScreen({
           </Btn>
           <Btn onClick={onMute} variant="ghost" className="w-full">
             {t.sound}: {muted ? t.soundOff : t.soundOn}
+          </Btn>
+          <Btn onClick={onSettings} variant="ghost" className="w-full">
+            <span className="inline-flex items-center justify-center gap-2">
+              <GearIcon className="h-4 w-4" />
+              {t.pauseSettings}
+            </span>
           </Btn>
           <Btn onClick={onLang} variant="ghost" className="w-full">
             <span className="inline-flex items-center justify-center gap-2">
@@ -1886,6 +1879,112 @@ export function ApkGuideScreen({ onClose, lang }: { onClose: () => void; lang: L
   );
 }
 
+
+/* ------------------------------------------------------------- settings */
+
+export type UserSettings = {
+  uiScale: number;
+  masterVol: number;
+  musicVol: number;
+  shake: boolean;
+  reduceMotion: boolean;
+  minimap: boolean;
+};
+
+export function SettingsScreen({
+  settings,
+  onChange,
+  onReset,
+  onClose,
+  lang,
+}: {
+  settings: UserSettings;
+  onChange: (patch: Partial<UserSettings>) => void;
+  onReset: () => void;
+  onClose: () => void;
+  lang: Lang;
+}) {
+  const t = STR[lang];
+  const slider = (label: string, value: number, min: number, max: number, set: (v: number) => void) => (
+    <div className="sb2-set-row">
+      <span className="sb2-set-label">{label}</span>
+      <div className="flex w-40 items-center gap-3 sm:w-48">
+        <input
+          type="range"
+          className="sb2-range"
+          min={min}
+          max={max}
+          step={0.05}
+          value={value}
+          aria-label={label}
+          onChange={(e) => set(Number(e.target.value))}
+          style={{ ['--sb-fill' as string]: `${((value - min) / (max - min)) * 100}%` }}
+        />
+        <span className="tabnum w-10 text-end text-[0.6875rem] font-bold text-cyan-200">
+          {Math.round(value * 100)}%
+        </span>
+      </div>
+    </div>
+  );
+  const toggle = (label: string, on: boolean, set: (v: boolean) => void) => (
+    <div className="sb2-set-row">
+      <span className="sb2-set-label">{label}</span>
+      <button
+        role="switch"
+        aria-checked={on}
+        aria-label={label}
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          set(!on);
+        }}
+        className="sb2-toggle pointer-events-auto"
+        data-on={on}
+      />
+    </div>
+  );
+
+  return (
+    <div
+      className="overlay-scroll fixed inset-0 z-[85] flex items-center justify-center overflow-y-auto bg-[#05060f]/88 p-4 backdrop-blur-md"
+      data-uiblock
+    >
+      <div className="sb2-panel sb2-enter w-full max-w-md rounded-2xl p-5 shadow-[0_40px_120px_rgba(0,0,0,0.7)] sm:p-6">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <StormInsignia className="h-9 w-9 shrink-0" glow={false} />
+            <div>
+              <h2 className="text-xl font-black tracking-[0.16em] text-cyan-100 glow-cyan">{t.settingsTitle}</h2>
+            </div>
+          </div>
+          <IconBtn onClick={onClose} label="close">
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.4">
+              <path d="m6 6 12 12M18 6 6 18" />
+            </svg>
+          </IconBtn>
+        </div>
+
+        <div className="mt-4">
+          {slider(t.setUiSize, settings.uiScale, 0.85, 1.5, (v) => onChange({ uiScale: v }))}
+          {slider(t.setMasterVol, settings.masterVol, 0, 1, (v) => onChange({ masterVol: v }))}
+          {slider(t.setMusicVol, settings.musicVol, 0, 1, (v) => onChange({ musicVol: v }))}
+          {toggle(t.setShake, settings.shake, (v) => onChange({ shake: v }))}
+          {toggle(t.setReduceMotion, settings.reduceMotion, (v) => onChange({ reduceMotion: v }))}
+          {toggle(t.setMinimap, settings.minimap, (v) => onChange({ minimap: v }))}
+        </div>
+
+        <div className="mt-5 grid grid-cols-2 gap-2.5">
+          <Btn onClick={onReset} variant="ghost" className="w-full !text-[0.6875rem]">
+            {t.setReset}
+          </Btn>
+          <Btn onClick={onClose} className="w-full !text-[0.6875rem]">
+            {t.setClose}
+          </Btn>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /* ---------------------------------------------------------- chest choice */
 

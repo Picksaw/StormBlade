@@ -33,6 +33,16 @@ export interface Strings {
   soundOn: string;
   soundOff: string;
   mainMenu: string;
+  pauseSettings: string;
+  settingsTitle: string;
+  setUiSize: string;
+  setMasterVol: string;
+  setMusicVol: string;
+  setShake: string;
+  setReduceMotion: string;
+  setMinimap: string;
+  setReset: string;
+  setClose: string;
   youFell: string;
   newRecord: string;
   finalScore: string;
@@ -415,6 +425,16 @@ export const STR: Record<Lang, Strings> = {
     soundOn: 'On',
     soundOff: 'Off',
     mainMenu: 'Main Menu',
+    pauseSettings: 'Settings',
+    settingsTitle: 'SETTINGS',
+    setUiSize: 'UI Size',
+    setMasterVol: 'Master Volume',
+    setMusicVol: 'Music Volume',
+    setShake: 'Screen Shake',
+    setReduceMotion: 'Reduce Motion',
+    setMinimap: 'Minimap',
+    setReset: 'Reset Defaults',
+    setClose: 'Close',
     youFell: 'YOU FELL',
     newRecord: 'NEW RECORD',
     finalScore: 'FINAL SCORE',
@@ -854,6 +874,16 @@ export const STR: Record<Lang, Strings> = {
     soundOn: 'روشن',
     soundOff: 'خاموش',
     mainMenu: 'منوی اصلی',
+    pauseSettings: 'تنظیمات',
+    settingsTitle: 'تنظیمات',
+    setUiSize: 'اندازه رابط',
+    setMasterVol: 'صدای اصلی',
+    setMusicVol: 'موسیقی',
+    setShake: 'لرزش صفحه',
+    setReduceMotion: 'کاهش حرکت',
+    setMinimap: 'نقشه کوچک',
+    setReset: 'بازنشانی پیش‌فرض',
+    setClose: 'بستن',
     youFell: 'سقوط کردی',
     newRecord: 'رکورد جدید',
     finalScore: 'امتیاز نهایی',

@@ -23,7 +23,16 @@ import {
   saveServerSnapshot,
   type Profile,
 } from './game/meta';
-import { ArmoryScreen, AuthScreen, ChestOverlay, DailyScreen, GameOverScreen, HudLayer, PauseScreen } from './components/Ui';
+import {
+  ArmoryScreen,
+  AuthScreen,
+  ChestOverlay,
+  DailyScreen,
+  GameOverScreen,
+  HudLayer,
+  PauseScreen,
+  SettingsScreen,
+} from './components/Ui';
 import { GuideScreen, StartScreen } from './components/Menu';
 import {
   applyRun,
@@ -51,6 +60,42 @@ import {
   submitOnlineScore,
   syncProfileUp,
 } from './game/auth';
+
+/* ── user settings: persisted, every field wired to something real ── */
+export type UserSettings = {
+  uiScale: number;      // rem scale for the whole UI (0.85 – 1.5)
+  masterVol: number;    // sfx master gain multiplier
+  musicVol: number;     // lofi bus gain multiplier
+  shake: boolean;       // engine screen shake
+  reduceMotion: boolean; // DOM animations off
+  minimap: boolean;     // outlands minimap
+};
+const SETTINGS_KEY = 'stormblade.settings.v1';
+const DEFAULT_SETTINGS: UserSettings = {
+  uiScale: 1,
+  masterVol: 1,
+  musicVol: 1,
+  shake: true,
+  reduceMotion: false,
+  minimap: true,
+};
+function loadSettings(): UserSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return { ...DEFAULT_SETTINGS };
+    const parsed = JSON.parse(raw) as Partial<UserSettings>;
+    return {
+      uiScale: clamp(Number(parsed.uiScale ?? 1), 0.85, 1.5),
+      masterVol: clamp(Number(parsed.masterVol ?? 1), 0, 1),
+      musicVol: clamp(Number(parsed.musicVol ?? 1), 0, 1),
+      shake: parsed.shake !== false,
+      reduceMotion: parsed.reduceMotion === true,
+      minimap: parsed.minimap !== false,
+    };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
 
 const EMPTY_HUD: Hud = {
   mode: 'battle',
@@ -113,6 +158,16 @@ export default function App() {
   const [scores, setScores] = useState<HighScore[]>([]);
   const [result, setResult] = useState<RunResult | null>(null);
   const [muted, setMuted] = useState(false);
+  const [settings, setSettings] = useState<UserSettings>(() => {
+    const s = loadSettings();
+    // apply scale/motion synchronously so the very first paint is correct
+    document.documentElement.style.setProperty('--sb-ui-scale', String(s.uiScale));
+    document.documentElement.classList.toggle('sb-reduce', s.reduceMotion);
+    return s;
+  });
+  const [showSettings, setShowSettings] = useState(false);
+  const applyVolRef = useRef<() => void>(() => {});
+  const settingsRef = useRef<UserSettings>(settings);
   const [isTouch, setIsTouch] = useState(false);
   const [profile, setProfile] = useState<Profile>(profileRef.current);
   const [showArmory, setShowArmory] = useState(false);
@@ -428,6 +483,8 @@ export default function App() {
     sfx.init();
     sfx.ui();
     music.start();
+    // lofi ramps to a fixed level on start — re-apply the user's music volume after it settles
+    window.setTimeout(() => applyVolRef.current(), 1800);
     const g = gameRef.current!;
     window.clearTimeout(overTimerRef.current);
     inputRef.current!.clear();
@@ -483,6 +540,8 @@ export default function App() {
       setPhase('playing');
       sfx.ui();
       music.start();
+    // lofi ramps to a fixed level on start — re-apply the user's music volume after it settles
+    window.setTimeout(() => applyVolRef.current(), 1800);
     }
   }, [setPhase]);
 
@@ -492,6 +551,58 @@ export default function App() {
       music.setMuted(!m);
       return !m;
     });
+  }, []);
+
+  /* settings → real effects ------------------------------------------- */
+  const applyVolumes = useCallback(() => {
+    const st = settingsRef.current;
+    if (sfx.master) sfx.master.gain.value = muted ? 0 : 0.5 * st.masterVol;
+    const bus = (music as unknown as { bus: GainNode | null }).bus;
+    const actx = (music as unknown as { ctx: AudioContext | null }).ctx;
+    const playing = (music as unknown as { playing: boolean }).playing;
+    if (bus && actx && !muted && playing) {
+      bus.gain.cancelScheduledValues(actx.currentTime);
+      bus.gain.setValueAtTime(bus.gain.value, actx.currentTime);
+      bus.gain.linearRampToValueAtTime(0.34 * st.musicVol, actx.currentTime + 0.12);
+    }
+  }, [muted]);
+  applyVolRef.current = applyVolumes;
+
+  useEffect(() => {
+    applyVolumes();
+  }, [applyVolumes, settings.masterVol, settings.musicVol]);
+
+  useEffect(() => {
+    settingsRef.current = settings;
+    const root = document.documentElement;
+    root.style.setProperty('--sb-ui-scale', String(settings.uiScale));
+    root.classList.toggle('sb-reduce', settings.reduceMotion);
+    if (gameRef.current) gameRef.current.shakeEnabled = settings.shake;
+  }, [settings.uiScale, settings.reduceMotion, settings.shake]);
+
+  const updateSettings = useCallback((patch: Partial<UserSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+      } catch {
+        /* private mode — keep in-memory only */
+      }
+      document.documentElement.classList.toggle('sb-reduce', next.reduceMotion);
+      document.documentElement.style.setProperty('--sb-ui-scale', String(next.uiScale));
+      return next;
+    });
+  }, []);
+
+  const resetSettings = useCallback(() => {
+    try {
+      localStorage.removeItem(SETTINGS_KEY);
+    } catch {
+      /* ignore */
+    }
+    document.documentElement.style.setProperty('--sb-ui-scale', String(DEFAULT_SETTINGS.uiScale));
+    document.documentElement.classList.toggle('sb-reduce', DEFAULT_SETTINGS.reduceMotion);
+    setSettings({ ...DEFAULT_SETTINGS });
   }, []);
 
   const buySkin = useCallback(
@@ -868,6 +979,7 @@ export default function App() {
             onPause={togglePause}
             muted={muted}
             onMute={toggleMute}
+            showMinimap={settings.minimap}
           />
         )}
 
@@ -884,6 +996,7 @@ export default function App() {
             onMute={toggleMute}
             lang={lang}
             onLang={toggleLang}
+            onSettings={() => setShowSettings(true)}
           />
         )}
 
@@ -908,6 +1021,8 @@ export default function App() {
                 setPhase('playing');
                 setResult(null);
                 music.start();
+    // lofi ramps to a fixed level on start — re-apply the user's music volume after it settles
+    window.setTimeout(() => applyVolRef.current(), 1800);
               }
             }}
             reviveCost={gameRef.current?.reviveCost() ?? 0}
@@ -964,6 +1079,8 @@ export default function App() {
           onName={(n) => updateProfile((p) => ({ ...p, name: n }))}
           lang={lang}
           onLang={toggleLang}
+          onSettings={() => setShowSettings(true)}
+          reduceMotion={settings.reduceMotion}
           account={account}
           onAuth={openAuth}
           onLogout={doLogout}
@@ -1036,6 +1153,17 @@ export default function App() {
             </div>
           )}
         </>
+      )}
+
+      {/* Settings — reachable from the menu gear and the pause menu */}
+      {showSettings && (
+        <SettingsScreen
+          settings={settings}
+          onChange={updateSettings}
+          onReset={resetSettings}
+          onClose={() => setShowSettings(false)}
+          lang={lang}
+        />
       )}
     </div>
   );

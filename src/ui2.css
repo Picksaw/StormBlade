@@ -10,7 +10,7 @@
    px-fixed canvas/HUD overlays stay anchored. Deliberate, not a
    blanket percentage enlarge: min/max clamps keep type readable. */
 html {
-  font-size: clamp(15px, 0.8333vw, 26px);
+  font-size: calc(clamp(15px, 0.8333vw, 26px) * var(--sb-ui-scale, 1));
 }
 
 :root {
@@ -390,3 +390,171 @@ html {
 [dir='rtl'] .sb2-mode[data-on='true']::before {
   /* symmetric — nothing to flip, kept for clarity */
 }
+
+
+/* ═══════════════════════════════════════════════════════════════════
+   UI 2.1 — reference pass: chamfered arcade geometry, settings controls,
+   high-visibility vitals, reduce-motion class hook
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* ── chamfered corners — the angular Stormblade frame ─────────────── */
+.sb2-panel {
+  clip-path: polygon(
+    14px 0, calc(100% - 14px) 0, 100% 14px,
+    100% calc(100% - 14px), calc(100% - 14px) 100%,
+    14px 100%, 0 calc(100% - 14px), 0 14px
+  );
+}
+.sb2-btn {
+  clip-path: polygon(
+    9px 0, calc(100% - 9px) 0, 100% 9px,
+    100% calc(100% - 9px), calc(100% - 9px) 100%,
+    9px 100%, 0 calc(100% - 9px), 0 9px
+  );
+}
+.sb2-mode {
+  clip-path: polygon(
+    10px 0, calc(100% - 10px) 0, 100% 10px,
+    100% calc(100% - 10px), calc(100% - 10px) 100%,
+    10px 100%, 0 calc(100% - 10px), 0 10px
+  );
+}
+/* clip-path eats box-shadow — fake the depth with a gradient border ring */
+.sb2-panel-halo {
+  filter: drop-shadow(0 18px 40px rgba(0, 0, 0, 0.5));
+}
+
+/* ── mode-card artwork ────────────────────────────────────────────── */
+.sb2-art {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  opacity: 0.55;
+  transition: opacity var(--sb2-med) var(--sb2-ease), transform 400ms var(--sb2-ease);
+  pointer-events: none;
+}
+.sb2-mode:hover .sb2-art { opacity: 0.8; transform: scale(1.04); }
+.sb2-mode[data-on='true'] .sb2-art { opacity: 1; }
+
+/* ── high-visibility vitals plate ─────────────────────────────────── */
+.sb2-vital {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.55rem;
+  border-radius: 0.5rem;
+  background: linear-gradient(180deg, rgba(10, 14, 28, 0.85), rgba(6, 9, 18, 0.9));
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+.sb2-vital-hp {
+  border-color: rgba(255, 77, 109, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 16px rgba(255, 77, 109, 0.22);
+}
+@keyframes sb2HpLow {
+  0%, 100% { box-shadow: inset 0 1px 0 rgba(255,255,255,0.06), 0 0 10px rgba(255,77,109,0.25); }
+  50% { box-shadow: inset 0 1px 0 rgba(255,255,255,0.06), 0 0 26px rgba(255,77,109,0.6); }
+}
+.sb2-vital-low {
+  animation: sb2HpLow 0.9s ease-in-out infinite;
+}
+@keyframes sb2HitFlash {
+  0% { filter: brightness(2.2); }
+  100% { filter: brightness(1); }
+}
+.sb2-hit { animation: sb2HitFlash 0.35s ease-out; }
+
+/* ── range sliders (settings) ─────────────────────────────────────── */
+.sb2-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(121, 242, 255, 0.75) var(--sb-fill, 50%), rgba(148, 163, 184, 0.18) var(--sb-fill, 50%));
+  outline: none;
+  cursor: pointer;
+}
+.sb2-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  transform: rotate(45deg);
+  background: #b8fbff;
+  border: 2px solid #0a0f1e;
+  box-shadow: 0 0 12px rgba(121, 242, 255, 0.7);
+}
+.sb2-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: #b8fbff;
+  border: 2px solid #0a0f1e;
+  box-shadow: 0 0 12px rgba(121, 242, 255, 0.7);
+}
+
+/* ── toggle switch ────────────────────────────────────────────────── */
+.sb2-toggle {
+  position: relative;
+  width: 52px;
+  height: 28px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  transition: background var(--sb2-fast) linear, border-color var(--sb2-fast) linear;
+  flex: none;
+}
+.sb2-toggle::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #cbd5e1;
+  transition: transform var(--sb2-med) var(--sb2-ease), background var(--sb2-fast) linear;
+}
+.sb2-toggle[data-on='true'] {
+  background: rgba(34, 165, 204, 0.55);
+  border-color: rgba(121, 242, 255, 0.7);
+}
+.sb2-toggle[data-on='true']::after {
+  transform: translateX(24px);
+  background: #eaffff;
+  box-shadow: 0 0 10px rgba(121, 242, 255, 0.9);
+}
+[dir='rtl'] .sb2-toggle::after { left: auto; right: 3px; }
+[dir='rtl'] .sb2-toggle[data-on='true']::after { transform: translateX(-24px); }
+
+/* settings rows */
+.sb2-set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.7rem 0.15rem;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+}
+.sb2-set-row:last-of-type { border-bottom: 0; }
+.sb2-set-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #cbd5e1;
+}
+
+/* ── global reduce-motion switch (settings toggle) ────────────────── */
+.sb-reduce .sb2-enter, .sb-reduce .sb2-enter-2, .sb-reduce .sb2-enter-3,
+.sb-reduce .sb2-enter-4, .sb-reduce .sb2-rise, .sb-reduce .sb2-pop,
+.sb-reduce .sb2-flicker, .sb-reduce .sb2-vital-low, .sb-reduce .sb2-hit {
+  animation: none !important;
+}
+.sb-reduce .sb2-bar > i::after { animation: none; opacity: 0; }
+.sb-reduce .sb2-play::after { transition: none; }
+.sb-reduce * { scroll-behavior: auto; }
