@@ -3148,24 +3148,45 @@ export class Renderer {
     const ctx = this.ctx;
     for (const c of game.chests) {
       const bob = Math.sin(game.time * 3 + c.x * 0.05) * 4;
-      const col = c.kind === 'buff' ? '#ffd166' : '#79f2ff';
+      // tiers read at a glance: bronze I, gold II, mythic III — blades stay cyan
+      const col = c.kind === 'buff' ? ['#e8a94d', '#ffd166', '#c77dff'][Math.min(2, c.tier - 1)] : '#79f2ff';
+      const glowR = c.kind === 'buff' ? [32, 40, 48][Math.min(2, c.tier - 1)] : 34;
       ctx.save();
       ctx.translate(c.x, c.y + bob);
+      if (c.kind === 'buff' && c.tier >= 3) ctx.scale(1.08, 1.08);
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.3 + Math.sin(game.time * 4) * 0.1;
+      ctx.globalAlpha = 0.3 + Math.sin(game.time * 4) * 0.1 + (c.kind === 'buff' && c.tier === 3 ? 0.12 : 0);
       ctx.fillStyle = col;
       ctx.beginPath();
-      ctx.arc(0, 0, 34, 0, TAU);
+      ctx.arc(0, 0, glowR, 0, TAU);
       ctx.fill();
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
       ctx.fillStyle = 'rgba(10,14,32,0.92)';
       ctx.strokeStyle = col;
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = c.kind === 'buff' && c.tier >= 2 ? 3.2 : 2.5;
       ctx.beginPath();
       ctx.roundRect(-20, -14, 40, 28, 6);
       ctx.fill();
       ctx.stroke();
+      // tier II+ get a second outline; tier III gets orbiting mythic sparks
+      if (c.kind === 'buff' && c.tier >= 2) {
+        ctx.globalAlpha = 0.55;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(-24, -18, 48, 36, 8);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      if (c.kind === 'buff' && c.tier === 3) {
+        for (let i = 0; i < 3; i++) {
+          const a = game.time * 2.4 + (i / 3) * TAU;
+          ctx.beginPath();
+          ctx.arc(Math.cos(a) * 34, Math.sin(a) * 24, 2.6, 0, TAU);
+          ctx.fillStyle = '#e2c6ff';
+          ctx.fill();
+        }
+      }
       ctx.beginPath();
       ctx.moveTo(-20, -2);
       ctx.lineTo(20, -2);

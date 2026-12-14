@@ -352,7 +352,7 @@ interface Chest {
 
 /** Stack ceilings per blessing — shared by the picker and the applier. */
 const BUFF_CAPS: Record<string, number> = {
-  atkSpd: 5, twin: 6, venom: 5, siphon: 4, rift: 4, swiftness: 4, might: 4, fortitude: 3,
+  atkSpd: 5, twin: 7, venom: 5, siphon: 4, rift: 4, swiftness: 4, might: 4, fortitude: 3,
   aura: 4, flameGround: 4, armor: 5, throwSpeed: 4, returnThrow: 4, thorns: 4,
   crit: 4, chain: 4, bounty: 4, reach: 4,
 };
@@ -620,8 +620,6 @@ export class Game {
   chests: Chest[] = [];
   chestPick: { kind: 'buff' | 'sword'; options: string[]; tier: number } | null = null;
   survSpawnT = 1.2;
-  buffChestT = 15;
-  swordChestT = 60;
   swordOpens = 0;
   mapTier = 1;
   mapT = 0;
@@ -841,8 +839,6 @@ export class Game {
       this.camX = 0;
       this.camY = 0;
       this.survSpawnT = 1.2;
-      this.buffChestT = 24;
-      this.swordChestT = 90;
       this.mapTier = 1;
       this.mapT = 0;
       this.spawnPhase = 0;
@@ -850,8 +846,6 @@ export class Game {
       this.portalT = 360;
       this.portalGuardId = -1;
       this.bladeId = '';
-      this.buffChestT = 10;
-      this.swordChestT = 45;
       this.scorches.length = 0;
       this.auraT = 0;
       this.scorchT = 0;
@@ -860,6 +854,7 @@ export class Game {
       this.mapSkin = MAP_SKINS.find((m) => m.id === pick) ?? MAP_SKINS[0];
       this.onMapChange?.(this.mapSkin);
       this.genMap();
+      this.layoutChests();
       this.waveBanner = 2.2;
       this.waveBannerText = this.t().outlandsSurvive;
     }
@@ -1620,9 +1615,11 @@ export class Game {
     }
     // Twin Edge blessing: extra blades fan out wider than the triangle's pair
     if (this.mode === 'outlands') {
-      const twin = Math.min(this.buffs.twin ?? 0, 6);
+      // extras = stacks + 1: first pick (1 stack) → 2 extras = 3 blades total,
+      // and every further Twin Edge stack adds exactly one more sword
+      const twin = this.buffs.twin ? Math.min(this.buffs.twin + 1, 8) : 0;
       const sideSpeed = 1150;
-      const offs = [-0.55, 0.55, -0.85, 0.85, -1.1, 1.1];
+      const offs = [-0.55, 0.55, -0.85, 0.85, -1.1, 1.1, -1.3, 1.3];
       for (let i = 0; i < twin; i++) {
         const ang = s.angle + offs[i];
         this.sideSwords.push({
@@ -5785,6 +5782,7 @@ export class Game {
     e.hp = hp;
     e.score *= 3;
     e.dmg *= 1.3;
+    e.dmg = clamp(e.dmg, this.maxHp * 0.3, this.maxHp * 0.55);
     e.r *= 1.15;
     e.mini = true;
     this.waveBanner = 2.2;
@@ -5793,8 +5791,8 @@ export class Game {
     sfx.wave();
   }
 
-  /** Drop a chest near the player. Costs rise the more you've opened. */
-  private dropChest(kind: 'buff' | 'sword') {
+  /** Drop a chest at a scattered world position with an explicit tier. */
+  private dropChest(kind: 'buff' | 'sword', tier = 1) {
     // scatter across the whole world — the minimap is how you find them,
     // and chests should pull the player out to travel, not land at their feet
     const minFar = Math.min(this.viewW, this.viewH) * 0.7;
@@ -5807,13 +5805,26 @@ export class Game {
       const spaced = this.chests.every((c) => Math.hypot(c.x - x, c.y - y) > 240);
       if (far && spaced) break;
     }
-    // buff chests escalate I→II→III with the spawn phase (and back on a new map)
-    const tier = kind === 'buff' ? Math.min(3, Math.floor(this.spawnPhase / 2) + 1) : 0;
-    const base = kind === 'buff' ? [15, 35, 65][tier - 1] : 50 + this.swordOpens * 15;
+    const base = kind === 'buff' ? [15, 35, 65][Math.min(2, tier - 1)] : 50 + this.swordOpens * 15;
     const cost = Math.round(base * (1 + 0.5 * (this.mapTier - 1)));
     this.chests.push({ x, y, kind, cost, tier });
     this.ring(x, y, 46, kind === 'buff' ? '#ffd166' : '#79f2ff', 0.5, 3);
     this.text(x, y - 46, kind === 'buff' ? '✦' : '†', kind === 'buff' ? '#ffd166' : '#79f2ff', 22);
+  }
+
+  /** The map's whole chest budget, placed the moment the player drops in:
+   *  map 1 skews tier I with a couple of tier IIIs (lucky hauls can add 2),
+   *  later maps shift the mix upward. Two blade chests per map — you always
+   *  start on the base sword and buy your way up. */
+  private layoutChests() {
+    this.chests.length = 0;
+    const t1 = Math.max(2, 7 - this.mapTier);
+    const t2 = 2 + this.mapTier;
+    const t3 = this.mapTier + 1 + (Math.random() < 0.25 ? 2 : 0);
+    for (let i = 0; i < t1; i++) this.dropChest('buff', 1);
+    for (let i = 0; i < t2; i++) this.dropChest('buff', 2);
+    for (let i = 0; i < t3; i++) this.dropChest('buff', 3);
+    for (let i = 0; i < 2; i++) this.dropChest('sword');
   }
 
   /** Three options to pick from: blessings (respect caps) or random blades. */
@@ -5900,9 +5911,10 @@ export class Game {
       this.emitHud();
     }
 
-    // spawn pressure: deliberately small — a few dangerous enemies beat a crowd
+    // spawn pressure grows without a ceiling — by minute 6+ the horde is
+    // relentless (FPS optimization of large crowds is a known future task)
     const mobs = this.enemies.filter((e) => !isBoss(e.kind)).length;
-    const cap = Math.min(14, 5 + spawnPhase);
+    const cap = 5 + spawnPhase;
     this.survSpawnT -= dt;
     if (this.survSpawnT <= 0 && mobs < cap) {
       this.survSpawnT = Math.max(0.5, 2.0 - spawnPhase * 0.1) * rand(1.15, 0.85);
@@ -5913,18 +5925,6 @@ export class Game {
       const x = clamp(this.px + Math.cos(ang) * d0, 40, this.W - 40);
       const y = clamp(this.py + Math.sin(ang) * d0, 40, this.H - 40);
       this.spawnEnemy(kind, x, y);
-    }
-
-    // chest cadence — very generous: buffs every 18s (max 4), blades every 60s (max 3)
-    this.buffChestT -= dt;
-    if (this.buffChestT <= 0) {
-      this.buffChestT = 18;
-      if (this.chests.filter((c) => c.kind === 'buff').length < 4) this.dropChest('buff');
-    }
-    this.swordChestT -= dt;
-    if (this.swordChestT <= 0) {
-      this.swordChestT = 60;
-      if (this.chests.filter((c) => c.kind === 'sword').length < 3) this.dropChest('sword');
     }
 
     // proximity open — freezes the sim until a choice is made
@@ -5966,6 +5966,9 @@ export class Game {
         ge.maxHp = Math.round(ge.maxHp * extra);
         ge.hp = ge.maxHp;
         ge.score = Math.round(ge.score * 2);
+        // boss damage vs the player: always felt (≥30% max HP), never a
+        // one-shot (≤55% — two clean hits at most), whatever was upgraded
+        ge.dmg = clamp(ge.dmg, this.maxHp * 0.3, this.maxHp * 0.55);
         this.portalGuardId = ge.id;
         this.waveBanner = 2.4;
         this.waveBannerText = this.t().portalGuard;
@@ -6011,11 +6014,10 @@ export class Game {
     this.px = this.W / 2;
     this.py = this.H / 2;
     this.pvx = this.pvy = 0;
-    this.buffChestT = Math.min(this.buffChestT, 10);
-    this.swordChestT = Math.min(this.swordChestT, 45);
     this.scorches.length = 0;
     this.auraT = 0;
     this.scorchT = 0;
+    this.layoutChests();
     this.waveBanner = 2.4;
     this.waveBannerText = this.t().mapLabel.replace('{n}', String(this.mapTier));
     this.shake(0.6);
@@ -6134,8 +6136,8 @@ export class Game {
     const id = this.chestPick.options[i];
     if (id === undefined) return;
     if (this.chestPick.kind === 'buff') {
-      // tier I grants 2 stacks, tier II 3, tier III 4 (clamped by the buff's cap)
-      this.applyOutBuff(id, Math.min(3, this.chestPick.tier ?? 0) + 1);
+      // power curve per tier: I = 1×, II = 2×, III = 4× the base grant
+      this.applyOutBuff(id, [1, 2, 4][Math.min(2, Math.max(0, (this.chestPick.tier ?? 1) - 1))]);
     } else {
       this.swordPower = swordPowerOf(id) ?? DEFAULT_POWER;
       this.bladeId = id;
