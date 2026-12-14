@@ -67,8 +67,9 @@ export type UserSettings = {
   masterVol: number;    // sfx master gain multiplier
   musicVol: number;     // lofi bus gain multiplier
   shake: boolean;       // engine screen shake
-  reduceMotion: boolean; // DOM animations off
+  reduceMotion: boolean; // DOM animations off + thinned game FX
   minimap: boolean;     // outlands minimap
+  camSmooth: number;    // 0 = hard-follow camera, 1 = eased teleports
 };
 const SETTINGS_KEY = 'stormblade.settings.v1';
 const DEFAULT_SETTINGS: UserSettings = {
@@ -78,6 +79,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   shake: true,
   reduceMotion: false,
   minimap: true,
+  camSmooth: 0.5,
 };
 function loadSettings(): UserSettings {
   try {
@@ -91,6 +93,7 @@ function loadSettings(): UserSettings {
       shake: parsed.shake !== false,
       reduceMotion: parsed.reduceMotion === true,
       minimap: parsed.minimap !== false,
+      camSmooth: clamp(Number(parsed.camSmooth ?? 0.5), 0, 1),
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -163,6 +166,7 @@ export default function App() {
     // apply scale/motion synchronously so the very first paint is correct
     document.documentElement.style.setProperty('--sb-ui-scale', String(s.uiScale));
     document.documentElement.classList.toggle('sb-reduce', s.reduceMotion);
+    document.documentElement.classList.toggle('sb-ui-lg', s.uiScale >= 1.15);
     return s;
   });
   const [showSettings, setShowSettings] = useState(false);
@@ -577,8 +581,13 @@ export default function App() {
     const root = document.documentElement;
     root.style.setProperty('--sb-ui-scale', String(settings.uiScale));
     root.classList.toggle('sb-reduce', settings.reduceMotion);
-    if (gameRef.current) gameRef.current.shakeEnabled = settings.shake;
-  }, [settings.uiScale, settings.reduceMotion, settings.shake]);
+    root.classList.toggle('sb-ui-lg', settings.uiScale >= 1.15);
+    if (gameRef.current) {
+      gameRef.current.shakeEnabled = settings.shake;
+      gameRef.current.reducedFx = settings.reduceMotion;
+      gameRef.current.camSmooth = settings.camSmooth;
+    }
+  }, [settings.uiScale, settings.reduceMotion, settings.shake, settings.camSmooth]);
 
   const updateSettings = useCallback((patch: Partial<UserSettings>) => {
     setSettings((prev) => {
@@ -590,6 +599,7 @@ export default function App() {
       }
       document.documentElement.classList.toggle('sb-reduce', next.reduceMotion);
       document.documentElement.style.setProperty('--sb-ui-scale', String(next.uiScale));
+      document.documentElement.classList.toggle('sb-ui-lg', next.uiScale >= 1.15);
       return next;
     });
   }, []);
@@ -602,6 +612,7 @@ export default function App() {
     }
     document.documentElement.style.setProperty('--sb-ui-scale', String(DEFAULT_SETTINGS.uiScale));
     document.documentElement.classList.toggle('sb-reduce', DEFAULT_SETTINGS.reduceMotion);
+    document.documentElement.classList.toggle('sb-ui-lg', DEFAULT_SETTINGS.uiScale >= 1.15);
     setSettings({ ...DEFAULT_SETTINGS });
   }, []);
 

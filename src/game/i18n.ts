@@ -36,6 +36,7 @@ export interface Strings {
   pauseSettings: string;
   settingsTitle: string;
   setUiSize: string;
+  setCamSmooth: string;
   setMasterVol: string;
   setMusicVol: string;
   setShake: string;
@@ -428,6 +429,7 @@ export const STR: Record<Lang, Strings> = {
     pauseSettings: 'Settings',
     settingsTitle: 'SETTINGS',
     setUiSize: 'UI Size',
+    setCamSmooth: 'Camera Smoothness',
     setMasterVol: 'Master Volume',
     setMusicVol: 'Music Volume',
     setShake: 'Screen Shake',
@@ -877,6 +879,7 @@ export const STR: Record<Lang, Strings> = {
     pauseSettings: 'تنظیمات',
     settingsTitle: 'تنظیمات',
     setUiSize: 'اندازه رابط',
+    setCamSmooth: 'نرمی دوربین',
     setMasterVol: 'صدای اصلی',
     setMusicVol: 'موسیقی',
     setShake: 'لرزش صفحه',

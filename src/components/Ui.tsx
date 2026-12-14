@@ -345,36 +345,44 @@ export function HudLayer({
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10 select-none p-4 sm:p-6">
-      {/* Outlands minimap — framed, corner-ticked, always readable */}
+      {/* Outlands minimap — radar panel: rotating sweep, crosshair grid,
+          pulsing threats, distinct player marker */}
       {mm && showMinimap && (
         <div
-          className="sb2-corner absolute top-32 right-4 w-32 overflow-hidden rounded-lg border border-cyan-400/25 bg-slate-950/92 shadow-[0_6px_24px_rgba(0,0,0,0.6),inset_0_0_18px_rgba(121,242,255,0.05)] ring-1 ring-black/60 sm:top-36 sm:right-6 sm:w-40"
+          className="sb2-mm absolute top-32 right-4 w-32 sm:top-36 sm:right-6 sm:w-40"
           style={{ aspectRatio: `${mm.w} / ${mm.h}` }}
           aria-label="minimap"
         >
-          <div
-            className="absolute inset-0 opacity-40"
-            style={{
-              backgroundImage:
-                'linear-gradient(rgba(255,255,255,.14) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.14) 1px, transparent 1px)',
-              backgroundSize: '25% 33.333%',
-            }}
-          />
-          {mm.blips.map((b, i) => (
-            <span
-              key={i}
-              className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full"
-              style={{
-                left: `${(b.x / mm.w) * 100}%`,
-                top: `${(b.y / mm.h) * 100}%`,
-                width: b.big ? 11 : 7,
-                height: b.big ? 11 : 7,
-                background: b.c,
-                border: '1.5px solid rgba(4,7,18,.95)',
-                boxShadow: `0 0 0 1px rgba(4,7,18,.55), 0 0 7px ${b.c}, inset 0 0 2.5px rgba(255,255,255,.75)`,
-              }}
-            />
-          ))}
+          <div className="sb2-mm-inner">
+            <span className="sb2-mm-cross" aria-hidden />
+            <span className="sb2-mm-sweep" aria-hidden />
+            {mm.blips.map((b, i) =>
+              b.me ? (
+                <span
+                  key={i}
+                  className="sb2-mm-me"
+                  aria-hidden
+                  style={{ left: `${(b.x / mm.w) * 100}%`, top: `${(b.y / mm.h) * 100}%` }}
+                />
+              ) : (
+                <span
+                  key={i}
+                  className={`sb2-mm-dot${b.big ? ' sb2-mm-dot-big' : ''}`}
+                  aria-hidden
+                  style={{
+                    left: `${(b.x / mm.w) * 100}%`,
+                    top: `${(b.y / mm.h) * 100}%`,
+                    width: b.big ? 10 : 6.5,
+                    height: b.big ? 10 : 6.5,
+                    background: b.c,
+                    boxShadow: `0 0 7px ${b.c}, inset 0 0 2px rgba(255,255,255,.7)`,
+                  }}
+                />
+              ),
+            )}
+          </div>
+          <span className="sb2-mm-tick sb2-mm-tick-a" aria-hidden />
+          <span className="sb2-mm-tick sb2-mm-tick-b" aria-hidden />
         </div>
       )}
 
@@ -1084,7 +1092,7 @@ export function PauseScreen({
         <path d="M86 100 82 84 87 83 80 62 84 63 77 40" fill="none" stroke="#a97bff" strokeWidth="0.3" />
       </svg>
 
-      <div className="sb2-panel sb2-enter relative w-full max-w-sm overflow-hidden rounded-2xl p-7 text-center shadow-[0_40px_120px_rgba(0,0,0,0.65)]">
+      <div className="sb2-panel sb2-enter relative max-h-[92vh] w-full max-w-sm overflow-x-hidden overflow-y-auto rounded-2xl p-7 text-center shadow-[0_40px_120px_rgba(0,0,0,0.65)]">
         <div className="mx-auto mb-3 w-fit drop-shadow-[0_0_16px_rgba(121,242,255,0.4)]">
           <StormInsignia className="h-14 w-14" />
         </div>
@@ -1889,6 +1897,7 @@ export type UserSettings = {
   shake: boolean;
   reduceMotion: boolean;
   minimap: boolean;
+  camSmooth: number;
 };
 
 export function SettingsScreen({
@@ -1966,6 +1975,7 @@ export function SettingsScreen({
 
         <div className="mt-4">
           {slider(t.setUiSize, settings.uiScale, 0.85, 1.5, (v) => onChange({ uiScale: v }))}
+          {slider(t.setCamSmooth, settings.camSmooth, 0, 1, (v) => onChange({ camSmooth: v }))}
           {slider(t.setMasterVol, settings.masterVol, 0, 1, (v) => onChange({ masterVol: v }))}
           {slider(t.setMusicVol, settings.musicVol, 0, 1, (v) => onChange({ musicVol: v }))}
           {toggle(t.setShake, settings.shake, (v) => onChange({ shake: v }))}
