@@ -354,6 +354,10 @@ export interface Strings {
   ch_gems5: string;
   ch_score30k: string;
   ch_play3modes: string;
+  ch_hallsBoss1: string;
+  ch_hallsBoss3: string;
+  ch_outlandsGuardian: string;
+  ch_outlandsMinute6: string;
   modeRush: string;
   rushStrategy: string;
   rushBladeLabel: string;
@@ -790,6 +794,10 @@ export const STR: Record<Lang, Strings> = {
     ch_gems5: 'Collect 5 gems from the arena',
     ch_score30k: 'Score 30,000 in any mode',
     ch_play3modes: 'Play 3 different game modes',
+    ch_hallsBoss1: 'Defeat a boss in Halls of Bosses',
+    ch_hallsBoss3: 'Defeat 3 bosses in Halls of Bosses',
+    ch_outlandsGuardian: 'Slay the Outlands guardian',
+    ch_outlandsMinute6: 'Survive 6 minutes in the Outlands',
     modeRush: 'BLADE RUSH',
     rushStrategy:
       'Obstacles can be DESTROYED! Hurl your blade to shatter them, then blink through the wreckage. Blades drop into the lane — grab them to swap. LONG REACH = huge obstacle damage but slow recovery. SHORT REACH = weak hits but lightning-fast blink for dodging.',
@@ -1225,6 +1233,10 @@ export const STR: Record<Lang, Strings> = {
     ch_gems5: '۵ جواهر از میدان جمع کن',
     ch_score30k: '۳۰٬۰۰۰ امتیاز در هر حالتی',
     ch_play3modes: '۳ حالت مختلف بازی کن',
+    ch_hallsBoss1: 'در تالار غول‌ها یک غول را شکست بده',
+    ch_hallsBoss3: 'در تالار غول‌ها ۳ غول را شکست بده',
+    ch_outlandsGuardian: 'نگهبان سرزمین‌های ویران را بکش',
+    ch_outlandsMinute6: '۶ دقیقه در سرزمین‌های ویران زنده بمان',
     modeRush: 'هجوم تیغه',
     rushStrategy:
       'موانع نابود می‌شوند! تیغه را پرتاب کن تا خردشان کنی و از میان آوار جهش بزن. شمشیرها در مسیر می‌افتند — بردار و عوض کن. برد بلند = آسیب زیاد ولی بازیابی کند. برد کوتاه = آسیب کم ولی جهش برق‌آسا برای جاخالی دادن.',

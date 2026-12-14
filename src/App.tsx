@@ -635,6 +635,7 @@ export default function App() {
           wordsDone: game.wordsDone,
           phase: game.wordPhase,
           bossKills: game.bossKills,
+          minutes: Math.floor(game.runT / 60),
         });
         saveDaily(next);
         return next;

@@ -29,7 +29,11 @@ export type ChallengeId =
   | 'word5'
   | 'gems5'
   | 'score30k'
-  | 'play3modes';
+  | 'play3modes'
+  | 'hallsBoss1'
+  | 'hallsBoss3'
+  | 'outlandsGuardian'
+  | 'outlandsMinute6';
 
 export interface Challenge {
   id: ChallengeId;
@@ -64,6 +68,10 @@ export const CHALLENGE_POOL: Challenge[] = [
   { id: 'gems5', key: 'ch_gems5', gems: 4, target: 5 },
   { id: 'score30k', key: 'ch_score30k', gems: 5, target: 30000 },
   { id: 'play3modes', key: 'ch_play3modes', gems: 4, target: 3 },
+  { id: 'hallsBoss1', key: 'ch_hallsBoss1', gems: 6, target: 1, mode: 'halls' },
+  { id: 'hallsBoss3', key: 'ch_hallsBoss3', gems: 9, target: 3, mode: 'halls' },
+  { id: 'outlandsGuardian', key: 'ch_outlandsGuardian', gems: 7, target: 1, mode: 'outlands' },
+  { id: 'outlandsMinute6', key: 'ch_outlandsMinute6', gems: 6, target: 6, mode: 'outlands' },
 ];
 
 export interface DailyState {
@@ -142,6 +150,8 @@ export interface RunStats {
   wordsDone: number;
   phase: number;
   bossKills: number;
+  /** whole minutes survived (Outlands survival challenge) */
+  minutes?: number;
 }
 
 /** Fold a finished run into today's progress. Returns the updated state. */
@@ -180,6 +190,14 @@ export function applyRun(state: DailyState, r: RunStats): DailyState {
     add('word10', r.wordsDone);
     add('word5', r.wordsDone);
     bump('word3phase', r.phase);
+  }
+  if (r.mode === 'halls') {
+    add('hallsBoss1', r.bossKills);
+    add('hallsBoss3', r.bossKills);
+  }
+  if (r.mode === 'outlands') {
+    bump('outlandsGuardian', r.bossKills);
+    bump('outlandsMinute6', r.minutes ?? 0);
   }
   add('combo5', r.combos);
   add('gems3', r.gems);
