@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { BoltDivider, StormInsignia } from './Brand';
 import type { Hud } from '../game/engine';
 import { clamp, formatScore, type HighScore } from '../game/core';
 import { bladeLabel, STR, type Lang, type Strings } from '../game/i18n';
@@ -70,7 +71,7 @@ export function GemIcon({ className = 'h-4 w-4' }: { className?: string }) {
 
 export function GemPurse({ gems }: { gems: number }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-300/30 bg-cyan-300/10 px-2.5 py-1 text-xs font-bold text-cyan-200">
+    <span className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-300/30 bg-cyan-300/10 px-3 py-1.5 text-[0.8125rem] font-bold text-cyan-100 shadow-[inset_0_0_12px_rgba(121,242,255,0.06)]">
       <GemIcon className="h-3.5 w-3.5" />
       <span className="tabnum">{formatScore(gems)}</span>
     </span>
@@ -79,7 +80,7 @@ export function GemPurse({ gems }: { gems: number }) {
 
 export function Wallet({ coins }: { coins: number }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300/25 bg-amber-300/10 px-2.5 py-1 text-xs font-bold text-amber-300">
+    <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300/25 bg-amber-300/10 px-3 py-1.5 text-[0.8125rem] font-bold text-amber-200 shadow-[inset_0_0_12px_rgba(255,209,102,0.06)]">
       <CoinIcon className="h-3.5 w-3.5" />
       <span className="tabnum">{formatScore(coins)}</span>
     </span>
@@ -94,7 +95,7 @@ export function LangBtn({ lang, onLang, className = '' }: { lang: Lang; onLang: 
         e.preventDefault();
         onLang();
       }}
-      className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-lg border border-violet-300/30 bg-violet-300/10 px-3 py-1.5 text-xs font-bold text-violet-100 transition active:scale-95 ${className}`}
+      className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-lg border border-violet-300/30 bg-violet-300/10 px-3.5 py-2 text-xs font-bold text-violet-100 transition hover:border-violet-300/60 hover:shadow-[0_0_14px_rgba(169,123,255,0.25)] active:scale-95 ${className}`}
     >
       <GlobeIcon />
       {lang === 'en' ? 'فارسی' : 'English'}
@@ -145,7 +146,7 @@ export function Btn({
         e.preventDefault();
         onClick();
       }}
-      className={`${variant === 'primary' ? 'btn-primary' : 'btn-ghost'} pointer-events-auto rounded-xl px-6 py-3 text-sm font-bold tracking-[0.18em] uppercase transition-transform duration-100 select-none ${className}`}
+      className={`sb2-btn ${variant === 'primary' ? 'sb2-btn-primary' : 'sb2-btn-ghost'} pointer-events-auto select-none ${className}`}
     >
       {children}
     </button>
@@ -161,7 +162,7 @@ export function IconBtn({ onClick, label, children }: { onClick: () => void; lab
         e.preventDefault();
         onClick();
       }}
-      className="pointer-events-auto flex h-9 w-9 items-center justify-center rounded-lg border border-cyan-300/25 bg-cyan-300/10 text-cyan-200 transition active:scale-95 sm:h-10 sm:w-10"
+      className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-lg border border-cyan-300/25 bg-slate-950/70 text-cyan-200 shadow-[inset_0_0_12px_rgba(121,242,255,0.06)] transition hover:border-cyan-300/60 hover:text-cyan-100 hover:shadow-[0_0_16px_rgba(121,242,255,0.25)] active:scale-95 sm:h-11 sm:w-11"
     >
       {children}
     </button>
@@ -288,15 +289,54 @@ export function HudLayer({
   onMute: () => void;
 }) {
   const t = STR[lang];
+  const dict = t as unknown as Record<string, string>;
   const chargePct = hud.overcharge > 0 ? (hud.overcharge / 8) * 100 : hud.charge;
   const oc = hud.overcharge > 0;
   const mm = hud.map;
+  const hpMax = Math.max(1, hud.maxHp);
+  const hpPct = clamp((hud.hp / hpMax) * 100, 0, 100);
+  const hpCol = hpPct > 50 ? '#4ade80' : hpPct > 25 ? '#ffd166' : '#ff4d6d';
+
+  /* score count-up — the number climbs into place instead of snapping */
+  const [shown, setShown] = useState(hud.score);
+  const shownRef = useRef(hud.score);
+  useEffect(() => {
+    let raf = 0;
+    const step = () => {
+      const d = hud.score - shownRef.current;
+      if (Math.abs(d) < 1) {
+        shownRef.current = hud.score;
+        setShown(hud.score);
+        return;
+      }
+      shownRef.current += Math.sign(d) * Math.max(1, Math.abs(d) * 0.16);
+      setShown(Math.round(shownRef.current));
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [hud.score]);
+
+  const buffs = [
+    { val: hud.might, max: 4, label: t.hud_might, textCol: 'text-orange-300' },
+    { val: hud.tri, max: 5, label: t.hud_tri, textCol: 'text-cyan-300' },
+    { val: hud.freeze, max: 5, label: t.hud_freeze, textCol: 'text-sky-200' },
+    { val: hud.score2x, max: 5, label: t.hud_score2x, textCol: 'text-amber-300' },
+    { val: hud.blinkFree, max: 5, label: t.hud_blink_free, textCol: 'text-teal-200' },
+    { val: hud.speedBoost, max: 5, label: t.hud_speed_boost, textCol: 'text-emerald-300' },
+    { val: hud.slowMo, max: 5, label: t.hud_slow_mo, textCol: 'text-purple-300' },
+    { val: hud.hyperSpeed, max: 5, label: t.hud_hyper_speed, textCol: 'text-red-300' },
+    { val: hud.ghostPass, max: 5, label: t.hud_ghost_pass, textCol: 'text-fuchsia-300' },
+    { val: hud.magnet, max: 6, label: t.hud_magnet, textCol: 'text-lime-300' },
+    { val: hud.shieldOrb, max: 6, label: t.hud_shield, textCol: 'text-cyan-200' },
+  ].filter((b) => b.val > 0);
+
   return (
-    <div className="pointer-events-none absolute inset-0 z-10 select-none p-3 sm:p-5">
-      {/* Outlands minimap — chests, bosses, portal, player */}
+    <div className="pointer-events-none absolute inset-0 z-10 select-none p-4 sm:p-6">
+      {/* Outlands minimap — framed, corner-ticked, always readable */}
       {mm && (
         <div
-          className="absolute right-3 top-40 w-28 overflow-hidden rounded-lg border border-white/30 bg-slate-950/90 shadow-[0_4px_16px_rgba(0,0,0,.55)] ring-1 ring-black/60 sm:right-5 sm:top-44 sm:w-36"
+          className="sb2-corner absolute top-32 right-4 w-32 overflow-hidden rounded-lg border border-cyan-400/25 bg-slate-950/92 shadow-[0_6px_24px_rgba(0,0,0,0.6),inset_0_0_18px_rgba(121,242,255,0.05)] ring-1 ring-black/60 sm:top-36 sm:right-6 sm:w-40"
           style={{ aspectRatio: `${mm.w} / ${mm.h}` }}
           aria-label="minimap"
         >
@@ -325,82 +365,80 @@ export function HudLayer({
           ))}
         </div>
       )}
-      <div className="flex items-start justify-between gap-3">
-        {/* score + hp */}
+
+      <div className="flex items-start justify-between gap-4">
+        {/* ── player state: score, health, charge, buffs ── */}
         <div className="min-w-0">
-          <div className="flex items-end gap-2">
-            <div className="tabnum text-3xl leading-none font-bold text-cyan-100 glow-cyan sm:text-5xl">
-              {formatScore(hud.score)}
+          <div className="flex items-end gap-2.5">
+            <div
+              className="tabnum text-5xl leading-none font-black text-cyan-100 glow-cyan sm:text-7xl"
+              style={{ filter: 'drop-shadow(0 3px 18px rgba(121,242,255,0.28))' }}
+            >
+              {formatScore(shown)}
             </div>
             {hud.mult > 1 && (
               <div
                 key={hud.mult}
-                className="animate-pop rounded-md bg-amber-300/15 px-1.5 py-0.5 text-xs font-bold text-amber-300 glow-gold sm:text-sm"
+                className="sb2-pop rounded-md border border-amber-300/40 bg-amber-300/15 px-2 py-0.5 text-sm font-black text-amber-300 glow-gold sm:text-base"
               >
                 ×{hud.mult}
               </div>
             )}
           </div>
+
+          {/* health */}
           {hud.mode === 'outlands' ? (
-            <div className="mt-1.5 flex items-center gap-2">
-              <div className="h-3.5 w-40 overflow-hidden rounded-full border border-white/15 bg-black/40 sm:w-52">
-                <div
-                  className="h-full rounded-full transition-[width] duration-150"
-                  style={{
-                    width: `${Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100))}%`,
-                    background:
-                      hud.hp / Math.max(1, hud.maxHp) > 0.5
-                        ? '#4ade80'
-                        : hud.hp / Math.max(1, hud.maxHp) > 0.25
-                          ? '#ffd166'
-                          : '#ff4d6d',
-                  }}
-                />
+            <div className="mt-2.5 flex items-center gap-2.5">
+              <div className="sb2-bar h-4 w-44 sm:w-56">
+                <i style={{ width: `${hpPct}%`, background: `linear-gradient(90deg, ${hpCol}cc, ${hpCol})`, boxShadow: `0 0 12px ${hpCol}66` }} />
               </div>
-              <span className="tabnum text-[11px] font-bold text-white/85">
+              <span className="tabnum text-[0.8125rem] font-black text-white/90">
                 {Math.max(0, Math.ceil(hud.hp))}/{hud.maxHp}
               </span>
             </div>
           ) : (
-            <div className="mt-1.5 flex items-center gap-0.5">
+            <div className="mt-2 flex flex-wrap items-center gap-1">
               {Array.from({ length: hud.maxHp }).map((_, i) => (
                 <Heart key={i} full={i < hud.hp} />
               ))}
               {armor > 0 && (
-                <span className="ms-1.5 inline-flex items-center gap-0.5 rounded-md bg-sky-300/15 px-1 py-0.5 text-[10px] font-bold text-sky-200">
-                  <ShieldIcon className="h-3 w-3" />
+                <span className="sb2-chip ms-1.5 !border-sky-300/40 !bg-sky-300/12 !text-sky-200">
+                  <ShieldIcon className="h-3.5 w-3.5" />
                   {armor}
                 </span>
               )}
             </div>
           )}
+
+          {/* outlands: credits + owned blessing tiers */}
           {hud.mode === 'outlands' && (
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="text-[11px] font-bold text-amber-300">
-                ◆ {hud.credits ?? 0} <span className="text-amber-300/60">{t.creditsLabel}</span>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="text-[0.8125rem] font-black text-amber-300">
+                ◆ {hud.credits ?? 0} <span className="font-bold text-amber-300/60">{t.creditsLabel}</span>
               </span>
               {Object.entries(hud.buffs ?? {}).map(([k, n]) => (
-                <span key={k} className="rounded bg-amber-300/10 px-1 py-0.5 text-[9px] font-bold text-amber-200/90">
-                  {(t as unknown as Record<string, string>)[`outB_${k}`] ?? k}
+                <span key={k} className="sb2-chip !border-amber-300/25 !bg-amber-300/10 !text-[9px] !text-amber-200/95">
+                  {dict[`outB_${k}`] ?? k}
                   {n > 1 ? ` ×${n}` : ''}
                 </span>
               ))}
             </div>
           )}
-          <div className="mt-2 h-1.5 w-32 overflow-hidden rounded-full bg-white/10 sm:w-44">
-            <div
-              className={`h-full rounded-full transition-[width] duration-100 ${
-                oc ? 'bg-gradient-to-r from-amber-200 to-orange-400' : 'bg-gradient-to-r from-cyan-300 to-violet-400'
-              }`}
+
+          {/* storm charge */}
+          <div className="sb2-bar mt-2.5 h-2.5 w-40 sm:w-56">
+            <i
+              className={oc ? 'bg-gradient-to-r from-amber-200 to-orange-400' : 'bg-gradient-to-r from-cyan-300 to-violet-400'}
               style={{ width: `${chargePct}%` }}
             />
           </div>
-          <div className={`mt-0.5 text-[9px] font-bold tracking-[0.22em] ${oc ? 'text-amber-300' : 'text-cyan-200/50'}`}>
+          <div className={`mt-1 text-[9.5px] font-black tracking-[0.26em] uppercase ${oc ? 'text-amber-300' : 'text-cyan-200/55'}`}>
             {oc ? t.overcharged : t.stormCharge}
           </div>
+
           {/* LEXICON: word countdown + solved/failed tally */}
           {hud.mode === 'word' && (
-            <div className="mt-2">
+            <div className="mt-2.5">
               {(() => {
                 const left = hud.wordTime ?? 0;
                 const max = hud.wordTimeMax || 1;
@@ -408,82 +446,65 @@ export function HudLayer({
                 const low = left <= 4;
                 return (
                   <>
-                    <div className="flex items-center justify-between text-[9px] font-bold tracking-[0.16em] uppercase">
+                    <div className="flex items-center justify-between text-[10px] font-black tracking-[0.16em] uppercase">
                       <span className={low ? 'text-rose-300' : 'text-emerald-300'}>
                         {t.timeLabel}
                         {(hud.wordsDone || 0) >= 10 && <span className="ms-1 text-rose-400">⚡{t.halvedTag}</span>}
                       </span>
                       <span className={`tabnum ${low ? 'text-rose-300' : 'text-emerald-300'}`}>{left.toFixed(1)}s</span>
                     </div>
-                    <div className="mt-0.5 h-2 w-36 overflow-hidden rounded-full bg-white/10 sm:w-48">
-                      <div
-                        className={`h-full rounded-full transition-[width] duration-100 ${
+                    <div className="sb2-bar mt-1 h-2.5 w-44 sm:w-56">
+                      <i
+                        className={
                           low
                             ? 'bg-gradient-to-r from-rose-400 to-red-500'
                             : k < 0.5
                               ? 'bg-gradient-to-r from-amber-300 to-orange-400'
                               : 'bg-gradient-to-r from-emerald-300 to-green-400'
-                        } ${low ? 'animate-pulse' : ''}`}
+                        }
                         style={{ width: `${k * 100}%` }}
                       />
                     </div>
                   </>
                 );
               })()}
-              <div className="mt-1.5 flex items-center gap-2 text-[10px] font-bold tracking-[0.14em]">
-                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-400/12 px-1.5 py-0.5 text-emerald-300">
+              <div className="mt-2 flex items-center gap-2 text-[10.5px] font-black tracking-[0.14em]">
+                <span className="sb2-chip !border-emerald-400/30 !bg-emerald-400/12 !text-emerald-300">
                   ✓ <span className="tabnum">{hud.wordsDone || 0}</span>
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-md bg-rose-400/12 px-1.5 py-0.5 text-rose-300">
+                <span className="sb2-chip !border-rose-400/30 !bg-rose-400/12 !text-rose-300">
                   ✕ <span className="tabnum">{hud.wordsFailed || 0}</span>
                 </span>
               </div>
             </div>
           )}
 
-          {/* Active Buffs Stack underneath HP & Charge */}
-          <div className="mt-1.5 flex flex-col gap-1.5">
-            {[
-              { val: hud.might, max: 4, label: t.hud_might, from: 'from-orange-400', to: 'to-rose-500', textCol: 'text-orange-300' },
-              { val: hud.tri, max: 5, label: t.hud_tri, from: 'from-cyan-400', to: 'to-sky-500', textCol: 'text-cyan-300' },
-              { val: hud.freeze, max: 5, label: t.hud_freeze, from: 'from-sky-300', to: 'to-blue-400', textCol: 'text-sky-200' },
-              { val: hud.score2x, max: 5, label: t.hud_score2x, from: 'from-amber-300', to: 'to-yellow-500', textCol: 'text-amber-300' },
-              { val: hud.blinkFree, max: 5, label: t.hud_blink_free, from: 'from-teal-300', to: 'to-cyan-400', textCol: 'text-teal-200' },
-              { val: hud.speedBoost, max: 5, label: t.hud_speed_boost, from: 'from-emerald-300', to: 'to-green-500', textCol: 'text-emerald-300' },
-              { val: hud.slowMo, max: 5, label: t.hud_slow_mo, from: 'from-purple-400', to: 'to-violet-500', textCol: 'text-purple-300' },
-              { val: hud.hyperSpeed, max: 5, label: t.hud_hyper_speed, from: 'from-red-400', to: 'to-rose-600', textCol: 'text-red-300' },
-              { val: hud.ghostPass, max: 5, label: t.hud_ghost_pass, from: 'from-fuchsia-300', to: 'to-pink-500', textCol: 'text-fuchsia-300' },
-              { val: hud.magnet, max: 6, label: t.hud_magnet, from: 'from-lime-300', to: 'to-green-400', textCol: 'text-lime-300' },
-              { val: hud.shieldOrb, max: 6, label: t.hud_shield, from: 'from-cyan-300', to: 'to-indigo-400', textCol: 'text-cyan-200' },
-            ].map(
-              (b, idx) =>
-                b.val > 0 && (
-                  <div key={idx} className="w-36 sm:w-44">
-                    <div className="flex items-center justify-between text-[9px] font-bold tracking-[0.16em] uppercase">
-                      <span className={b.textCol}>{b.label}</span>
-                      <span className={`tabnum opacity-85 ${b.textCol}`}>{b.val.toFixed(1)}s</span>
-                    </div>
-                    <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                      <div
-                        className={`h-full rounded-full bg-gradient-to-r ${b.from} ${b.to} transition-[width] duration-100`}
-                        style={{ width: `${clamp((b.val / b.max) * 100, 0, 100)}%` }}
-                      />
-                    </div>
-                  </div>
-                ),
-            )}
-          </div>
+          {/* active blessings — glanceable chips instead of a bar stack */}
+          {buffs.length > 0 && (
+            <div className="mt-2.5 flex max-w-[15rem] flex-wrap gap-1.5 sm:max-w-[20rem]">
+              {buffs.map((b, idx) => (
+                <span
+                  key={idx}
+                  className="sb2-chip sb2-pop !px-2 !py-1 !text-[9.5px]"
+                  style={{ animationDelay: `${idx * 20}ms` }}
+                >
+                  <span className={`font-extrabold ${b.textCol}`}>{b.label}</span>
+                  <span className={`tabnum opacity-75 ${b.textCol}`}>{b.val.toFixed(1)}s</span>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* wallet, buttons, wave */}
-        <div className="flex flex-col items-end gap-1.5">
-          <span className="flex items-center gap-1.5">
+        {/* ── wallet, controls, wave ── */}
+        <div className="flex flex-col items-end gap-2">
+          <span className="flex items-center gap-2">
             {(hud.gems || 0) > 0 && (
               <span
                 key={hud.gems}
-                className="animate-pop inline-flex items-center gap-1 rounded-lg border border-cyan-300/30 bg-cyan-300/10 px-2 py-1 text-xs font-bold text-cyan-200"
+                className="sb2-pop inline-flex items-center gap-1.5 rounded-lg border border-cyan-300/30 bg-cyan-300/10 px-2.5 py-1.5 text-[0.8125rem] font-black text-cyan-100"
               >
-                <GemIcon className="h-3.5 w-3.5" />
+                <GemIcon className="h-4 w-4" />
                 <span className="tabnum">{hud.gems}</span>
               </span>
             )}
@@ -492,34 +513,35 @@ export function HudLayer({
           <div className="flex items-center gap-2">
             <IconBtn onClick={onMute} label="sound">
               {muted ? (
-                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M11 5 6 9H3v6h3l5 4V5z" />
                   <path d="m17 9 4 6M21 9l-4 6" />
                 </svg>
               ) : (
-                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M11 5 6 9H3v6h3l5 4V5z" />
                   <path d="M16 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12" />
                 </svg>
               )}
             </IconBtn>
             <IconBtn onClick={onPause} label="pause">
-              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor">
+              <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="currentColor">
                 <rect x="6" y="5" width="4" height="14" rx="1" />
                 <rect x="14" y="5" width="4" height="14" rx="1" />
               </svg>
             </IconBtn>
           </div>
-          <div className="text-right">
+          <div className="text-end">
             {hud.mode === 'word' ? (
               <>
                 <div
                   key={hud.phase}
-                  className="animate-slide text-xl font-bold tracking-[0.14em] text-emerald-200 sm:text-2xl"
+                  className="sb2-rise text-2xl font-black tracking-[0.14em] text-emerald-200 sm:text-3xl"
+                  style={{ filter: 'drop-shadow(0 2px 12px rgba(109,255,176,0.3))' }}
                 >
                   {t.phaseLabel} {hud.phase || 1}
                 </div>
-                <div className="tabnum text-[10px] tracking-[0.2em] text-emerald-200/50">
+                <div className="tabnum text-[10.5px] font-bold tracking-[0.22em] text-emerald-200/55">
                   {hud.wordsDone || 0} {t.wordsLabel}
                 </div>
               </>
@@ -527,7 +549,8 @@ export function HudLayer({
               <>
                 <div
                   key={hud.wave}
-                  className="animate-slide text-xl font-bold tracking-[0.14em] text-violet-200 sm:text-2xl"
+                  className="sb2-rise text-2xl font-black tracking-[0.14em] text-violet-200 sm:text-3xl"
+                  style={{ filter: 'drop-shadow(0 2px 12px rgba(169,123,255,0.3))' }}
                 >
                   {hud.mode === 'halls'
                     ? `${t.bossLabel} ${hud.wave}`
@@ -535,7 +558,7 @@ export function HudLayer({
                       ? `${t.timeLabel} ${Math.floor((hud.runTime ?? 0) / 60)}:${String(Math.floor((hud.runTime ?? 0) % 60)).padStart(2, '0')}`
                       : `${t.waveLabel} ${hud.wave}`}
                 </div>
-                <div className="tabnum text-[10px] tracking-[0.2em] text-cyan-200/45">
+                <div className="tabnum text-[10.5px] font-bold tracking-[0.22em] text-cyan-200/50">
                   {hud.kills} {t.slain}
                 </div>
               </>
@@ -544,22 +567,24 @@ export function HudLayer({
         </div>
       </div>
 
-      {/* kill-streak combo meter */}
+      {/* kill-streak charge meter */}
       {(hud.streak || 0) > 0 && (
-        <div className="pointer-events-none absolute inset-x-0 top-40 flex justify-center sm:top-44">
+        <div className="pointer-events-none absolute inset-x-0 top-36 flex justify-center sm:top-40">
           <div className="text-center">
-            <div className="flex items-center justify-center gap-1">
+            <div className="flex items-center justify-center gap-1.5">
               {Array.from({ length: 5 }).map((_, i) => (
                 <span
                   key={i}
-                  className={`h-2.5 w-6 rounded-full transition-all duration-150 ${
-                    i < (hud.streak || 0) ? 'bg-amber-300 shadow-[0_0_10px_rgba(255,209,102,0.8)]' : 'bg-white/12'
+                  className={`h-3 w-8 rounded-full transition-all duration-150 ${
+                    i < (hud.streak || 0)
+                      ? 'bg-amber-300 shadow-[0_0_12px_rgba(255,209,102,0.9)]'
+                      : 'bg-white/12'
                   }`}
                 />
               ))}
             </div>
-            <div className="mt-1 text-[10px] font-bold tracking-[0.22em] text-amber-300/80">
-              {(hud.streak || 0)}/5 · {((hud.streakT || 0)).toFixed(1)}s
+            <div className="mt-1.5 text-[10.5px] font-black tracking-[0.24em] text-amber-300/85">
+              {(hud.streak || 0)}/5 · {(hud.streakT || 0).toFixed(1)}s
             </div>
           </div>
         </div>
@@ -567,8 +592,8 @@ export function HudLayer({
 
       {/* combo tally */}
       {(hud.combos || 0) > 0 && (
-        <div className="pointer-events-none absolute inset-x-0 top-56 flex justify-center sm:top-60">
-          <div key={hud.combos} className="animate-pop text-2xl font-bold text-amber-300 glow-gold sm:text-3xl">
+        <div className="pointer-events-none absolute inset-x-0 top-52 flex justify-center sm:top-56">
+          <div key={hud.combos} className="sb2-pop text-3xl font-black text-amber-300 glow-gold sm:text-4xl">
             {t.comboWord} ×{hud.combos}
           </div>
         </div>
@@ -577,10 +602,9 @@ export function HudLayer({
       {/* combo */}
       {hud.combo > 1 && (
         <div className="pointer-events-none absolute inset-x-0 top-24 flex justify-center sm:top-28">
-          <div key={hud.combo} className="animate-pop text-center">
-            <div className="text-2xl font-bold text-amber-300 glow-gold sm:text-3xl">
-              {hud.combo} {t.chain}
-            </div>
+          <div key={hud.combo} className="sb2-pop text-center">
+            <div className="text-3xl font-black text-amber-300 glow-gold sm:text-4xl">{hud.combo} {t.chain}</div>
+            <BoltDivider className="mx-auto mt-1 h-2 w-32" color="#ffd166" />
           </div>
         </div>
       )}
@@ -690,10 +714,10 @@ export function ScoreTable({
     );
   }
   return (
-    <div className="scrollthin max-h-52 overflow-y-auto rounded-xl border border-cyan-300/15 bg-black/30">
+    <div className="scrollthin max-h-52 overflow-y-auto rounded-lg border border-cyan-300/12 bg-slate-950/60">
       <table className="w-full text-left text-xs sm:text-sm">
         <thead>
-          <tr className="text-[9px] tracking-[0.2em] text-cyan-200/40">
+          <tr className="text-[9px] tracking-[0.2em] text-cyan-200/50">
             <th className="px-3 py-2 font-semibold">#</th>
             <th className="px-2 py-2 font-semibold">NAME</th>
             {showBlade && <th className="px-1 py-2 text-center font-semibold">BLADE</th>}
@@ -706,8 +730,8 @@ export function ScoreTable({
           {scores.map((s, i) => (
             <tr
               key={i}
-              className={`border-t border-white/5 ${
-                highlight === i ? 'bg-amber-300/10 text-amber-200' : i === 0 ? 'text-cyan-100' : 'text-cyan-200/70'
+              className={`border-t border-white/5 transition-colors hover:bg-cyan-400/[0.05] ${
+                highlight === i ? 'bg-amber-300/10 text-amber-200' : i === 0 ? 'text-cyan-100' : 'text-cyan-200/75'
               }`}
             >
               <td className="px-3 py-1.5 font-bold opacity-60">{i + 1 + rankOffset}</td>
@@ -1061,12 +1085,28 @@ export function PauseScreen({
 }) {
   const t = STR[lang];
   return (
-    <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#05060f]/75 p-4 backdrop-blur-sm">
-      <div className="panel animate-pop w-full max-w-xs rounded-2xl p-6 text-center">
-        <h2 className="text-3xl font-bold tracking-[0.2em] text-cyan-100 glow-cyan">{t.paused}</h2>
-        <p className="mt-1 text-[10px] tracking-[0.24em] text-cyan-200/40">{t.stormWaits}</p>
-        <div className="mt-6 grid gap-2.5">
-          <Btn onClick={onResume} className="w-full">
+    <div className="sb2-scrim absolute inset-0 z-20 flex items-center justify-center p-4">
+      {/* subtle branching lightning behind the panel */}
+      <svg
+        aria-hidden
+        className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.14]"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+      >
+        <path d="M12 0 16 14 11 15 18 34 14 33 22 60" fill="none" stroke="#79f2ff" strokeWidth="0.35" />
+        <path d="M86 100 82 84 87 83 80 62 84 63 77 40" fill="none" stroke="#a97bff" strokeWidth="0.3" />
+      </svg>
+
+      <div className="sb2-panel sb2-enter relative w-full max-w-sm overflow-hidden rounded-2xl p-7 text-center shadow-[0_40px_120px_rgba(0,0,0,0.65)]">
+        <div className="mx-auto mb-3 w-fit drop-shadow-[0_0_16px_rgba(121,242,255,0.4)]">
+          <StormInsignia className="h-14 w-14" />
+        </div>
+        <h2 className="text-[2.25rem] leading-none font-black tracking-[0.2em] text-cyan-100 glow-cyan">{t.paused}</h2>
+        <p className="sb2-eyebrow mt-2 !tracking-[0.32em] !text-cyan-200/45">{t.stormWaits}</p>
+        <BoltDivider className="mx-auto mt-4 h-2 w-40" />
+
+        <div className="mt-5 grid gap-2.5">
+          <Btn onClick={onResume} className="sb2-btn-primary w-full !py-3.5 !text-[0.875rem]">
             {t.resume}
           </Btn>
           <Btn onClick={onRestart} variant="ghost" className="w-full">
@@ -1081,7 +1121,7 @@ export function PauseScreen({
               {lang === 'en' ? 'فارسی' : 'English'}
             </span>
           </Btn>
-          <Btn onClick={onQuit} variant="ghost" className="w-full">
+          <Btn onClick={onQuit} variant="ghost" className="w-full !text-slate-300">
             {t.mainMenu}
           </Btn>
         </div>
@@ -1133,11 +1173,11 @@ export function GameOverScreen({
 }) {
   const t = STR[lang];
   return (
-    <div className="overlay-scroll absolute inset-0 z-20 flex items-center justify-center overflow-y-auto bg-gradient-to-b from-[#12030a]/80 via-[#05060f]/88 to-[#05060f]/95 p-4">
+    <div className="overlay-scroll absolute inset-0 z-20 flex items-center justify-center overflow-y-auto bg-gradient-to-b from-[#12030a]/80 via-[#05060f]/88 to-[#05060f]/95 p-4 backdrop-blur-md">
       {/* m-auto keeps the card centred but lets short (landscape) screens scroll all the way to its top */}
-      <div className="animate-pop m-auto w-full max-w-sm pb-2">
+      <div className="sb2-panel sb2-enter m-auto w-full max-w-sm overflow-hidden rounded-2xl p-5 pb-2 shadow-[0_40px_120px_rgba(0,0,0,0.65)]">
         <div className="text-center">
-          <h2 className="text-4xl font-bold tracking-[0.16em] text-rose-300 glow-red sm:text-5xl">{t.youFell}</h2>
+          <h2 className="text-4xl font-black tracking-[0.16em] text-rose-300 glow-red sm:text-5xl">{t.youFell}</h2>
           {rank === 0 && (
             <div className="mt-2 inline-block rounded-full bg-amber-300/15 px-3 py-1 text-[10px] font-bold tracking-[0.24em] text-amber-300 glow-gold">
               {t.newRecord}
@@ -1145,10 +1185,10 @@ export function GameOverScreen({
           )}
         </div>
 
-        <div className="panel mt-4 rounded-2xl p-5">
+        <div className="mt-4 rounded-xl border border-white/5 bg-white/[0.03] p-5">
           <div className="text-center">
-            <div className="text-[10px] tracking-[0.28em] text-cyan-200/45">{t.finalScore}</div>
-            <div className="tabnum text-5xl font-bold text-cyan-100 glow-cyan">{formatScore(score)}</div>
+            <div className="sb2-eyebrow">{t.finalScore}</div>
+            <div className="tabnum text-6xl font-black text-cyan-100 glow-cyan">{formatScore(score)}</div>
             <div className="mt-2 flex items-center justify-center">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/25 bg-amber-300/10 px-3 py-1 text-xs font-bold text-amber-300 glow-gold">
                 <CoinIcon className="h-3.5 w-3.5" />+{formatScore(coinsEarned)} {t.earnedWord}
@@ -1403,9 +1443,9 @@ export function ArmoryScreen({
   const t = STR[lang];
   const [tab, setTab] = useState<'hero' | 'sword' | 'map'>('sword');
   return (
-    <div className="absolute inset-0 z-30 overflow-hidden bg-[#05060f]/95 backdrop-blur-sm" data-uiblock>
+    <div className="absolute inset-0 z-30 overflow-hidden sb2-scrim" data-uiblock>
       <div className="overlay-scroll h-full overflow-y-auto p-4">
-        <div className="animate-pop mx-auto w-full max-w-md pb-10">
+        <div className="sb2-enter mx-auto w-full max-w-md pb-10">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-2xl font-bold tracking-[0.18em] text-cyan-100 glow-cyan">{t.armoryTitle}</h2>
@@ -1439,8 +1479,8 @@ export function ArmoryScreen({
                 }}
                 className={`rounded-xl border py-2.5 text-xs font-bold tracking-[0.2em] uppercase transition ${
                   tab === k
-                    ? 'border-cyan-300/60 bg-cyan-300/15 text-cyan-100'
-                    : 'border-white/10 bg-white/[0.03] text-cyan-200/45'
+                    ? 'border-cyan-300/60 bg-cyan-300/15 text-cyan-100 shadow-[0_0_18px_rgba(121,242,255,0.18)]'
+                    : 'border-white/10 bg-white/[0.03] text-cyan-200/45 hover:border-white/25 hover:text-cyan-200/75'
                 }`}
               >
                 {label}
@@ -1556,11 +1596,11 @@ export function DailyScreen({
 
   return (
     <div
-      className="overlay-scroll absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-[#05060f]/95 p-4 backdrop-blur-sm"
+      className="overlay-scroll absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-[#05060f]/92 p-4 backdrop-blur-md"
       data-uiblock
     >
       {/* m-auto keeps the card centred but lets short (landscape) screens scroll all the way to its top */}
-      <div className="panel animate-pop m-auto w-full max-w-md rounded-2xl p-5 sm:p-6">
+      <div className="panel sb2-enter m-auto w-full max-w-md rounded-2xl p-5 sm:p-6 shadow-[0_40px_120px_rgba(0,0,0,0.65)]">
         <div className="flex items-start justify-between">
           <div>
             <h2 className="text-xl font-bold tracking-[0.14em] text-cyan-100 glow-cyan">{t.dailyTitle}</h2>
@@ -1698,10 +1738,10 @@ export function AuthScreen({
 
   return (
     <div
-      className="overlay-scroll absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-[#05060f]/95 p-4 backdrop-blur-sm"
+      className="overlay-scroll absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-[#05060f]/92 p-4 backdrop-blur-md"
       data-uiblock
     >
-      <div className="panel animate-pop w-full max-w-sm rounded-2xl p-5 sm:p-6">
+      <div className="panel sb2-enter w-full max-w-sm rounded-2xl p-5 sm:p-6 shadow-[0_40px_120px_rgba(0,0,0,0.65)]">
         <div className="flex items-start justify-between">
           <div>
             <h2 className="text-xl font-bold tracking-[0.16em] text-cyan-100 glow-cyan">{t.authTitle}</h2>
@@ -1731,8 +1771,8 @@ export function AuthScreen({
               }}
               className={`rounded-xl border py-2.5 text-xs font-bold tracking-[0.16em] uppercase transition ${
                 tab === k
-                  ? 'border-cyan-300/60 bg-cyan-300/15 text-cyan-100'
-                  : 'border-white/10 bg-white/[0.03] text-cyan-200/45'
+                  ? 'border-cyan-300/60 bg-cyan-300/15 text-cyan-100 shadow-[0_0_18px_rgba(121,242,255,0.18)]'
+                  : 'border-white/10 bg-white/[0.03] text-cyan-200/45 hover:border-white/25 hover:text-cyan-200/75'
               }`}
             >
               {label}
@@ -1752,7 +1792,7 @@ export function AuthScreen({
               // strip anything that isn't an English letter/number/_/- as you type
               onChange={(e) => setUser(e.target.value.replace(/[^A-Za-z0-9_-]/g, ''))}
               placeholder={t.authUserPh}
-              className="w-full rounded-lg border border-cyan-300/25 bg-black/45 px-3 py-2 text-sm font-bold tracking-wide text-cyan-100 outline-none placeholder:font-normal placeholder:text-cyan-200/25 focus:border-cyan-300/60"
+              className="sb2-input w-full font-bold tracking-wide text-cyan-100 placeholder:font-normal placeholder:text-cyan-200/30"
             />
           </div>
           <div>
@@ -1766,7 +1806,7 @@ export function AuthScreen({
                 if (e.key === 'Enter') void submit();
               }}
               placeholder={t.authPassPh}
-              className="w-full rounded-lg border border-cyan-300/25 bg-black/45 px-3 py-2 text-sm font-bold tracking-wide text-cyan-100 outline-none placeholder:font-normal placeholder:text-cyan-200/25 focus:border-cyan-300/60"
+              className="sb2-input w-full font-bold tracking-wide text-cyan-100 placeholder:font-normal placeholder:text-cyan-200/30"
             />
           </div>
           <p className="text-[9px] leading-relaxed tracking-[0.06em] text-cyan-200/40">{t.authRule}</p>
@@ -1806,7 +1846,7 @@ export function ApkGuideScreen({ onClose, lang }: { onClose: () => void; lang: L
   const t = STR[lang];
   return (
     <div className="absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-[#05060f]/95 p-4 backdrop-blur-sm" data-uiblock>
-      <div className="panel animate-pop w-full max-w-md rounded-2xl p-5 sm:p-6">
+      <div className="panel sb2-enter w-full max-w-md rounded-2xl p-5 sm:p-6">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-xl font-bold tracking-[0.14em] text-emerald-300 glow-cyan">{t.apkTitle}</h2>
@@ -1862,8 +1902,8 @@ export function ChestOverlay({
   const t = STR[lang];
   const labels = t as unknown as Record<string, string>;
   return (
-    <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-black/65 p-4">
-      <div className="w-full max-w-md rounded-xl border border-amber-300/40 bg-slate-900/95 p-5 shadow-2xl">
+    <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm">
+      <div className="sb2-panel sb2-enter w-full max-w-md rounded-xl !border-amber-300/45 p-5 shadow-[0_40px_120px_rgba(0,0,0,0.7)]">
         <div className="mb-3 text-center text-[11px] font-bold tracking-[0.3em] text-amber-300 uppercase">
           {chest.kind === 'buff' ? t.pickBuff : t.pickSword}
         </div>
@@ -1876,7 +1916,7 @@ export function ChestOverlay({
                 e.preventDefault();
                 onPick(i);
               }}
-              className="rounded-lg border border-slate-700 bg-slate-800/80 px-4 py-3 text-left transition hover:border-amber-300/60 active:scale-[0.98]"
+              className="rounded-lg border border-white/8 bg-white/[0.04] px-4 py-3 text-left transition hover:border-amber-300/60 hover:bg-amber-300/[0.07] active:scale-[0.98]"
             >
               {chest.kind === 'buff' ? (
                 <>
