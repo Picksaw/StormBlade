@@ -336,7 +336,7 @@ export interface Hud {
   map?: {
     w: number;
     h: number;
-    blips: { x: number; y: number; c: string; big?: boolean }[];
+    blips: { x: number; y: number; c: string; big?: boolean; me?: boolean }[];
   };
 }
 
@@ -866,7 +866,8 @@ export class Game {
 
   /** Minimap blips: chests, portal (+guardian state), bosses, mini bosses, player. */
   private buildMapBlips() {
-    const blips: { x: number; y: number; c: string; big?: boolean }[] = [];
+    const blips: { x: number; y: number; c: string; big?: boolean; me?: boolean }[] = [];
+    blips.push({ x: this.px, y: this.py, c: '#79f2ff', big: true, me: true });
     for (const c of this.chests) blips.push({ x: c.x, y: c.y, c: c.kind === 'buff' ? '#ffd166' : '#79f2ff' });
     if (this.portal) blips.push({ x: this.portal.x, y: this.portal.y, c: this.portalGuardId > 0 ? '#ff4d6d' : '#7dffb2' });
     for (const e of this.enemies) {
@@ -937,16 +938,34 @@ export class Game {
 
   /** Settings toggle — when false, shake() is a no-op. */
   shakeEnabled = true;
+  /** Settings: reduce-motion — thins decorative FX and kills screen flashes. */
+  reducedFx = false;
+  /** Settings: 0 = classic hard-follow camera, 1 = heavy smoothing (eases teleports).
+   *  Engine default is instant (tests + raw embeds); the settings system
+   *  applies its own default of 0.5 on mount so players get smoothing. */
+  camSmooth = 0;
+  /** Per-frame cosmetic spawn budget — spreads burst lag across frames. */
+  private spawnBudget = 0;
 
   shake(a: number) {
-    if (!this.shakeEnabled) return;
+    if (!this.shakeEnabled || this.reducedFx) return;
     this.trauma = Math.min(1, this.trauma + a);
+  }
+
+  /** Cosmetic spawn gate: respects the per-frame budget so huge bursts
+   *  (teleport nova + dense packs) never spike a single frame. */
+  private canSpawn(): boolean {
+    if (this.spawnBudget <= 0) return false;
+    if (this.particles.length >= MAX_PARTICLES) return false;
+    this.spawnBudget--;
+    return true;
   }
 
   // ---------------------------------------------------------------- particles
   spark(x: number, y: number, n: number, color: string, speed = 260, size = 2.4, spread = TAU, dir = 0) {
+    if (this.reducedFx) n = Math.min(n, 4);
     for (let i = 0; i < n; i++) {
-      if (this.particles.length >= MAX_PARTICLES) return;
+      if (!this.canSpawn()) return;
       const a = dir + (Math.random() - 0.5) * spread;
       const s = speed * (0.35 + Math.random() * 0.9);
       this.particles.push({
@@ -969,7 +988,7 @@ export class Game {
 
   motes(x: number, y: number, n: number, color: string, speed = 90, size = 6) {
     for (let i = 0; i < n; i++) {
-      if (this.particles.length >= MAX_PARTICLES) return;
+      if (!this.canSpawn()) return;
       const a = Math.random() * TAU;
       const s = speed * Math.random();
       this.particles.push({
@@ -992,7 +1011,7 @@ export class Game {
 
   chunks(x: number, y: number, n: number, color: string, speed = 260) {
     for (let i = 0; i < n; i++) {
-      if (this.particles.length >= MAX_PARTICLES) return;
+      if (!this.canSpawn()) return;
       const a = Math.random() * TAU;
       const s = speed * (0.3 + Math.random());
       this.particles.push({
@@ -1014,6 +1033,8 @@ export class Game {
   }
 
   ring(x: number, y: number, maxR: number, color: string, life = 0.4, width = 4) {
+    if (this.rings.length >= 96) return;
+    if (this.reducedFx && this.rings.length >= 40) return;
     this.rings.push({ x, y, r: 0, maxR, life, max: life, color, width });
   }
 
@@ -1684,7 +1705,8 @@ export class Game {
     const ty = clamp(s.y, this.pr + 6, this.H - this.pr - 6);
     const d = dist(fromX, fromY, tx, ty);
     // afterimages
-    const steps = clamp(Math.floor(d / 26), 3, 22);
+    const steps = clamp(Math.floor(d / 26), 3, this.reducedFx ? 6 : 22);
+    if (this.blinkGhosts.length > 60) this.blinkGhosts.splice(0, this.blinkGhosts.length - 60);
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       this.blinkGhosts.push({ x: lerp(fromX, tx, t), y: lerp(fromY, ty, t), life: 0.34, a: 1 - t * 0.45 });
@@ -1805,11 +1827,12 @@ export class Game {
   // ---------------------------------------------------------------- update
   update(dt: number, input: Input) {
     this.time += dt;
+    this.spawnBudget = 72; // cosmetic spawns/frame — burst smoothing
 
     // fx timers (real time)
     this.trauma = Math.max(0, this.trauma - dt * 1.7);
     const tt = this.trauma * this.trauma;
-    const amp = 21 * tt;
+    const amp = 30 * tt;
     this.shakeX = (Math.random() - 0.5) * amp;
     this.shakeY = (Math.random() - 0.5) * amp;
     this.flash = Math.max(0, this.flash - dt * 3.1);
@@ -1826,10 +1849,23 @@ export class Game {
       return;
     }
 
-    // camera follows the player inside the (possibly larger) world
+    // camera follows the player inside the (possibly larger) world —
+    // smoothed so blinks/teleports glide instead of snapping (camSmooth 0 = classic snap)
     if (this.viewW > 0) {
-      this.camX = clamp(this.px - this.viewW / 2, 0, Math.max(0, this.W - this.viewW));
-      this.camY = clamp(this.py - this.viewH / 2, 0, Math.max(0, this.H - this.viewH));
+      const tx = clamp(this.px - this.viewW / 2, 0, Math.max(0, this.W - this.viewW));
+      const ty = clamp(this.py - this.viewH / 2, 0, Math.max(0, this.H - this.viewH));
+      if (this.camSmooth < 0.02) {
+        this.camX = tx;
+        this.camY = ty;
+      } else {
+        const rate = 16 - 11 * this.camSmooth; // 16/s → 5/s
+        const a = 1 - Math.exp(-rate * dt);
+        const maxStep = dt * (6000 - 4400 * this.camSmooth); // 6000 → 1600 px/s cap
+        const nx = this.camX + (tx - this.camX) * a;
+        const ny = this.camY + (ty - this.camY) * a;
+        this.camX = clamp(nx, this.camX - maxStep, this.camX + maxStep);
+        this.camY = clamp(ny, this.camY - maxStep, this.camY + maxStep);
+      }
     }
     if (this.siphonTextT > 0) this.siphonTextT -= dt;
     if (this.chestPick) {
@@ -2088,7 +2124,7 @@ export class Game {
 
     const spd = Math.hypot(this.pvx, this.pvy);
     this.legPhase += dt * (4 + spd * 0.035);
-    if (spd > 60 && Math.random() < dt * 18) {
+    if (spd > 60 && Math.random() < dt * 18 && this.canSpawn()) {
       this.particles.push({
         x: this.px + rand(8, -8),
         y: this.py + this.pr * 0.7,
@@ -5804,12 +5840,24 @@ export class Game {
     const minFar = Math.min(this.viewW, this.viewH) * 0.7;
     let x = this.W / 2;
     let y = this.H / 2;
-    for (let i = 0; i < 12; i++) {
-      x = rand(140, this.W - 140);
-      y = rand(140, this.H - 140);
-      const far = Math.hypot(x - this.px, y - this.py) >= minFar;
-      const spaced = this.chests.every((c) => Math.hypot(c.x - x, c.y - y) > 240);
-      if (far && spaced) break;
+    let placed = false;
+    for (let i = 0; i < 40 && !placed; i++) {
+      const tx = rand(140, this.W - 140);
+      const ty = rand(140, this.H - 140);
+      const far = Math.hypot(tx - this.px, ty - this.py) >= minFar;
+      const spaced = this.chests.every((c) => Math.hypot(c.x - tx, c.y - ty) > 240);
+      if (far && spaced) {
+        x = tx;
+        y = ty;
+        placed = true;
+      }
+    }
+    if (!placed) {
+      // guaranteed contract: ring fallback around the drop-in point
+      const ang = rand(0, TAU);
+      const r = minFar * 1.15;
+      x = clamp(this.px + Math.cos(ang) * r, 140, this.W - 140);
+      y = clamp(this.py + Math.sin(ang) * r, 140, this.H - 140);
     }
     const base = kind === 'buff' ? [15, 35, 65][Math.min(2, tier - 1)] : 50 + this.swordOpens * 15;
     const cost = Math.round(base * (1 + 0.5 * (this.mapTier - 1)));

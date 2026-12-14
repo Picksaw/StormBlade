@@ -431,7 +431,7 @@ export class Renderer {
     // ---- screen-space overlays
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    if (game.flash > 0.01) {
+    if (game.flash > 0.01 && !game.reducedFx) {
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = clamp(game.flash, 0, 1) * 0.5;
       ctx.fillStyle = game.flashColor;
@@ -442,7 +442,9 @@ export class Renderer {
 
     // vignette + danger
     const lowHp = game.state === 'playing' && game.hp <= 2 ? (game.hp <= 1 ? 0.55 : 0.3) : 0;
-    const dangerPulse = lowHp * (0.65 + Math.sin(game.time * 6) * 0.35);
+    // reduced motion: static low-HP warning, no pulsing, no hurt flash
+    const dangerPulse = lowHp * (game.reducedFx ? 0.6 : 0.65 + Math.sin(game.time * 6) * 0.35);
+    const hurt = game.reducedFx ? 0 : game.hurtFlash;
     const vig = ctx.createRadialGradient(
       this.cssW / 2,
       this.cssH / 2,
@@ -456,8 +458,8 @@ export class Renderer {
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, this.cssW, this.cssH);
 
-    if (dangerPulse > 0 || game.hurtFlash > 0) {
-      const a = Math.max(dangerPulse * 0.5, game.hurtFlash * 0.5);
+    if (dangerPulse > 0 || hurt > 0) {
+      const a = Math.max(dangerPulse * 0.5, hurt * 0.5);
       const dv = ctx.createRadialGradient(
         this.cssW / 2,
         this.cssH / 2,
