@@ -23,7 +23,7 @@ import {
   saveServerSnapshot,
   type Profile,
 } from './game/meta';
-import { ArmoryScreen, AuthScreen, DailyScreen, GameOverScreen, HudLayer, PauseScreen } from './components/Ui';
+import { ArmoryScreen, AuthScreen, ChestOverlay, DailyScreen, GameOverScreen, HudLayer, PauseScreen } from './components/Ui';
 import { GuideScreen, StartScreen } from './components/Menu';
 import {
   applyRun,
@@ -78,7 +78,7 @@ const EMPTY_HUD: Hud = {
 };
 
 type RunResult = {
-  mode: 'battle' | 'race' | 'rush' | 'word' | 'halls';
+  mode: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands';
   score: number;
   wave: number;
   kills: number;
@@ -123,7 +123,7 @@ export default function App() {
   const [daily, setDaily] = useState<DailyState>(() => loadDaily());
   const dailyOpenRef = useRef(false);
   const [account, setAccount] = useState<string | null>(null);
-  const [gameMode, setGameMode] = useState<'battle' | 'race' | 'rush' | 'word' | 'halls'>('battle');
+  const [gameMode, setGameMode] = useState<'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands'>('battle');
   const armoryRef = useRef(false);
   const accountRef = useRef<string | null>(null);
   const authOpenRef = useRef(false);
@@ -169,11 +169,11 @@ export default function App() {
   }, [updateProfile]);
 
   /** Displayed board = registered accounts + this device's runs + any global rows. */
-  const refreshScores = useCallback((local: HighScore[], mode: 'battle' | 'race' | 'rush' | 'word' | 'halls' = 'battle') => {
-    // Halls of Bosses: device-local board only. The server's MODES whitelist
-    // can't learn a new mode without touching the worker, and a coerced
-    // submit would land on the battle board — so never fetch or mix for it.
-    if (mode === 'halls') {
+  const refreshScores = useCallback((local: HighScore[], mode: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands' = 'battle') => {
+    // Halls of Bosses + Outlands: device-local board only. The server's MODES
+    // whitelist can't learn a new mode without touching the worker, and a
+    // coerced submit would land on the battle board — so never fetch or mix.
+    if (mode === 'halls' || mode === 'outlands') {
       setScores(local);
       return;
     }
@@ -460,7 +460,7 @@ export default function App() {
   }, [setPhase, refreshScores, gameMode]);
 
   const switchMode = useCallback(
-    (m: 'battle' | 'race' | 'rush' | 'word' | 'halls') => {
+    (m: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands') => {
       sfx.ui();
       setGameMode(m);
       gameRef.current!.mode = m;
@@ -586,7 +586,11 @@ export default function App() {
     game.onBladeChange = () => {
       /* blade visuals read straight from game.rushBlade each frame */
     };
-    game.onHud = (h) => setHud(h);
+    game.onHud = (h) => {
+      setHud(h);
+      // Outlands chest blades override the equipped skin for the run only
+      rendererRef.current && (rendererRef.current.swordSkin = swordById(h.bladeId ?? profileRef.current.sword));
+    };
     game.onGameOver = (score, wave, kills) => {
       overAtRef.current = performance.now();
       const earned = coinsForScore(score);
@@ -602,7 +606,7 @@ export default function App() {
       const bladeId = mode === 'rush' ? game.rushBlade.id : profileRef.current.sword;
       // persist the run onto the signed-in account so it lands on the board
       // (halls keeps its board device-local — never fold it into bestBattle)
-      if (accountRef.current && mode !== 'halls') recordRun(accountRef.current, mode, score, wave, mode === 'rush' ? broken : sector, bladeId);
+      if (accountRef.current && mode !== 'halls' && mode !== 'outlands') recordRun(accountRef.current, mode, score, wave, mode === 'rush' ? broken : sector, bladeId);
       const entry: HighScore = {
         name,
         score,
@@ -642,9 +646,9 @@ export default function App() {
 
       // push to the shared online board so every player competes together —
       // the unique runId lets the offline queue replay it without duplicates.
-      // Halls of Bosses stays off the server boards (worker MODES whitelist
-      // would coerce it onto the battle board — see refreshScores).
-      if (mode !== 'halls') {
+      // Halls of Bosses + Outlands stay off the server boards (worker MODES
+      // whitelist would coerce them onto the battle board — see refreshScores).
+      if (mode !== 'halls' && mode !== 'outlands') {
         const runId = newRunId();
         void submitOnlineScore(
           mode,
@@ -859,11 +863,15 @@ export default function App() {
             hud={hud}
             coins={profile.coins}
             lang={lang}
-            armor={heroById(profile.hero).armor}
+            armor={hud.mode === 'outlands' ? 0 : heroById(profile.hero).armor}
             onPause={togglePause}
             muted={muted}
             onMute={toggleMute}
           />
+        )}
+
+        {phase === 'playing' && hud.chest && (
+          <ChestOverlay chest={hud.chest} lang={lang} onPick={(i) => gameRef.current?.chooseChest(i)} />
         )}
 
         {phase === 'paused' && (

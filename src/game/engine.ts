@@ -3,7 +3,7 @@ import { clamp, dist, lerp, rand, randInt, segDist, smooth, TAU } from './core';
 import { coinsForScore } from './meta';
 import { STR, type Lang } from './i18n';
 import { alphabetFor, wordPool, type WordLen } from './words';
-import { DEFAULT_POWER, MAP_SKINS, RUSH_BLADES, rushBladeById, type MapSkin, type RushBlade, type SwordPower } from './skins';
+import { DEFAULT_POWER, MAP_SKINS, RUSH_BLADES, SWORD_SKINS, rushBladeById, swordPowerOf, type MapSkin, type RushBlade, type SwordPower } from './skins';
 import { appearanceFor, BOSS_HP_EXP, BOSS_HP_MULT, MECHANICS, mechanicForWave, type BossAppearance, type MechanicId } from './bosses';
 import { tgHaptic } from './telegram';
 import type { Input } from './input';
@@ -52,6 +52,8 @@ export const isBoss = (k: EnemyKind) =>
 export interface Enemy {
   id: number;
   kind: EnemyKind;
+  /** Outlands mini boss marker for the minimap. */
+  mini?: boolean;
   x: number;
   y: number;
   vx: number;
@@ -289,7 +291,7 @@ export interface BladeDrop {
 }
 
 export interface Hud {
-  mode: 'battle' | 'race' | 'rush' | 'word' | 'halls';
+  mode: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands';
   phase?: number;
   target?: string;
   typed?: string;
@@ -324,6 +326,48 @@ export interface Hud {
   swordOut: boolean;
   sector?: number;
   dodged?: number;
+  // Outlands survival
+  credits?: number;
+  runTime?: number;
+  buffs?: Record<string, number>;
+  chest?: { kind: 'buff' | 'sword'; options: string[] } | null;
+  bladeId?: string;
+  /** Outlands minimap: world size + normalized-interest blips. */
+  map?: {
+    w: number;
+    h: number;
+    blips: { x: number; y: number; c: string; big?: boolean }[];
+  };
+}
+
+/** A chest waiting in the Outlands — opens on proximity when affordable. */
+interface Chest {
+  x: number;
+  y: number;
+  kind: 'buff' | 'sword';
+  cost: number;
+  /** Buff chests come in tiers I–III (0 = blades, no tier). */
+  tier: number;
+}
+
+/** Stack ceilings per blessing — shared by the picker and the applier. */
+const BUFF_CAPS: Record<string, number> = {
+  atkSpd: 5, twin: 6, venom: 5, siphon: 4, rift: 4, swiftness: 4, might: 4, fortitude: 3,
+  aura: 4, flameGround: 4, armor: 5, throwSpeed: 4, returnThrow: 4, thorns: 4,
+  crit: 4, chain: 4, bounty: 4, reach: 4,
+};
+
+/** Decorative + structural map features generated per run/map tier. */
+export type PropKind = 'obelisk' | 'arch' | 'column' | 'spire' | 'crystal' | 'antenna' | 'sign' | 'crater' | 'debris';
+interface MapProp {
+  k: PropKind;
+  x: number;
+  y: number;
+  s: number; // scale
+  a: number; // rotation
+  r: number; // footprint radius (collision when solid)
+  solid: boolean;
+  v: number; // variation 0..1
 }
 
 const DEFS: Record<EnemyKind, { r: number; hp: number; speed: number; score: number; dmg: number }> = {
@@ -390,12 +434,16 @@ export class Game {
   magnetT = 0;
   shieldOrbT = 0;
   sideSwords: SideSword[] = [];
+  /** Flame Ground blessing: burning pools left behind as you fight. */
+  scorches: { x: number; y: number; t: number; life: number }[] = [];
+  private auraT = 0;
+  private scorchT = 0;
   armor = 0;
   extraHp = 0;
   speedMult = 1.0;
   swordPower: SwordPower = DEFAULT_POWER;
   mapSkin: MapSkin = MAP_SKINS[0];
-  mode: 'battle' | 'race' | 'rush' | 'word' | 'halls' = 'battle';
+  mode: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands' = 'battle';
   obstacles: Obstacle[] = [];
   obstacleCd = 1.5;
   raceSpeed = 260;
@@ -448,7 +496,39 @@ export class Game {
 
   /** All outgoing damage, scaled by blade power and the MIGHT buff (fractional, so small bonuses stack across hits). */
   private dmg(n: number) {
-    return Math.max(1, n * this.swordPower.dmg * (this.mightT > 0 ? 1.5 : 1));
+    let d = n * this.swordPower.dmg * (this.mightT > 0 ? 1.5 : 1) * this.mightMul();
+    const crit = Math.min(this.buffs.crit ?? 0, 5);
+    if (crit > 0 && Math.random() < 0.07 * crit) d *= 2;
+    return Math.max(1, d);
+  }
+
+  // ---- Outlands blessing multipliers (1 when the blessing isn't taken)
+  private atkSpdMul() {
+    return Math.pow(0.85, Math.min(this.buffs.atkSpd ?? 0, 5));
+  }
+
+  private riftCdMul() {
+    return Math.pow(0.75, Math.min(this.buffs.rift ?? 0, 4));
+  }
+
+  private swiftMul() {
+    return 1 + 0.08 * (this.buffs.swiftness ?? 0);
+  }
+
+  private mightMul() {
+    return 1 + 0.15 * (this.buffs.might ?? 0);
+  }
+
+  private throwSpeedMul() {
+    return 1 + 0.12 * (this.buffs.throwSpeed ?? 0) + 0.06 * (this.buffs.returnThrow ?? 0);
+  }
+
+  private returnSpeedMul() {
+    return 1 + 0.2 * (this.buffs.returnThrow ?? 0);
+  }
+
+  private reachMul() {
+    return 1 + 0.08 * (this.buffs.reach ?? 0);
   }
   legPhase = 0;
   blinkGhosts: { x: number; y: number; life: number; a: number }[] = [];
@@ -529,6 +609,32 @@ export class Game {
   flashColor = '#9ff';
   vignettePulse = 0;
 
+  // Outlands survival: viewport + camera over a world larger than the screen
+  viewW = 0;
+  viewH = 0;
+  camX = 0;
+  camY = 0;
+  credits = 0;
+  runT = 0;
+  buffs: Record<string, number> = {};
+  chests: Chest[] = [];
+  chestPick: { kind: 'buff' | 'sword'; options: string[]; tier: number } | null = null;
+  survSpawnT = 1.2;
+  buffChestT = 15;
+  swordChestT = 60;
+  swordOpens = 0;
+  mapTier = 1;
+  mapT = 0;
+  spawnPhase = 0;
+  portal: { x: number; y: number } | null = null;
+  portalT = 0;
+  portalGuardId = -1;
+  mapProps: MapProp[] = [];
+  bladeId = '';
+  siphonTextT = 0;
+  survBossN = 0;
+  chestNagT = 0;
+
   // tutorial
   hintT = 0;
   hintStage = 0;
@@ -541,6 +647,12 @@ export class Game {
   resize(w: number, h: number) {
     const oldW = this.W;
     const oldH = this.H;
+    this.viewW = w;
+    this.viewH = h;
+    if (this.mode === 'outlands' && this.state !== 'menu' && oldW > 0) {
+      // The Outlands world is fixed-size; only the viewport changes.
+      return;
+    }
     this.W = w;
     this.H = h;
     if (this.state === 'menu') {
@@ -558,7 +670,7 @@ export class Game {
       this.sw.x *= sx;
       this.sw.y *= sy;
     }
-    this.sw.maxDist = this.baseReach() * (this.mode === 'rush' ? this.rushBlade.reach : this.swordPower.reach ?? 1);
+    this.sw.maxDist = this.baseReach() * (this.mode === 'rush' ? this.rushBlade.reach : this.swordPower.reach ?? 1) * this.reachMul();
   }
 
   /** Base throw distance before the blade's reach multiplier. */
@@ -645,6 +757,16 @@ export class Game {
     this.bladeDrops.length = 0;
     this.lavaPools.length = 0;
     this.bladeDropCd = 6;
+    // Outlands state never leaks into other modes
+    this.chests.length = 0;
+    this.chestPick = null;
+    this.credits = 0;
+    this.buffs = {};
+    this.swordOpens = 0;
+    this.portal = null;
+    this.portalGuardId = -1;
+    this.bladeId = '';
+    this.mapProps = [];
     if (this.mode === 'word') {
       // Lexicon: pure puzzle — no gear, no orbs, no damage
       this.swordPower = DEFAULT_POWER;
@@ -693,10 +815,72 @@ export class Game {
       this.mapSkin = MAP_SKINS[0];
       this.onMapChange?.(this.mapSkin);
     }
+    if (this.mode === 'outlands') {
+      // Open-world survival: 2.4× viewport world, numeric HP bar, base blade,
+      // and one of three colour-distinct maps cycling at random per run.
+      if (this.viewW <= 0) {
+        this.viewW = this.W;
+        this.viewH = this.H;
+      }
+      this.W = Math.round(this.viewW * 4.8);
+      this.H = Math.round(this.viewH * 4.8);
+      this.px = this.W / 2;
+      this.py = this.H / 2;
+      this.maxHp = 100;
+      this.hp = 100;
+      this.extraHp = 0;
+      this.armor = 0;
+      this.swordPower = DEFAULT_POWER;
+      this.speedMult = 1;
+      this.credits = 0;
+      this.buffs = {};
+      this.chests.length = 0;
+      this.chestPick = null;
+      this.runT = 0;
+      this.wave = 1;
+      this.camX = 0;
+      this.camY = 0;
+      this.survSpawnT = 1.2;
+      this.buffChestT = 24;
+      this.swordChestT = 90;
+      this.mapTier = 1;
+      this.mapT = 0;
+      this.spawnPhase = 0;
+      this.portal = null;
+      this.portalT = 360;
+      this.portalGuardId = -1;
+      this.bladeId = '';
+      this.buffChestT = 10;
+      this.swordChestT = 45;
+      this.scorches.length = 0;
+      this.auraT = 0;
+      this.scorchT = 0;
+      const mapIds = ['storm', 'circuit', 'volcano'];
+      const pick = mapIds[Math.floor(Math.random() * mapIds.length)];
+      this.mapSkin = MAP_SKINS.find((m) => m.id === pick) ?? MAP_SKINS[0];
+      this.onMapChange?.(this.mapSkin);
+      this.genMap();
+      this.waveBanner = 2.2;
+      this.waveBannerText = this.t().outlandsSurvive;
+    }
     // apply the equipped blade's reach for this run
-    this.sw.maxDist = this.baseReach() * (this.mode === 'rush' ? this.rushBlade.reach : this.swordPower.reach ?? 1);
+    this.sw.maxDist = this.baseReach() * (this.mode === 'rush' ? this.rushBlade.reach : this.swordPower.reach ?? 1) * this.reachMul();
     this.state = 'playing';
     this.emitHud();
+  }
+
+  /** Minimap blips: chests, portal (+guardian state), bosses, mini bosses, player. */
+  private buildMapBlips() {
+    const blips: { x: number; y: number; c: string; big?: boolean }[] = [];
+    for (const c of this.chests) blips.push({ x: c.x, y: c.y, c: c.kind === 'buff' ? '#ffd166' : '#79f2ff' });
+    if (this.portal) blips.push({ x: this.portal.x, y: this.portal.y, c: this.portalGuardId > 0 ? '#ff4d6d' : '#7dffb2' });
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      if (e.mini) blips.push({ x: e.x, y: e.y, c: '#ff8a3d' });
+      else if (isBoss(e.kind)) blips.push({ x: e.x, y: e.y, c: '#ff4d6d', big: true });
+    }
+    blips.push({ x: this.px, y: this.py, c: '#ffffff' });
+    return blips;
   }
 
   emitHud() {
@@ -736,6 +920,19 @@ export class Game {
       streak: this.streak,
       streakT: this.streakT,
       combos: this.combosHit,
+      credits: this.credits,
+      runTime: this.runT,
+      buffs: { ...this.buffs },
+      chest: this.chestPick,
+      bladeId: this.bladeId || undefined,
+      map:
+        this.mode === 'outlands'
+          ? {
+              w: this.W,
+              h: this.H,
+              blips: this.buildMapBlips(),
+            }
+          : undefined,
     });
   }
 
@@ -970,7 +1167,10 @@ export class Game {
       hp: Math.round(d.hp * scale),
       maxHp: Math.round(d.hp * scale),
       speed: d.speed * clamp(1 + (this.wave - 1) * 0.02, 1, 1.65),
-      dmg: d.dmg + extraDmg,
+      dmg:
+        this.mode === 'outlands'
+          ? Math.round((d.dmg + extraDmg) * 5 * (1 + (this.mapTier - 1) * 0.4) * (1 + this.spawnPhase * 0.1) * 10) / 10
+          : d.dmg + extraDmg,
       score: d.score,
       state: 'spawn',
       t: 0,
@@ -1104,6 +1304,34 @@ export class Game {
       else if (final > dmg) this.spark(e.x, e.y, 5, '#ffd166', 240, 2.4);
     }
     e.hp -= final;
+    // Arc blessing: the hit chains lightning to a nearby foe
+    const ch = Math.min(this.buffs.chain ?? 0, 4);
+    if (this.mode === 'outlands' && ch > 0 && final > 0) {
+      let best: Enemy | null = null;
+      let bd = 170;
+      for (const o of this.enemies) {
+        if (o === e || o.hp <= 0 || o.hidden) continue;
+        const d = Math.hypot(o.x - e.x, o.y - e.y);
+        if (d < bd + o.r) { bd = d; best = o; }
+      }
+      if (best) {
+        this.bolt(e.x, e.y, best.x, best.y, '#9be9ff', 1.8, 12, 0.14);
+        this.rawDamage(best, final * 0.3 * ch);
+      }
+    }
+    if (this.mode === 'outlands' && final > 0) {
+      // Siphon blessing: steal a real slice of every hit, with feedback
+      const siph = this.buffs.siphon ?? 0;
+      if (siph > 0) {
+        const heal = final * 0.08 * siph;
+        this.hp = Math.min(this.maxHp, this.hp + heal);
+        this.motes(e.x, e.y, 2, '#7dffb2', 60, 5);
+        if (heal >= 1 && this.siphonTextT <= 0) {
+          this.siphonTextT = 0.4;
+          this.text(this.px, this.py - 46, `+${heal.toFixed(1)}`, '#7dffb2', 15);
+        }
+      }
+    }
     e.hitFlash = 1;
     e.squash = 0.55;
     const a = Math.atan2(e.y - fromY, e.x - fromX);
@@ -1140,6 +1368,30 @@ export class Game {
     this.bestCombo = Math.max(this.bestCombo, this.combo);
     this.comboTimer = 2.6;
     this.bumpStreak();
+    if (this.mode === 'outlands' && this.portalGuardId === e.id && this.portal) {
+      // guardian down — the portal unseals
+      this.portalGuardId = -1;
+      this.waveBanner = 2.4;
+      this.waveBannerText = this.t().portalOpen;
+      this.ring(this.portal.x, this.portal.y, 100, '#7dffb2', 0.8, 4);
+      this.motes(this.portal.x, this.portal.y, 14, '#7dffb2', 100, 6);
+      sfx.wave();
+      this.emitHud();
+    }
+    if (this.mode === 'outlands') {
+      // Outlands bounty: credits open the chests (scales with map tier)
+      const base = isBoss(e.kind) ? 60 : e.kind === 'brute' || e.kind === 'goliath' || e.kind === 'apex' ? 7 : 3;
+      const bounty = Math.round(base * (1 + 0.25 * (this.mapTier - 1)) * (1 + 0.25 * (this.buffs.bounty ?? 0)));
+      this.credits += bounty;
+      this.text(e.x, e.y - e.r - 18, `+${bounty}`, '#ffd166', 14);
+      const siph = this.buffs.siphon ?? 0;
+      if (siph > 0) {
+        // kill payoff keeps life steal felt even between hits
+        const heal = 2 * siph;
+        this.hp = Math.min(this.maxHp, this.hp + heal);
+        this.motes(e.x, e.y, 4, '#7dffb2', 70, 5);
+      }
+    }
     const m = this.mult() * (this.score2xT > 0 ? 2 : 1);
     const gained = e.score * m;
     this.score += gained;
@@ -1205,9 +1457,27 @@ export class Game {
       sfx.catchSword();
       return;
     }
+    // Plating blessing: percentage reduction before the flat hero armor
+    const ar = Math.min(this.buffs.armor ?? 0, 5);
+    if (ar > 0) dmg *= 1 - 0.08 * ar;
     // hero armor absorbs part of the blow
     dmg = Math.max(1, dmg - this.armor);
     this.hp -= dmg;
+    // Thorns blessing: bite back at whoever hit you
+    const th = Math.min(this.buffs.thorns ?? 0, 5);
+    if (th > 0 && dmg > 0) {
+      let best: Enemy | null = null;
+      let bd = 130;
+      for (const o of this.enemies) {
+        if (o.hp <= 0 || o.hidden) continue;
+        const d = Math.hypot(o.x - fromX, o.y - fromY);
+        if (d < bd + o.r) { bd = d; best = o; }
+      }
+      if (best) {
+        this.bolt(this.px, this.py, best.x, best.y, '#ff8a3d', 1.6, 10, 0.12);
+        this.rawDamage(best, dmg * 0.3 * th);
+      }
+    }
     this.iframes = 0.9;
     this.hurtFlash = 1;
     const a = Math.atan2(this.py - fromY, this.px - fromX);
@@ -1319,7 +1589,8 @@ export class Game {
     // long blades are heavier through the air, short ones are darts
     const reachNow = this.mode === 'rush' ? this.rushBlade.reach : this.swordPower.reach ?? 1;
     const speed =
-      this.mode === 'rush' ? 1150 * this.rushBlade.throwSpeed : 1150 * (1.25 - Math.min(0.5, reachNow * 0.28));
+      (this.mode === 'rush' ? 1150 * this.rushBlade.throwSpeed : 1150 * (1.25 - Math.min(0.5, reachNow * 0.28))) *
+      this.throwSpeedMul();
     s.vx = this.aimX * speed;
     s.vy = this.aimY * speed;
     s.angle = Math.atan2(this.aimY, this.aimX);
@@ -1339,6 +1610,26 @@ export class Game {
           y: s.y,
           vx,
           vy,
+          angle: ang,
+          travelled: 0,
+          maxDist: s.maxDist * 0.95,
+          hits: new Set(),
+          trail: [],
+        });
+      }
+    }
+    // Twin Edge blessing: extra blades fan out wider than the triangle's pair
+    if (this.mode === 'outlands') {
+      const twin = Math.min(this.buffs.twin ?? 0, 6);
+      const sideSpeed = 1150;
+      const offs = [-0.55, 0.55, -0.85, 0.85, -1.1, 1.1];
+      for (let i = 0; i < twin; i++) {
+        const ang = s.angle + offs[i];
+        this.sideSwords.push({
+          x: s.x,
+          y: s.y,
+          vx: Math.cos(ang) * sideSpeed,
+          vy: Math.sin(ang) * sideSpeed,
           angle: ang,
           travelled: 0,
           maxDist: s.maxDist * 0.95,
@@ -1371,6 +1662,7 @@ export class Game {
   private blinkLockout = 0;
 
   blink() {
+    if (this.chestPick) return;
     // prevent double-fire when Space and LMB are pressed simultaneously
     if (this.blinkLockout > 0) return;
     const s = this.sw;
@@ -1452,7 +1744,7 @@ export class Game {
     this.blinkCd =
       this.mode === 'word' || this.blinkFreeT > 0 || (this.mode === 'race' && this.score >= 20000)
         ? 0
-        : (this.overcharge > 0 ? 0.55 : baseCd) * gearCd;
+        : (this.overcharge > 0 ? 0.55 : baseCd) * gearCd * this.riftCdMul();
     if (hitAny >= 3 && this.blinkFreeT <= 0) {
       this.text(tx, ty - 40, this.t().strike.replace('{n}', `${hitAny}`), '#ffd166', 20);
       // skill reward: landing inside a pack refunds most of the cooldown
@@ -1473,6 +1765,7 @@ export class Game {
   }
 
   slash() {
+    if (this.chestPick) return;
     // LEXICON: recall first (same as every other mode), else slash the eraser rune
     if (this.mode === 'word') {
       if (this.sw.state !== 'held') {
@@ -1498,7 +1791,7 @@ export class Game {
     }
     if (this.slashCd > 0) return;
     this.slashT = 0.24;
-    this.slashCd = 0.28 * this.swordPower.slashCd;
+    this.slashCd = 0.28 * this.swordPower.slashCd * this.atkSpdMul();
     this.slashDir = Math.atan2(this.aimY, this.aimX);
     this.slashHits.clear();
     this.pvx += this.aimX * 130;
@@ -1529,6 +1822,18 @@ export class Game {
     }
     if (this.state !== 'playing') {
       if (this.state !== 'paused') this.stepFx(dt);
+      return;
+    }
+
+    // camera follows the player inside the (possibly larger) world
+    if (this.viewW > 0) {
+      this.camX = clamp(this.px - this.viewW / 2, 0, Math.max(0, this.W - this.viewW));
+      this.camY = clamp(this.py - this.viewH / 2, 0, Math.max(0, this.H - this.viewH));
+    }
+    if (this.siphonTextT > 0) this.siphonTextT -= dt;
+    if (this.chestPick) {
+      // A chest choice is pending — the world waits for the player.
+      this.stepFx(dt);
       return;
     }
 
@@ -1645,7 +1950,15 @@ export class Game {
       if (this.streakT <= 0) this.streak = 0;
     }
     this.updateLava(dt);
-    if (this.scrolling) {
+    if (this.mode === 'outlands') {
+      this.updateEnemies(dt);
+      this.updateElemental(dt);
+      this.updateProjectiles(dt);
+      this.updateZones(dt);
+      this.updatePickups(dt);
+      this.updateOrbs(dt);
+      this.updateOutlands(dt);
+    } else if (this.scrolling) {
       this.updateRace(dt);
       if (this.mode === 'rush') this.updateBladeDrops(dt);
     } else {
@@ -1684,8 +1997,9 @@ export class Game {
     let ay = this.aimY;
     let aimSet = false;
     if (input.usingMouse && input.hasAim) {
-      const dx = input.mouseX - this.px;
-      const dy = input.mouseY - this.py;
+      // mouse is in screen space — offset by the camera to get world aim
+      const dx = input.mouseX + this.camX - this.px;
+      const dy = input.mouseY + this.camY - this.py;
       const l = Math.hypot(dx, dy);
       if (l > 4) {
         ax = dx / l;
@@ -1741,7 +2055,7 @@ export class Game {
     // Race/Rush: the swordsman speeds up alongside the obstacles, hitting max at 20k
     const raceAgility = this.scrolling ? lerp(1.0, 1.45, this.raceRamp()) : 1;
     const bladeAgility = this.mode === 'rush' ? this.rushBlade.agility : 1;
-    const maxSpd = 292 * unarmed * oc * this.speedMult * boost * raceAgility * bladeAgility;
+    const maxSpd = 292 * unarmed * oc * this.speedMult * this.swiftMul() * boost * raceAgility * bladeAgility;
     const tvx = input.moveX * maxSpd;
     const tvy = input.moveY * maxSpd;
     const k = smooth(input.moveX || input.moveY ? 15 : 9, dt);
@@ -1767,6 +2081,7 @@ export class Game {
       this.py = this.H - pad;
       this.pvy = -Math.abs(this.pvy) * 0.3;
     }
+    if (this.mapProps.length) this.pushPlayerOutOfProps();
 
     const spd = Math.hypot(this.pvx, this.pvy);
     this.legPhase += dt * (4 + spd * 0.035);
@@ -1954,7 +2269,7 @@ export class Game {
       // SHORT blades snap back fast, LONG blades are sluggish to recover.
       // This is what actually makes reach a trade-off rather than pure upside.
       const reach = this.mode === 'rush' ? this.rushBlade.reach : this.swordPower.reach ?? 1;
-      const speed = 1250 / Math.max(0.6, reach);
+      const speed = (1250 / Math.max(0.6, reach)) * this.returnSpeedMul();
       const px = s.x;
       const py = s.y;
       s.x += (dx / d) * speed * dt;
@@ -2633,6 +2948,7 @@ export class Game {
         e.y = this.H - e.r;
         e.vy = -Math.abs(e.vy) * 0.4;
       }
+      if (this.mapProps.length) this.pushEnemyOutOfProps(e);
 
       // contact damage (a vanished boss cannot touch you)
       if (e.state !== 'spawn' && !e.hidden && d < e.r + this.pr - 2 && e.contactCd <= 0 && e.kind !== 'wisp') {
@@ -5445,6 +5761,414 @@ export class Game {
     if (hit >= 3) this.text(this.px, this.py - 46, this.t().strike.replace('{n}', `${hit}`), '#ffd166', 20);
   }
 
+  // ------------------------------------------------- Outlands survival
+  /** Spawn pool — small minions alone, one new type per minute, all in by minute 3. */
+  private survPool(minute: number): EnemyKind[] {
+    const order: EnemyKind[] = ['snapper', 'hound', 'wisp', 'phantom', 'brute', 'weaver', 'goliath', 'apex'];
+    if (minute >= 3) return [...order];
+    return order.slice(0, minute + 1);
+  }
+
+  /** Mini boss: a heavy scaled up — spawned once per minute of the spawn phase. */
+  private spawnMiniBoss(phase: number) {
+    if (phase <= 0) return;
+    const kind: EnemyKind = phase === 1 ? 'brute' : phase === 2 ? 'goliath' : 'apex';
+    const ang = rand(0, TAU);
+    const d0 = Math.min(this.viewW, this.viewH) * 0.5;
+    const x = clamp(this.px + Math.cos(ang) * d0, 60, this.W - 60);
+    const y = clamp(this.py + Math.sin(ang) * d0, 60, this.H - 60);
+    this.spawnEnemy(kind, x, y);
+    const e = this.enemies[this.enemies.length - 1];
+    const stacks = Object.values(this.buffs).reduce((a, b) => a + b, 0);
+    const hp = Math.round(e.maxHp * (3 + phase * 0.5) * (1 + 0.05 * stacks));
+    e.maxHp = hp;
+    e.hp = hp;
+    e.score *= 3;
+    e.dmg *= 1.3;
+    e.r *= 1.15;
+    e.mini = true;
+    this.waveBanner = 2.2;
+    this.waveBannerText = this.t().miniBoss;
+    this.ring(x, y, 70, '#ff4d6d', 0.6, 4);
+    sfx.wave();
+  }
+
+  /** Drop a chest near the player. Costs rise the more you've opened. */
+  private dropChest(kind: 'buff' | 'sword') {
+    // scatter across the whole world — the minimap is how you find them,
+    // and chests should pull the player out to travel, not land at their feet
+    const minFar = Math.min(this.viewW, this.viewH) * 0.7;
+    let x = this.W / 2;
+    let y = this.H / 2;
+    for (let i = 0; i < 12; i++) {
+      x = rand(140, this.W - 140);
+      y = rand(140, this.H - 140);
+      const far = Math.hypot(x - this.px, y - this.py) >= minFar;
+      const spaced = this.chests.every((c) => Math.hypot(c.x - x, c.y - y) > 240);
+      if (far && spaced) break;
+    }
+    // buff chests escalate I→II→III with the spawn phase (and back on a new map)
+    const tier = kind === 'buff' ? Math.min(3, Math.floor(this.spawnPhase / 2) + 1) : 0;
+    const base = kind === 'buff' ? [15, 35, 65][tier - 1] : 50 + this.swordOpens * 15;
+    const cost = Math.round(base * (1 + 0.5 * (this.mapTier - 1)));
+    this.chests.push({ x, y, kind, cost, tier });
+    this.ring(x, y, 46, kind === 'buff' ? '#ffd166' : '#79f2ff', 0.5, 3);
+    this.text(x, y - 46, kind === 'buff' ? '✦' : '†', kind === 'buff' ? '#ffd166' : '#79f2ff', 22);
+  }
+
+  /** Three options to pick from: blessings (respect caps) or random blades. */
+  private pickChestOptions(kind: 'buff' | 'sword'): string[] {
+    if (kind === 'sword') {
+      // tier rises every 2 minutes of the run: low blades first, legends late
+      const caps = [180, 320, 550, 850, Infinity];
+      const tier = Math.min(caps.length - 1, Math.floor(Math.floor(this.runT / 60) / 2));
+      const pool = SWORD_SKINS.filter((s) => s.id !== 'storm-blade' && s.cost <= caps[tier]).map((s) => s.id);
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      return pool.slice(0, 3);
+    }
+    const caps = BUFF_CAPS;
+    let pool = Object.keys(caps).filter((k) => (this.buffs[k] ?? 0) < caps[k]);
+    if (pool.length < 3) pool = Object.keys(caps); // everything capped — allow overflow rather than empty choices
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    return pool.slice(0, 3);
+  }
+
+  /** Outlands director: ring spawns, per-minute ramp + mini boss, chests, portal. */
+  private updateOutlands(dt: number) {
+    this.runT += dt;
+    this.mapT += dt;
+    // Storm Aura blessing: periodic electric pulse around the player
+    const aura = this.buffs.aura ?? 0;
+    if (aura > 0) {
+      this.auraT -= dt;
+      if (this.auraT <= 0) {
+        this.auraT = 0.7;
+        this.ring(this.px, this.py, 110, '#9be9ff', 0.45, 3);
+        for (const e of this.enemies) {
+          if (e.hp <= 0 || e.hidden) continue;
+          if (Math.hypot(e.x - this.px, e.y - this.py) < 110 + e.r) this.rawDamage(e, 2.2 * aura);
+        }
+      }
+    }
+    // Flame Ground blessing: scorch pools where you stand and fight
+    const flame = this.buffs.flameGround ?? 0;
+    if (flame > 0) {
+      this.scorchT -= dt;
+      if (this.scorchT <= 0) {
+        this.scorchT = 0.55;
+        this.scorches.push({ x: this.px, y: this.py, t: 0, life: 2.6 });
+        if (this.scorches.length > 8) this.scorches.shift();
+      }
+    }
+    for (let i = this.scorches.length - 1; i >= 0; i--) {
+      const sc = this.scorches[i];
+      sc.t += dt;
+      if (sc.t >= sc.life) { this.scorches.splice(i, 1); continue; }
+      if (flame > 0) {
+        for (const e of this.enemies) {
+          if (e.hp <= 0 || e.hidden) continue;
+          if (Math.hypot(e.x - sc.x, e.y - sc.y) < 64 + e.r) this.rawDamage(e, 5.5 * flame * dt);
+        }
+      }
+    }
+    const totalMinute = Math.floor(this.runT / 60);
+    const spawnPhase = Math.floor(this.mapT / 60);
+    const banners: string[] = [];
+    const nextWave = totalMinute + 1;
+    if (nextWave !== this.wave) {
+      this.wave = nextWave;
+      banners.push(this.t().outlandsHour.replace('{m}', String(totalMinute)));
+    }
+    // spawn phase resets per map — and every phase minute spawns a mini boss
+    if (spawnPhase !== this.spawnPhase) {
+      this.spawnPhase = spawnPhase;
+      if (spawnPhase > 0) {
+        this.spawnMiniBoss(spawnPhase);
+        banners.push(this.t().miniBoss);
+      }
+    }
+    if (banners.length) {
+      this.waveBanner = 2.2;
+      this.waveBannerText = banners.join(' — ');
+      sfx.wave();
+      this.emitHud();
+    }
+
+    // spawn pressure: deliberately small — a few dangerous enemies beat a crowd
+    const mobs = this.enemies.filter((e) => !isBoss(e.kind)).length;
+    const cap = Math.min(14, 5 + spawnPhase);
+    this.survSpawnT -= dt;
+    if (this.survSpawnT <= 0 && mobs < cap) {
+      this.survSpawnT = Math.max(0.5, 2.0 - spawnPhase * 0.1) * rand(1.15, 0.85);
+      const pool = this.survPool(spawnPhase);
+      const kind = pool[Math.floor(Math.random() * pool.length)];
+      const ang = rand(0, TAU);
+      const d0 = Math.min(this.viewW, this.viewH) * rand(0.42, 0.55);
+      const x = clamp(this.px + Math.cos(ang) * d0, 40, this.W - 40);
+      const y = clamp(this.py + Math.sin(ang) * d0, 40, this.H - 40);
+      this.spawnEnemy(kind, x, y);
+    }
+
+    // chest cadence — very generous: buffs every 18s (max 4), blades every 60s (max 3)
+    this.buffChestT -= dt;
+    if (this.buffChestT <= 0) {
+      this.buffChestT = 18;
+      if (this.chests.filter((c) => c.kind === 'buff').length < 4) this.dropChest('buff');
+    }
+    this.swordChestT -= dt;
+    if (this.swordChestT <= 0) {
+      this.swordChestT = 60;
+      if (this.chests.filter((c) => c.kind === 'sword').length < 3) this.dropChest('sword');
+    }
+
+    // proximity open — freezes the sim until a choice is made
+    if (this.chestNagT > 0) this.chestNagT -= dt;
+    for (const c of this.chests) {
+      if (dist(c.x, c.y, this.px, this.py) >= 52) continue;
+      if (this.credits >= c.cost) {
+        this.credits -= c.cost;
+        this.chestPick = { kind: c.kind, options: this.pickChestOptions(c.kind), tier: c.kind === 'buff' ? c.tier : 0 };
+        this.chests.splice(this.chests.indexOf(c), 1);
+        this.timeScale = 0;
+        sfx.pickup();
+        this.emitHud();
+      } else if (this.chestNagT <= 0) {
+        this.chestNagT = 2;
+        this.text(c.x, c.y - 44, this.t().creditsNeed.replace('{n}', String(c.cost)), '#ffd166', 16);
+      }
+      break;
+    }
+
+    // portal to the next map — 60s in, but sealed until its guardian dies
+    if (!this.portal) {
+      this.portalT -= dt;
+      if (this.portalT <= 0) {
+        const ang = rand(0, TAU);
+        const d0 = Math.min(this.viewW, this.viewH) * 0.62;
+        this.portal = {
+          x: clamp(this.px + Math.cos(ang) * d0, 90, this.W - 90),
+          y: clamp(this.py + Math.sin(ang) * d0, 90, this.H - 90),
+        };
+        // guardian scales to THIS player: sword power already feeds boss HP,
+        // blessings and map tier stack on top — buffs are what melt it
+        const guardians: EnemyKind[] = ['boss_warden', 'boss_gargoyle', 'boss_serpent', 'boss_colossus', 'boss_sovereign'];
+        const gk = guardians[(this.mapTier - 1) % guardians.length];
+        this.spawnEnemy(gk, clamp(this.portal.x + rand(-80, 80), 70, this.W - 70), clamp(this.portal.y + rand(-80, 80), 70, this.H - 70));
+        const ge = this.enemies[this.enemies.length - 1];
+        const stacks = Object.values(this.buffs).reduce((a, b) => a + b, 0);
+        const extra = (1 + 0.1 * stacks) * (1 + 0.4 * (this.mapTier - 1));
+        ge.maxHp = Math.round(ge.maxHp * extra);
+        ge.hp = ge.maxHp;
+        ge.score = Math.round(ge.score * 2);
+        this.portalGuardId = ge.id;
+        this.waveBanner = 2.4;
+        this.waveBannerText = this.t().portalGuard;
+        this.ring(this.portal.x, this.portal.y, 90, '#ff4d6d', 0.7, 4);
+        sfx.wave();
+        this.emitHud();
+      }
+    } else {
+      const guardAlive = this.portalGuardId > 0 && this.enemies.some((e) => e.id === this.portalGuardId && e.hp > 0);
+      if (guardAlive) {
+        if (dist(this.portal.x, this.portal.y, this.px, this.py) < 70 && this.chestNagT <= 0) {
+          this.chestNagT = 2;
+          this.text(this.portal.x, this.portal.y - 60, this.t().guardianNag, '#ff4d6d', 17);
+        }
+      } else if (dist(this.portal.x, this.portal.y, this.px, this.py) < 46) {
+        this.portalEnter();
+      }
+    }
+  }
+
+  /** Step into the portal: next map, credits reset, spawn phase restarts —
+   *  buffs and blades carry over. Each map is deadlier than the last. */
+  private portalEnter() {
+    this.mapTier++;
+    const ids = ['storm', 'circuit', 'volcano'];
+    const cur = Math.max(0, ids.indexOf(this.mapSkin.id));
+    const next = ids[(cur + 1) % ids.length];
+    this.mapSkin = MAP_SKINS.find((m) => m.id === next) ?? MAP_SKINS[0];
+    this.onMapChange?.(this.mapSkin);
+    this.genMap();
+    this.enemies.length = 0;
+    this.projs.length = 0;
+    this.zones.length = 0;
+    this.pickups.length = 0;
+    this.chests.length = 0;
+    this.credits = 0;
+    this.mapT = 0;
+    this.spawnPhase = 0;
+    this.survSpawnT = 1.2;
+    this.portal = null;
+    this.portalT = 360;
+    this.portalGuardId = -1;
+    this.px = this.W / 2;
+    this.py = this.H / 2;
+    this.pvx = this.pvy = 0;
+    this.buffChestT = Math.min(this.buffChestT, 10);
+    this.swordChestT = Math.min(this.swordChestT, 45);
+    this.scorches.length = 0;
+    this.auraT = 0;
+    this.scorchT = 0;
+    this.waveBanner = 2.4;
+    this.waveBannerText = this.t().mapLabel.replace('{n}', String(this.mapTier));
+    this.shake(0.6);
+    this.flash = 0.4;
+    this.flashColor = '#7dffb2';
+    sfx.wave();
+    this.emitHud();
+  }
+
+  /** Seeded map layout: monuments, spires, crystals, decals and paths. */
+  private genMap() {
+    let st = ((this.runSeed ^ Math.imul(this.mapTier, 0x9e3779b9)) >>> 0) || 1;
+    const rnd = () => {
+      st = (st + 0x6d2b79f5) >>> 0;
+      let t = st;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const rr = (a: number, b: number) => a + (b - a) * rnd();
+    this.mapProps = [];
+    const W = this.W;
+    const H = this.H;
+    const cx = W / 2;
+    const cy = H / 2;
+    const placed: { x: number; y: number; r: number }[] = [];
+    const tryPlace = (r: number, minCenter: number, minGap: number) => {
+      for (let i = 0; i < 30; i++) {
+        const x = rr(80 + r, W - 80 - r);
+        const y = rr(80 + r, H - 80 - r);
+        if (Math.hypot(x - cx, y - cy) < minCenter) continue;
+        if (placed.some((q) => Math.hypot(x - q.x, y - q.y) < minGap + r + q.r)) continue;
+        placed.push({ x, y, r });
+        return { x, y };
+      }
+      return null;
+    };
+    const push = (k: PropKind, x: number, y: number, r: number, solid: boolean) =>
+      this.mapProps.push({ k, x, y, s: rr(0.85, 1.3), a: rr(-0.35, 0.35), r, solid, v: rnd() });
+    // monuments — solid, kept clear of the spawn plaza
+    const monuments: PropKind[] = ['obelisk', 'arch', 'column', 'antenna', 'obelisk', 'arch', 'column', 'obelisk', 'arch', 'antenna'];
+    for (const k of monuments) {
+      const p = tryPlace(46, 240, 200);
+      if (p) push(k, p.x, p.y, k === 'antenna' ? 17 : 34, true);
+    }
+    for (let i = 0; i < 14; i++) {
+      const p = tryPlace(26, 160, 130);
+      if (p) push('spire', p.x, p.y, 20, true);
+    }
+    for (let i = 0; i < 10; i++) {
+      const p = tryPlace(22, 140, 110);
+      if (p) push('crystal', p.x, p.y, 16, true);
+    }
+    for (let i = 0; i < 6; i++) {
+      const p = tryPlace(18, 150, 130);
+      if (p) push('sign', p.x, p.y, 13, true);
+    }
+    // ground decals — walkable
+    for (let i = 0; i < 12; i++) {
+      const p = tryPlace(36, 90, 70);
+      if (p) push('crater', p.x, p.y, 0, false);
+    }
+    for (let i = 0; i < 20; i++) {
+      const p = tryPlace(14, 80, 55);
+      if (p) push('debris', p.x, p.y, 0, false);
+    }
+  }
+
+  /** Player slides around solid map structures. */
+  private pushPlayerOutOfProps() {
+    for (const p of this.mapProps) {
+      if (!p.solid) continue;
+      const dx = this.px - p.x;
+      const dy = this.py - p.y;
+      const d2 = dx * dx + dy * dy;
+      const min = p.r + this.pr;
+      if (d2 >= min * min || d2 === 0) continue;
+      const d = Math.sqrt(d2);
+      const nx = dx / d;
+      const ny = dy / d;
+      this.px += nx * (min - d);
+      this.py += ny * (min - d);
+      const vn = this.pvx * nx + this.pvy * ny;
+      if (vn < 0) {
+        this.pvx -= vn * nx;
+        this.pvy -= vn * ny;
+      }
+    }
+  }
+
+  /** Enemies also slide around structures instead of clipping through. */
+  private pushEnemyOutOfProps(e: Enemy) {
+    for (const p of this.mapProps) {
+      if (!p.solid) continue;
+      const dx = e.x - p.x;
+      const dy = e.y - p.y;
+      const d2 = dx * dx + dy * dy;
+      const min = p.r + e.r;
+      if (d2 >= min * min || d2 === 0) continue;
+      const d = Math.sqrt(d2);
+      const nx = dx / d;
+      const ny = dy / d;
+      e.x += nx * (min - d);
+      e.y += ny * (min - d);
+      const vn = e.vx * nx + e.vy * ny;
+      if (vn < 0) {
+        e.vx -= vn * nx;
+        e.vy -= vn * ny;
+      }
+    }
+  }
+
+  /** Apply the picked chest choice; unfreezes the world. */
+  chooseChest(i: number) {
+    if (!this.chestPick) return;
+    const id = this.chestPick.options[i];
+    if (id === undefined) return;
+    if (this.chestPick.kind === 'buff') {
+      // tier I grants 2 stacks, tier II 3, tier III 4 (clamped by the buff's cap)
+      this.applyOutBuff(id, Math.min(3, this.chestPick.tier ?? 0) + 1);
+    } else {
+      this.swordPower = swordPowerOf(id) ?? DEFAULT_POWER;
+      this.bladeId = id;
+      this.swordOpens++;
+      this.sw.maxDist = this.baseReach() * (this.swordPower.reach ?? 1) * this.reachMul();
+      const skin = SWORD_SKINS.find((s) => s.id === id);
+      this.text(this.px, this.py - 60, skin ? skin.name : id, skin ? skin.glow : '#79f2ff', 20);
+      this.ring(this.px, this.py, 80, skin ? skin.glow : '#79f2ff', 0.5, 3);
+      sfx.catchSword();
+    }
+    this.chestPick = null;
+    this.timeScale = 1;
+    this.emitHud();
+  }
+
+  private applyOutBuff(id: string, n = 1) {
+    const cap = BUFF_CAPS[id] ?? 99;
+    const before = this.buffs[id] ?? 0;
+    this.buffs[id] = Math.min(cap, before + n);
+    const granted = this.buffs[id] - before; // what the cap actually let through
+    if (id === 'fortitude' && granted > 0) {
+      this.maxHp += 25 * granted;
+      this.hp = Math.min(this.maxHp, this.hp + 25 * granted);
+    }
+    if (id === 'reach') {
+      this.sw.maxDist = this.baseReach() * (this.swordPower.reach ?? 1) * this.reachMul();
+    }
+    const labels = this.t() as unknown as Record<string, string>;
+    this.text(this.px, this.py - 56, labels[`outB_${id}`] ?? id, '#ffd166', 18);
+    this.ring(this.px, this.py, 70, '#ffd166', 0.5, 3);
+    sfx.heal();
+  }
+
   private updateWaves(dt: number) {
     if (this.waveBanner > 0) this.waveBanner -= dt;
 
@@ -5996,6 +6720,14 @@ export class Game {
    * These previously existed only as flavour text — now they actually fire.
    */
   private applyElement(e: Enemy, dmg: number) {
+    // Outlands Venom blessing: every hit poisons, stacking with any blade element
+    const venom = this.mode === 'outlands' ? this.buffs.venom ?? 0 : 0;
+    if (venom > 0) {
+      const v = Math.min(venom, 5);
+      e.poisonT = Math.max(e.poisonT ?? 0, 3 + v);
+      e.poisonDmg = Math.max(e.poisonDmg ?? 0, Math.max(0.5, dmg * 0.22) * (1 + 0.4 * v));
+      this.motes(e.x, e.y, 2, '#80ff52', 50, 5);
+    }
     const el = this.swordPower.element ?? 'none';
     if (el === 'none') return;
     if (el === 'poison') {
@@ -6372,7 +7104,7 @@ export class Game {
   }
 
   private stepFx(dt: number) {
-    if (this.timeScale < 1) this.timeScale = Math.min(1, this.timeScale + dt * (this.state === 'over' ? 0.5 : 1.6));
+    if (this.timeScale < 1 && !this.chestPick) this.timeScale = Math.min(1, this.timeScale + dt * (this.state === 'over' ? 0.5 : 1.6));
 
     const ps = this.particles;
     for (let i = ps.length - 1; i >= 0; i--) {

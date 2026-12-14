@@ -19,6 +19,7 @@
     "linux:app": "npm run build:app && electron-builder --linux AppImage --publish never",
     "verify:phase3": "node verify-phase3.mjs",
     "verify:bosses": "node verify-bosses.mjs",
+    "verify:outlands": "node verify-outlands.mjs",
     "test:e2e": "node testing/e2e.mjs"
   },
   "dependencies": {

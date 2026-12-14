@@ -237,6 +237,55 @@ export interface Strings {
   wordStrategy: string;
   modeHalls: string;
   hallsStrategy: string;
+  modeOutlands: string;
+  outlandsStrategy: string;
+  outlandsSurvive: string;
+  outlandsHour: string;
+  creditsLabel: string;
+  pickBuff: string;
+  pickSword: string;
+  creditsNeed: string;
+  outB_atkSpd: string;
+  outB_atkSpdD: string;
+  outB_twin: string;
+  outB_twinD: string;
+  outB_venom: string;
+  outB_venomD: string;
+  outB_siphon: string;
+  outB_siphonD: string;
+  outB_rift: string;
+  outB_riftD: string;
+  outB_swiftness: string;
+  outB_swiftnessD: string;
+  outB_might: string;
+  outB_mightD: string;
+  outB_fortitude: string;
+  outB_fortitudeD: string;
+  outB_aura: string;
+  outB_auraD: string;
+  outB_flameGround: string;
+  outB_flameGroundD: string;
+  outB_armor: string;
+  outB_armorD: string;
+  outB_throwSpeed: string;
+  outB_throwSpeedD: string;
+  outB_returnThrow: string;
+  outB_returnThrowD: string;
+  outB_thorns: string;
+  outB_thornsD: string;
+  outB_crit: string;
+  outB_critD: string;
+  outB_chain: string;
+  outB_chainD: string;
+  outB_bounty: string;
+  outB_bountyD: string;
+  outB_reach: string;
+  outB_reachD: string;
+  portalOpen: string;
+  portalGuard: string;
+  guardianNag: string;
+  miniBoss: string;
+  mapLabel: string;
   wordSolved: string;
   wordWrong: string;
   wordErased: string;
@@ -619,6 +668,56 @@ export const STR: Record<Lang, Strings> = {
     modeHalls: 'HALLS OF BOSSES',
     hallsStrategy:
       'Straight-up endless boss duels — no minions, no waves. Every fight rolls one of the 50 mechanics at random, the chassis rotates, and each win adds +10% HP to the next boss.',
+    modeOutlands: 'OUTLANDS',
+    outlandsStrategy:
+      'A vast open world of escalating hordes. Slash minions for credits, crack chests for blessings and blades, and survive the minute-by-minute ramp — a Colossus arrives at 5:00, a Sovereign at 10:00.',
+    outlandsSurvive: 'SURVIVE THE OUTLANDS',
+    outlandsHour: 'HOUR {m}',
+    creditsLabel: 'CREDITS',
+    pickBuff: 'CHOOSE A BLESSING',
+    pickSword: 'CHOOSE A BLADE',
+    creditsNeed: 'NEED {n} CREDITS',
+    outB_atkSpd: 'Frenzy',
+    outB_atkSpdD: 'Attack speed +15%',
+    outB_twin: 'Twin Edge',
+    outB_twinD: 'Throw one extra sword',
+    outB_venom: 'Venom Gland',
+    outB_venomD: 'Every hit poisons',
+    outB_siphon: 'Siphon',
+    outB_siphonD: 'Steal life on every hit',
+    outB_rift: 'Rift Step',
+    outB_riftD: 'Blink recharges 25% faster',
+    outB_swiftness: 'Fleet Foot',
+    outB_swiftnessD: 'Move speed +8%',
+    outB_might: 'Might',
+    outB_mightD: 'Damage +15%',
+    outB_fortitude: 'Fortitude',
+    outB_fortitudeD: '+25 max health',
+    outB_aura: 'Storm Aura',
+    outB_auraD: 'Electric pulse burns nearby foes',
+    outB_flameGround: 'Flame Ground',
+    outB_flameGroundD: 'Scorch the earth you cross',
+    outB_armor: 'Plating',
+    outB_armorD: 'Take 8% less damage',
+    outB_throwSpeed: 'Quickthrow',
+    outB_throwSpeedD: 'Blade flies 12% faster',
+    outB_returnThrow: 'Return and Throw',
+    outB_returnThrowD: 'Snaps back 20% faster, throws 6% faster',
+    outB_thorns: 'Thorns',
+    outB_thornsD: 'Attackers take damage back',
+    outB_crit: 'Thunder Crit',
+    outB_critD: '7% chance to deal double damage',
+    outB_chain: 'Arc',
+    outB_chainD: 'Hits chain lightning to a nearby foe',
+    outB_bounty: 'Prospect',
+    outB_bountyD: 'Credits per kill +25%',
+    outB_reach: 'Storm Reach',
+    outB_reachD: 'Blade reaches 8% farther',
+    portalOpen: 'PORTAL OPEN!',
+    portalGuard: 'PORTAL GUARDED!',
+    guardianNag: 'DEFEAT THE GUARDIAN!',
+    miniBoss: 'MINI BOSS',
+    mapLabel: 'MAP {n}',
     wordStrategy:
       'A word appears in the centre. Teleport onto the scattered letters to spell it — IN ORDER. Grabbed the wrong one? SLASH the red eraser rune to delete it. Phase 1 = 3 letters, Phase 2 = 4, Phase 3 = 5, Phase 4 = all mixed. Each phase rolls a random arena. No orbs, no combat — pure precision teleporting.',
     wordSolved: 'SOLVED!',
@@ -1004,6 +1103,56 @@ export const STR: Record<Lang, Strings> = {
     modeHalls: 'تالار غول‌ها',
     hallsStrategy:
       'نبرد بی‌پایان و مستقیم با غول‌ها — بدون سرباز، بدون موج. هر نبرد یکی از ۵۰ مکانیک را به‌صورت تصادفی انتخاب می‌کند، بدنه عوض می‌شود و هر پیروزی ۱۰٪ HP به غول بعدی اضافه می‌کند.',
+    modeOutlands: 'سرزمین‌های دور',
+    outlandsStrategy:
+      'جهانی باز و پهناور با امواج رو به رشد. سربازان را بکش تا سکه جمع کنی، صندوق‌ها را باز کن تا نعمت و شمشیر بگیری و هر دقیقه سخت‌تر زنده بمان — در دقیقه ۵ غول کولوسوس و در دقیقه ۱۰ سلطان می‌آید.',
+    outlandsSurvive: 'زنده بمان!',
+    outlandsHour: 'ساعت {m}',
+    creditsLabel: 'سکه',
+    pickBuff: 'یک نعمت برگزین',
+    pickSword: 'یک شمشیر برگزین',
+    creditsNeed: '{n} سکه لازم است',
+    outB_atkSpd: 'خشم',
+    outB_atkSpdD: 'سرعت حمله ۱۵٪+',
+    outB_twin: 'شمشیر دوم',
+    outB_twinD: 'یک شمشیر اضافه پرتاب می‌شود',
+    outB_venom: 'غده سمی',
+    outB_venomD: 'هر ضربه دشمن را مسموم می‌کند',
+    outB_siphon: 'مکش جان',
+    outB_siphonD: 'در هر ضربه جان می‌دزدی',
+    outB_rift: 'گام شکاف',
+    outB_riftD: 'آماده‌شدن جهش ۲۵٪ سریع‌تر',
+    outB_swiftness: 'پای سبک',
+    outB_swiftnessD: 'سرعت حرکت ۸٪+',
+    outB_might: 'قدرت',
+    outB_mightD: 'قدرت ضربه ۱۵٪+',
+    outB_fortitude: 'استقامت',
+    outB_fortitudeD: '۲۵+ سقف سلامتی',
+    outB_aura: 'طوفانگرد',
+    outB_auraD: 'ضربه الکتریکی به دشمنان نزدیک',
+    outB_flameGround: 'زمین مشتعل',
+    outB_flameGroundD: 'زمین زیر پایت را می‌سوزاند',
+    outB_armor: 'زره',
+    outB_armorD: '۸٪ آسیب کمتری ببین',
+    outB_throwSpeed: 'پرتاب سریع',
+    outB_throwSpeedD: 'تیغه ۱۲٪ سریع‌تر پرواز می‌کند',
+    outB_returnThrow: 'بازگشت و پرتاب',
+    outB_returnThrowD: '۲۰٪ سریع‌تر برمی‌گردد، ۶٪ سریع‌تر پرتاب می‌شود',
+    outB_thorns: 'خار',
+    outB_thornsD: 'به مهاجمان آسیب برمی‌گرداند',
+    outB_crit: 'ضربه آذرخش',
+    outB_critD: '۷٪ شانس دو برابر آسیب',
+    outB_chain: 'کمانه',
+    outB_chainD: 'ضربه‌ها به دشمن نزدیک زنجیره می‌زنند',
+    outB_bounty: 'کاوش',
+    outB_bountyD: 'منابع هر کشته ۲۵٪ بیشتر',
+    outB_reach: 'دست طوفان',
+    outB_reachD: 'تیغه ۸٪ دورتر می‌رسد',
+    portalOpen: 'درگاه باز شد!',
+    portalGuard: 'درگاه نگهبان دارد!',
+    guardianNag: 'نگهبان را شکست بده!',
+    miniBoss: 'نیمه‌غول',
+    mapLabel: 'نقشه {n}',
     wordStrategy:
       'یک واژه در مرکز میدان ظاهر می‌شود. با جهش روی حروف پراکنده، آن را به‌ترتیب کامل کن. حرف اشتباه گرفتی؟ روی نشان قرمز برش بزن تا پاک شود. مرحله ۱ = ۳ حرف، مرحله ۲ = ۴ حرف، مرحله ۳ = ۵ حرف، مرحله ۴ = ترکیبی. هر مرحله میدان تصادفی دارد.',
     wordSolved: 'درست!',

@@ -1,0 +1,769 @@
+/* Outlands survival verification — bundles the real engine headless with
+ * esbuild and runs assertions against the new open-world mode.
+ *
+ *   npm run verify:outlands
+ *
+ * Covers:
+ *   1. reset contract: 100 HP bar, 2.4× world, base blade, random of 3 maps
+ *   2. camera follows the player and clamps inside the world
+ *   3. director spawns ring mobs; pool unlocks by minute
+ *   4. minute ramp (wave = minute+1) + hour banner
+ *   5. per-minute mini boss + guardian-gated portal + danger ramp
+ *   6. kill bounties feed credits
+ *   7. chest opens on proximity, freezes the sim, choice applies + unfreezes
+ *   8. sword chest applies a blade; blessing effects hit combat numbers
+ *   9. outlands enemy damage ×5; HUD carries hp/credits/runTime
+ */
+import assert from 'node:assert';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { build } from 'esbuild';
+
+/* ---------- browser API stubs (engine is canvas-free) ---------- */
+const store = new Map();
+globalThis.localStorage = {
+  getItem: (k) => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => store.set(k, String(v)),
+  removeItem: (k) => store.delete(k),
+  clear: () => store.clear(),
+  key: (i) => [...store.keys()][i] ?? null,
+  get length() { return store.size; },
+};
+globalThis.window = globalThis.window || {};
+globalThis.fetch = async () => { throw new TypeError('network down'); };
+
+const outDir = mkdtempSync(path.join(tmpdir(), 'sb-verify-outlands-'));
+await build({
+  entryPoints: ['src/game/engine.ts', 'src/game/skins.ts'],
+  bundle: true,
+  format: 'esm',
+  platform: 'neutral',
+  outdir: outDir,
+  outExtension: { '.js': '.mjs' },
+  logLevel: 'error',
+});
+const eng = await import(path.join(outDir, 'engine.mjs'));
+const skins = await import(path.join(outDir, 'skins.mjs'));
+const swordCost = (id) => skins.SWORD_SKINS.find((x) => x.id === id)?.cost ?? Infinity;
+
+let passed = 0;
+const t = (name, fn) => {
+  try {
+    fn();
+    passed++;
+    console.log('  PASS', name);
+  } catch (e) {
+    console.error('  FAIL', name, '→', e.message);
+    process.exitCode = 1;
+  }
+};
+
+/** Minimal input duck-type — engine.update only reads these fields. */
+const fakeInput = () => ({
+  usingMouse: false,
+  hasAim: false,
+  mouseX: 0,
+  mouseY: 0,
+  moveX: 0,
+  moveY: 0,
+  aimX: 1,
+  aimY: 0,
+  isTouch: false,
+  keys: new Set(),
+  aim: { active: false, mag: 0, dx: 0, dy: 0 },
+  move: { active: false, mag: 0, dx: 0, dy: 0 },
+  consumePrimary: () => false,
+  consumeSecondary: () => false,
+});
+
+const VIEW_W = 960;
+const VIEW_H = 540;
+
+const freshOutlands = () => {
+  const g = new eng.Game();
+  g.resize(VIEW_W, VIEW_H); // as the app does on mount
+  g.mode = 'outlands';
+  g.reset();
+  g.enemies.length = 0;
+  g.queue.length = 0;
+  g.projs.length = 0;
+  g.hp = 1e6; // never die mid-simulation (contract tests re-read hp first)
+  return g;
+};
+
+const step = (g, frames) => {
+  const input = fakeInput();
+  for (let i = 0; i < frames; i++) g.update(1 / 60, input);
+};
+
+/* ───────────────── 1. reset contract ───────────────── */
+console.log('reset contract:');
+t('maxHp/hp = 100 (numeric HP bar, not hearts)', () => {
+  const g = new eng.Game();
+  g.resize(VIEW_W, VIEW_H);
+  g.mode = 'outlands';
+  g.reset();
+  assert.strictEqual(g.maxHp, 100);
+  assert.strictEqual(g.hp, 100);
+});
+t('world = 4.8× viewport (doubled again)', () => {
+  const g = freshOutlands();
+  assert.strictEqual(g.W, Math.round(VIEW_W * 4.8));
+  assert.strictEqual(g.H, Math.round(VIEW_H * 4.8));
+});
+t('starting sword is the base blade', () => {
+  const g = freshOutlands();
+  assert.strictEqual(g.swordPower.dmg, 1);
+  assert.strictEqual(g.swordPower.slashCd, 1);
+  assert.strictEqual(g.credits, 0);
+  assert.strictEqual(g.wave, 1);
+  assert.strictEqual(g.runT, 0);
+});
+t('map cycles randomly across the three colour skins', () => {
+  const allowed = new Set(['storm', 'circuit', 'volcano']);
+  for (let i = 0; i < 8; i++) {
+    const g = freshOutlands();
+    assert.ok(allowed.has(g.mapSkin.id), `unexpected map ${g.mapSkin.id}`);
+  }
+});
+
+/* ───────────────── 2. camera ───────────────── */
+console.log('camera:');
+t('camera centres the player and clamps inside the world', () => {
+  const g = freshOutlands();
+  const maxX = g.W - VIEW_W;
+  const maxY = g.H - VIEW_H;
+  g.px = g.W / 2; g.py = g.H / 2;
+  step(g, 1);
+  assert.strictEqual(g.camX, g.W / 2 - VIEW_W / 2);
+  g.px = 10; g.py = 10;
+  step(g, 1);
+  assert.strictEqual(g.camX, 0);
+  assert.strictEqual(g.camY, 0);
+  g.px = g.W - 10; g.py = g.H - 10;
+  step(g, 1);
+  assert.ok(Math.abs(g.camX - maxX) <= 1, `camX=${g.camX} maxX=${maxX}`);
+  assert.ok(Math.abs(g.camY - maxY) <= 1, `camY=${g.camY} maxY=${maxY}`);
+});
+
+/* ───────────────── 3. director spawns ───────────────── */
+console.log('director:');
+t('spawns ring mobs within 10s', () => {
+  const g = freshOutlands();
+  step(g, 600);
+  assert.ok(g.enemies.length >= 1, `enemies=${g.enemies.length}`);
+  for (const e of g.enemies) {
+    assert.ok(e.x > 0 && e.x < g.W && e.y > 0 && e.y < g.H, `${e.kind} out of world`);
+    assert.ok(!String(e.kind).startsWith('boss_'), 'no bosses early');
+  }
+});
+t('spawn cycle ends at minute 3 — all 8 types allowed after', () => {
+  const g = freshOutlands();
+  assert.deepStrictEqual(g.survPool(0), ['snapper']);
+  assert.deepStrictEqual(g.survPool(1), ['snapper', 'hound']);
+  assert.deepStrictEqual(g.survPool(2), ['snapper', 'hound', 'wisp']);
+  const all = g.survPool(3);
+  assert.strictEqual(all.length, 8, 'everything unlocks at minute 3');
+  assert.ok(all.includes('apex') && all.includes('goliath') && all.includes('phantom'));
+  assert.deepStrictEqual(g.survPool(12), all, 'pool stays full');
+});
+t('spawn counts stay low for FPS: cap 5 at phase 0', () => {
+  const g = freshOutlands();
+  step(g, 600); // 10s, still spawn phase 0
+  assert.ok(g.enemies.length <= 5, `cap exceeded: ${g.enemies.length}`);
+  assert.ok(g.enemies.every((e) => e.kind === 'snapper'), 'only snappers in phase 0');
+});
+
+/* ───────────────── 4. minute ramp ───────────────── */
+console.log('minute ramp:');
+t('wave follows the minute and banners the hour', () => {
+  const g = freshOutlands();
+  g.runT = 5 * 60 - 0.05; // next tick enters minute 5
+  step(g, 4);
+  assert.strictEqual(g.wave, 6);
+  assert.ok(g.waveBanner > 0, 'hour banner shown');
+  assert.ok(String(g.waveBannerText).length > 0);
+});
+
+console.log('mini bosses + guardian:');
+t('every spawn-phase minute spawns a scaled mini boss', () => {
+  const g = freshOutlands();
+  g.mapT = 59.9;
+  step(g, 12);
+  assert.strictEqual(g.spawnPhase, 1);
+  const heavy = g.enemies.find((e) => e.kind === 'brute');
+  assert.ok(heavy, 'phase-1 mini boss (brute) missing');
+  assert.strictEqual(heavy.mini, true, 'mini boss must be flagged for the minimap');
+  const plain = new eng.Game();
+  plain.resize(VIEW_W, VIEW_H);
+  plain.mode = 'outlands';
+  plain.reset();
+  plain.spawnEnemy('brute', 100, 100);
+  const plainBrute = plain.enemies[plain.enemies.length - 1];
+  assert.ok(heavy.maxHp > plainBrute.maxHp * 2, `mini hp ${heavy.maxHp} vs plain ${plainBrute.maxHp}`);
+});
+t('portal spawns WITH a guardian — walking in before the kill does nothing', () => {
+  const g = freshOutlands();
+  g.portalT = 0.01;
+  step(g, 2);
+  assert.ok(g.portal, 'portal missing');
+  assert.ok(g.portalGuardId > 0, 'guardian id missing');
+  const guard = g.enemies.find((e) => e.id === g.portalGuardId);
+  assert.ok(guard && String(guard.kind).startsWith('boss_'), 'guardian must be a boss');
+  g.px = g.portal.x;
+  g.py = g.portal.y;
+  step(g, 2);
+  assert.strictEqual(g.mapTier, 1, 'must not enter while guardian lives');
+  assert.ok(g.portal, 'portal must stay');
+});
+t('killing the guardian unseals it; entering resets credits + spawn phase', () => {
+  const g = freshOutlands();
+  g.portalT = 0.01;
+  step(g, 2);
+  const guard = g.enemies.find((e) => e.id === g.portalGuardId);
+  g.credits = 137;
+  g.mapT = 130;
+  g.spawnPhase = 2;
+  const prevSkin = g.mapSkin.id;
+  g.killEnemy(guard);
+  assert.strictEqual(g.portalGuardId, -1, 'guardian flag not cleared');
+  g.spawnEnemy('snapper', 100, 100);
+  g.dropChest('buff');
+  g.px = g.portal.x;
+  g.py = g.portal.y;
+  step(g, 1);
+  assert.strictEqual(g.mapTier, 2, 'map tier not advanced');
+  assert.notStrictEqual(g.mapSkin.id, prevSkin, 'map skin must cycle');
+  assert.strictEqual(g.credits, 0, 'credits must reset');
+  assert.strictEqual(g.spawnPhase, 0, 'spawn phase must restart');
+  assert.strictEqual(g.mapT, 0, 'map timer must restart');
+  assert.strictEqual(g.portal, null, 'portal consumed');
+  assert.strictEqual(g.portalT, 360, 'next guardian timer reset');
+  assert.strictEqual(g.enemies.length, 0, 'area cleared on transition');
+  assert.strictEqual(g.chests.length, 0, 'old-map chests removed');
+});
+t('guardian HP scales to the player buffs', () => {
+  const bare = freshOutlands();
+  bare.portalT = 0.01;
+  step(bare, 2);
+  const bareHp = bare.enemies.find((e) => e.id === bare.portalGuardId).maxHp;
+  const stacked = freshOutlands();
+  stacked.buffs = { atkSpd: 5, might: 4, twin: 3, venom: 5, siphon: 4 };
+  stacked.portalT = 0.01;
+  step(stacked, 2);
+  const stackedHp = stacked.enemies.find((e) => e.id === stacked.portalGuardId).maxHp;
+  assert.ok(stackedHp > bareHp, `buffed guardian ${stackedHp} must out-scale bare ${bareHp}`);
+});
+t('chests spawn often: 18s/60s cadence, up to 4+3 live', () => {
+  const g = freshOutlands();
+  assert.strictEqual(g.buffChestT, 10, 'first buff chest at 10s');
+  assert.strictEqual(g.swordChestT, 45, 'first sword chest at 45s');
+  assert.strictEqual(g.portalT, 360, 'guardian arrives at minute 6');
+  for (let i = 0; i < 4; i++) g.dropChest('buff');
+  g.buffChestT = 0.01;
+  step(g, 2);
+  assert.strictEqual(g.chests.filter((c) => c.kind === 'buff').length, 4, 'no 5th buff chest');
+  const g2 = freshOutlands();
+  g2.buffChestT = 0.01;
+  step(g2, 2);
+  assert.strictEqual(g2.chests.filter((c) => c.kind === 'buff').length, 1, 'cadence must drop one');
+});
+t('buff chests escalate in tiers I→II→III and cost more per map', () => {
+  const g = freshOutlands();
+  g.spawnPhase = 0;
+  g.dropChest('buff');
+  assert.strictEqual(g.chests[0].tier, 1);
+  assert.strictEqual(g.chests[0].cost, 15);
+  g.spawnPhase = 4;
+  g.dropChest('buff');
+  const t3 = g.chests[g.chests.length - 1];
+  assert.strictEqual(t3.tier, 3);
+  assert.strictEqual(t3.cost, 65, `tier3 cost ${t3.cost}`);
+  g.spawnPhase = 0;
+  g.mapTier = 2;
+  g.dropChest('buff');
+  const map2 = g.chests[g.chests.length - 1];
+  assert.strictEqual(map2.cost, 23, `map2 tier1 cost ${map2.cost}`);
+});
+
+/* ───────────────── 5b. map dressing ───────────────── */
+console.log('map dressing:');
+t('world is dressed: monuments, decals — all inside bounds', () => {
+  const g = freshOutlands();
+  assert.ok(g.mapProps.length >= 40, `props=${g.mapProps.length}`);
+  const solids = g.mapProps.filter((p) => p.solid);
+  assert.ok(solids.length >= 10, `solids=${solids.length}`);
+  for (const p of g.mapProps) {
+    assert.ok(p.x > 0 && p.x < g.W && p.y > 0 && p.y < g.H, `${p.k} out of world`);
+    if (p.solid) {
+      assert.ok(Math.hypot(p.x - g.W / 2, p.y - g.H / 2) >= 130, `${p.k} too close to spawn`);
+    }
+  }
+  const kinds = new Set(g.mapProps.map((p) => p.k));
+  assert.ok(kinds.has('crater') && kinds.has('debris'), 'ground decals missing');
+  assert.ok(kinds.has('obelisk') || kinds.has('arch') || kinds.has('column'), 'monuments missing');
+});
+t('map layout is deterministic per run seed', () => {
+  const g = freshOutlands();
+  const first = JSON.stringify(g.mapProps);
+  g.genMap();
+  assert.strictEqual(JSON.stringify(g.mapProps), first);
+});
+t('structures push the player out instead of clipping', () => {
+  const g = freshOutlands();
+  const solid = g.mapProps.find((p) => p.solid && p.r >= 30);
+  assert.ok(solid, 'no solid monument to test');
+  g.px = solid.x + 6;
+  g.py = solid.y;
+  g.pvx = g.pvy = 0;
+  step(g, 1);
+  const d = Math.hypot(g.px - solid.x, g.py - solid.y);
+  assert.ok(d >= solid.r + g.pr - 1.5, `d=${d} min=${solid.r + g.pr}`);
+});
+
+/* ───────────────── 6. currency ───────────────── */
+console.log('currency:');
+t('kill bounties: mob +3, heavy +7, boss +60', () => {
+  const g = freshOutlands();
+  g.spawnEnemy('snapper', 100, 100);
+  g.killEnemy(g.enemies[g.enemies.length - 1]);
+  assert.strictEqual(g.credits, 3);
+  g.spawnEnemy('brute', 100, 100);
+  g.killEnemy(g.enemies[g.enemies.length - 1]);
+  assert.strictEqual(g.credits, 10);
+  g.spawnEnemy('boss_warden', 100, 100);
+  g.killEnemy(g.enemies[g.enemies.length - 1]);
+  assert.strictEqual(g.credits, 70);
+});
+t('bounty scales with map tier', () => {
+  const g = freshOutlands();
+  g.mapTier = 3;
+  g.spawnEnemy('snapper', 100, 100);
+  g.killEnemy(g.enemies[g.enemies.length - 1]);
+  assert.strictEqual(g.credits, 5); // 3 * 1.5 rounded
+});
+t('each map and each phase hits harder — the danger ramp', () => {
+  const m1 = freshOutlands();
+  m1.spawnEnemy('snapper', 100, 100);
+  const d1 = m1.enemies[m1.enemies.length - 1].dmg;
+  const m2 = freshOutlands();
+  m2.mapTier = 2;
+  m2.spawnEnemy('snapper', 100, 100);
+  const d2 = m2.enemies[m2.enemies.length - 1].dmg;
+  const late = freshOutlands();
+  late.mapTier = 3;
+  late.spawnPhase = 6;
+  late.spawnEnemy('snapper', 100, 100);
+  const d3 = late.enemies[late.enemies.length - 1].dmg;
+  assert.ok(d2 > d1, `map2 ${d2} must beat map1 ${d1}`);
+  assert.ok(d3 > d2, `deep ${d3} must beat ${d2}`);
+  assert.ok(d3 >= d1 * 2, 'late map at least doubles the danger');
+});
+
+/* ───────────────── 7. chests ───────────────── */
+console.log('chests:');
+t('proximity opens a chest, freezes the sim, spends credits', () => {
+  const g = freshOutlands();
+  g.credits = 100;
+  g.dropChest('buff');
+  const c = g.chests[0];
+  c.x = g.px; c.y = g.py;
+  step(g, 1);
+  assert.ok(g.chestPick, 'choice pending');
+  assert.strictEqual(g.timeScale, 0, 'sim frozen');
+  assert.strictEqual(g.credits, 100 - c.cost, 'credits spent');
+  assert.strictEqual(g.chests.length, 0, 'chest consumed');
+  const before = g.runT;
+  step(g, 30);
+  assert.strictEqual(g.runT, before, 'runT must not advance while frozen');
+});
+t('blessing choice applies and unfreezes', () => {
+  const g = freshOutlands();
+  g.chestPick = { kind: 'buff', options: ['fortitude', 'might', 'rift'] };
+  g.chooseChest(0);
+  assert.strictEqual(g.chestPick, null);
+  assert.strictEqual(g.timeScale, 1);
+  assert.strictEqual(g.buffs.fortitude, 1);
+  assert.strictEqual(g.maxHp, 125);
+});
+t('sword chest applies a blade from the 3 suggestions', () => {
+  const g = freshOutlands();
+  const basePower = g.swordPower;
+  g.chestPick = { kind: 'sword', options: ['swift-dagger', 'bronze-saber', 'crimson-katana'] };
+  g.chooseChest(0);
+  assert.strictEqual(g.swordOpens, 1);
+  assert.notStrictEqual(g.swordPower, basePower, 'blade swapped');
+  assert.strictEqual(g.bladeId, 'swift-dagger', 'blade id recorded for visuals');
+  g.emitHud();
+  let hudBlade = null;
+  g.onHud = (h) => { hudBlade = h.bladeId; };
+  g.emitHud();
+  assert.strictEqual(hudBlade, 'swift-dagger');
+  assert.strictEqual(g.chestPick, null);
+  assert.strictEqual(g.timeScale, 1);
+});
+t('sword boxes start low-tier and improve every 2 minutes', () => {
+  const g = freshOutlands();
+  const capOf = (minute) => [180, 320, 550, 850, Infinity][Math.min(4, Math.floor(minute / 2))];
+  const early = g.pickChestOptions('sword');
+  for (const id of early) assert.ok(swordCost(id) <= capOf(0), `${id} too strong at minute 0`);
+  assert.ok(!early.includes('storm-blade'), 'base blade not offered back');
+  assert.strictEqual(new Set(early).size, 3);
+  g.runT = 125; // minute 2 → tier 1
+  for (const id of g.pickChestOptions('sword')) assert.ok(swordCost(id) <= capOf(2), 'tier1 cap');
+  g.runT = 245; // minute 4 → tier 2
+  for (const id of g.pickChestOptions('sword')) assert.ok(swordCost(id) <= capOf(4), 'tier2 cap');
+});
+t('choice options: 3 distinct blessings respecting caps', () => {
+  const g = freshOutlands();
+  const opts = g.pickChestOptions('buff');
+  assert.strictEqual(opts.length, 3);
+  assert.strictEqual(new Set(opts).size, 3);
+  g.buffs = { atkSpd: 5, twin: 3, venom: 5, siphon: 4, rift: 4, swiftness: 4, might: 4, fortitude: 3 };
+  const full = g.pickChestOptions('buff');
+  assert.strictEqual(full.length, 3, 'never offer an empty choice');
+  const swords = g.pickChestOptions('sword');
+  assert.strictEqual(swords.length, 3);
+  assert.strictEqual(new Set(swords).size, 3);
+});
+
+/* ───────────────── 8. blessing effects ───────────────── */
+console.log('blessing effects:');
+t('Frenzy shortens the slash cooldown', () => {
+  const g = freshOutlands();
+  g.slash();
+  const base = g.slashCd;
+  const g2 = freshOutlands();
+  g2.buffs.atkSpd = 5;
+  g2.slash();
+  assert.ok(g2.slashCd < base * 0.5, `${g2.slashCd} vs ${base}`);
+  assert.ok(Math.abs(g2.slashCd - 0.28 * Math.pow(0.85, 5)) < 1e-9);
+});
+t('fresh run throws NO extra blades (twin defaults to zero)', () => {
+  const g = freshOutlands();
+  g.throwSword();
+  assert.strictEqual(g.sideSwords.length, 0, 'no twin stacks → no side blades');
+  assert.ok(g.sideSwords.every((s) => Number.isFinite(s.vx) && Number.isFinite(s.vy)), 'no NaN blades');
+});
+t('picking Twin Edge ADDS blades instead of removing them', () => {
+  const g = freshOutlands();
+  g.throwSword();
+  const before = g.sideSwords.length; // 0
+  g.chestPick = { kind: 'buff', options: ['twin'], tier: 1 }; // grants 2 stacks
+  g.chooseChest(0);
+  g.sw.state = 'held';
+  g.throwSword();
+  assert.ok(g.sideSwords.length > before, `went ${before} → ${g.sideSwords.length}`);
+  assert.strictEqual(g.sideSwords.length, 2, 'tier-1 Twin Edge = 2 extra blades');
+  // full cap: every one of the 6 slots must produce a finite vector
+  const full = freshOutlands();
+  full.buffs.twin = 6;
+  full.throwSword();
+  assert.strictEqual(full.sideSwords.length, 6);
+  assert.ok(full.sideSwords.every((s) => Number.isFinite(s.vx) && Number.isFinite(s.vy)), 'all 6 finite');
+});
+t('Fortitude cannot farm max HP once capped', () => {
+  const g = freshOutlands();
+  g.maxHp = g.hp = 100;
+  g.buffs.fortitude = 3; // cap reached
+  g.chestPick = { kind: 'buff', options: ['fortitude'], tier: 3 }; // would request +4
+  g.chooseChest(0);
+  assert.strictEqual(g.buffs.fortitude, 3, 'stacks stay capped');
+  assert.strictEqual(g.maxHp, 100, 'no free HP from an overflow pick');
+  // a real grant still works
+  const h = freshOutlands();
+  h.maxHp = h.hp = 100;
+  h.chestPick = { kind: 'buff', options: ['fortitude'], tier: 1 }; // +2
+  h.chooseChest(0);
+  assert.strictEqual(h.maxHp, 150, '+25 HP per granted stack');
+});
+t('Reach survives opening a new blade chest', () => {
+  // same blade pick with and without the buff — the ×1.16 must still apply
+  const withReach = freshOutlands();
+  withReach.chestPick = { kind: 'buff', options: ['reach'], tier: 1 };
+  withReach.chooseChest(0);
+  const pool = withReach.pickChestOptions('sword');
+  withReach.chestPick = { kind: 'sword', options: pool, tier: 0 };
+  withReach.chooseChest(0);
+  const without = freshOutlands();
+  without.chestPick = { kind: 'sword', options: pool, tier: 0 }; // identical blade
+  without.chooseChest(0);
+  assert.ok(
+    Math.abs(withReach.sw.maxDist / without.sw.maxDist - 1.16) < 1e-9,
+    `ratio ${withReach.sw.maxDist / without.sw.maxDist}`,
+  );
+});
+t('Twin Edge throws extra swords', () => {
+  const g = freshOutlands();
+  g.buffs.twin = 2;
+  g.throwSword();
+  assert.strictEqual(g.sideSwords.length, 2);
+});
+t('Rift Step recharges blink faster', () => {
+  const a = freshOutlands();
+  a.sw.state = 'flying'; // sword already thrown → blink actually blinks
+  a.blink();
+  const base = a.blinkCd;
+  assert.ok(base > 0, 'base blink cd set');
+  const b = freshOutlands();
+  b.sw.state = 'flying';
+  b.buffs.rift = 4;
+  b.blink();
+  assert.ok(b.blinkCd < base, `${b.blinkCd} vs ${base}`);
+});
+t('Venom poisons on hit; Siphon heals on hit', () => {
+  const g = freshOutlands();
+  g.buffs.venom = 2;
+  g.hp = 60;
+  g.spawnEnemy('hound', g.px + 40, g.py);
+  const e = g.enemies[g.enemies.length - 1];
+  e.hp = e.maxHp = 1000; // survive both probe hits
+  g.hurtEnemy(e, 10, g.px, g.py, 0);
+  assert.ok((e.poisonT ?? 0) > 0, 'poison applied');
+  g.buffs.siphon = 4;
+  const hpBefore = g.hp;
+  g.hurtEnemy(e, 10, g.px, g.py, 0);
+  assert.ok(g.hp > hpBefore, `healed ${hpBefore}→${g.hp}`);
+});
+t('Might raises outgoing damage; Fleet Foot raises speed', () => {
+  const g = freshOutlands();
+  const base = g.dmg(10);
+  g.buffs.might = 2;
+  assert.ok(Math.abs(g.dmg(10) - base * 1.3) < 1e-9);
+  g.buffs.swiftness = 2;
+  assert.ok(Math.abs(g.swiftMul() - 1.16) < 1e-9);
+});
+
+/* ───────────────── 9. balance + HUD ───────────────── */
+console.log('balance + HUD:');
+t('outlands mobs deal ×5 damage; battle unchanged', () => {
+  const o = freshOutlands();
+  o.spawnEnemy('snapper', 100, 100);
+  assert.strictEqual(o.enemies[o.enemies.length - 1].dmg, 5);
+  const b = new eng.Game();
+  b.resize(VIEW_W, VIEW_H);
+  b.mode = 'battle';
+  b.reset();
+  b.wave = 1;
+  b.spawnEnemy('snapper', 100, 100);
+  assert.strictEqual(b.enemies[b.enemies.length - 1].dmg, 1);
+});
+t('HUD carries hp/maxHp/credits/runTime/chest', () => {
+  const g = freshOutlands();
+  let hud = null;
+  g.onHud = (h) => { hud = h; };
+  g.hp = 100;
+  g.credits = 42;
+  g.runT = 75;
+  g.emitHud();
+  assert.ok(hud, 'hud emitted');
+  assert.strictEqual(hud.mode, 'outlands');
+  assert.strictEqual(hud.maxHp, 100);
+  assert.strictEqual(hud.hp, 100);
+  assert.strictEqual(hud.credits, 42);
+  assert.strictEqual(hud.runTime, 75);
+  g.chestPick = { kind: 'buff', options: ['a', 'b', 'c'] };
+  g.emitHud();
+  assert.deepStrictEqual(hud.chest, { kind: 'buff', options: ['a', 'b', 'c'] });
+});
+t('tier chests grant more stacks: I=2, II=3, III=4 (capped)', () => {
+  for (const [tier, expect] of [[1, 2], [2, 3], [3, 4]]) {
+    const g = freshOutlands();
+    g.chestPick = { kind: 'buff', options: ['might'], tier };
+    g.chooseChest(0);
+    assert.strictEqual(g.buffs.might, expect, `tier ${tier} Might stacks`);
+  }
+  // cap still holds: tier III on an already-stocked buff clamps
+  const c = freshOutlands();
+  c.buffs.might = 3;
+  c.chestPick = { kind: 'buff', options: ['might'], tier: 3 };
+  c.chooseChest(0);
+  assert.strictEqual(c.buffs.might, 4, 'cap clamps the tier grant');
+});
+t('Twin Edge can now exceed 4 blades — up to 6 extras (7 total)', () => {
+  const g = freshOutlands();
+  g.buffs.twin = 6;
+  g.throwSword();
+  assert.strictEqual(g.sideSwords.length, 6, 'six side blades');
+  const capped = freshOutlands();
+  capped.buffs.twin = 9;
+  capped.throwSword();
+  assert.strictEqual(capped.sideSwords.length, 6, 'hard cap at 6 extras');
+});
+t('chests scatter across the world — never at the player\'s feet', () => {
+  const g = freshOutlands();
+  const minFar = Math.min(g.viewW, g.viewH) * 0.6;
+  for (let i = 0; i < 6; i++) {
+    g.dropChest(i % 2 ? 'sword' : 'buff');
+    const c = g.chests[g.chests.length - 1];
+    const d = Math.hypot(c.x - g.px, c.y - g.py);
+    assert.ok(d >= minFar, `chest ${i} only ${Math.round(d)}px away (need ${Math.round(minFar)})`);
+  }
+});
+t('Plating (armor) reduces incoming damage', () => {
+  const g = freshOutlands();
+  g.maxHp = g.hp = 1000;
+  g.armor = 0;
+  g.iframes = 0;
+  g.hurtPlayer(50, g.px + 200, g.py);
+  const plainLoss = 1000 - g.hp;
+  assert.strictEqual(plainLoss, 50, 'baseline hit is full damage');
+  const a = freshOutlands();
+  a.maxHp = a.hp = 1000;
+  a.armor = 0;
+  a.buffs.armor = 5;
+  a.iframes = 0;
+  a.hurtPlayer(50, a.px + 200, a.py);
+  const plated = 1000 - a.hp;
+  assert.ok(plated <= 30.001, `plated loss ${plated} (want <=30)`);
+  assert.ok(plated >= 29.999, `plated loss ${plated}`);
+});
+t('Thorns bites back at the attacker', () => {
+  const g = freshOutlands();
+  g.maxHp = g.hp = 1000;
+  g.armor = 0;
+  g.buffs.thorns = 5;
+  g.iframes = 0;
+  g.spawnEnemy('snapper', g.px + 60, g.py);
+  const e = g.enemies[g.enemies.length - 1];
+  e.hp = e.maxHp = 100;
+  g.hurtPlayer(50, g.px + 60, g.py);
+  assert.ok(e.hp < 100, `thorns did ${100 - e.hp} damage`);
+  assert.ok(e.hp >= 100 - 50 * 0.3 * 5 - 0.001, 'reflect is 30% × stacks of the taken hit');
+});
+t('Prospect (bounty) multiplies kill credits', () => {
+  const plain = freshOutlands();
+  plain.credits = 0;
+  plain.spawnEnemy('snapper', plain.px + 300, plain.py);
+  plain.killEnemy(plain.enemies[plain.enemies.length - 1]);
+  const base = plain.credits;
+  assert.ok(base > 0, `base bounty ${base}`);
+  const rich = freshOutlands();
+  rich.credits = 0;
+  rich.buffs.bounty = 4;
+  rich.spawnEnemy('snapper', rich.px + 300, rich.py);
+  rich.killEnemy(rich.enemies[rich.enemies.length - 1]);
+  assert.strictEqual(rich.credits, Math.round(base * 2), `bounty ×2 got ${rich.credits}`);
+});
+t('Thunder Crit doubles damage on a lucky roll', () => {
+  const g = freshOutlands();
+  g.buffs.crit = 4;
+  const orig = Math.random;
+  try {
+    Math.random = () => 0.001; // inside the 7%×4 = 28% window
+    const crit = g.dmg(10);
+    Math.random = () => 0.999; // outside any crit window
+    const plain = g.dmg(10);
+    assert.ok(Math.abs(crit - plain * 2) < 1e-9, `${crit} vs ${plain}`);
+  } finally {
+    Math.random = orig;
+  }
+});
+t('Arc chains lightning to a nearby foe', () => {
+  const g = freshOutlands();
+  g.buffs.chain = 4;
+  g.spawnEnemy('snapper', g.px + 200, g.py);
+  g.spawnEnemy('snapper', g.px + 260, g.py);
+  const a = g.enemies[g.enemies.length - 2];
+  const b = g.enemies[g.enemies.length - 1];
+  a.hp = a.maxHp = 100;
+  b.hp = b.maxHp = 100;
+  g.hurtEnemy(a, 20, g.px, g.py, 0);
+  assert.ok(a.hp < 100, 'primary target hit');
+  assert.ok(b.hp < 100, `chain did ${100 - b.hp} damage`);
+});
+t('Storm Aura pulses damage around the player', () => {
+  const g = freshOutlands();
+  g.buffs.aura = 4;
+  g.spawnEnemy('snapper', g.px + 60, g.py);
+  const e = g.enemies[g.enemies.length - 1];
+  e.hp = e.maxHp = 100;
+  step(g, 50); // > 0.7s pulse interval
+  assert.ok(e.hp < 100, `aura pulsed for ${100 - e.hp}`);
+});
+t('Flame Ground leaves burning pools that scorch foes', () => {
+  const g = freshOutlands();
+  g.buffs.flameGround = 4;
+  g.spawnEnemy('snapper', g.px + 30, g.py);
+  const e = g.enemies[g.enemies.length - 1];
+  e.hp = e.maxHp = 100;
+  step(g, 30);
+  assert.ok(g.scorches.length > 0, 'scorch pool dropped');
+  assert.ok(e.hp < 100, `flame did ${100 - e.hp}`);
+});
+t('Quickthrow and Return and Throw speed the blade up', () => {
+  const plain = freshOutlands();
+  plain.throwSword();
+  const baseV = Math.hypot(plain.sw.vx, plain.sw.vy);
+  const fast = freshOutlands();
+  fast.buffs.throwSpeed = 4;
+  fast.throwSword();
+  const fastV = Math.hypot(fast.sw.vx, fast.sw.vy);
+  assert.ok(Math.abs(fastV / baseV - 1.48) < 1e-6, `throw ratio ${fastV / baseV}`);
+  // return leg
+  const mkReturning = (stacks) => {
+    const g = freshOutlands();
+    g.buffs.returnThrow = stacks;
+    g.sw.state = 'returning';
+    g.sw.x = g.px + 1000;
+    g.sw.y = g.py;
+    g.sw.trail.length = 0;
+    return g;
+  };
+  const r0 = mkReturning(0);
+  const r4 = mkReturning(4);
+  step(r0, 8);
+  step(r4, 8);
+  const travelled0 = 1000 - (r0.sw.x - r0.px);
+  const travelled4 = 1000 - (r4.sw.x - r4.px);
+  assert.ok(Math.abs(travelled0 - 1250 * 8 / 60) < 1, `base return ${travelled0}`);
+  assert.ok(Math.abs(travelled4 / travelled0 - 1.8) < 0.01, `boosted return ratio ${travelled4 / travelled0}`);
+});
+t('Storm Reach extends the blade\'s flight distance', () => {
+  const g = freshOutlands();
+  const base = g.sw.maxDist;
+  g.chestPick = { kind: 'buff', options: ['reach'], tier: 1 };
+  g.chooseChest(0);
+  assert.ok(Math.abs(g.sw.maxDist - base * 1.16) < 1e-6, `${g.sw.maxDist} vs ${base * 1.16}`);
+});
+t('HUD carries a minimap with chests, portal, bosses, player', () => {
+  const g = freshOutlands();
+  let hud = null;
+  g.onHud = (h) => { hud = h; };
+  g.dropChest('buff');
+  g.portalT = 0.01;
+  step(g, 2);
+  g.emitHud();
+  assert.ok(hud.map, 'minimap missing');
+  assert.strictEqual(hud.map.w, g.W);
+  assert.strictEqual(hud.map.h, g.H);
+  const blips = hud.map.blips;
+  assert.ok(blips.some((b) => b.c === '#ffd166'), 'buff chest blip missing');
+  assert.ok(blips.some((b) => b.c === '#ff4d6d'), 'guarded portal/guardian blip missing');
+  assert.ok(blips.some((b) => b.c === '#ffffff'), 'player blip missing');
+  const player = blips.find((b) => b.c === '#ffffff');
+  assert.ok(Math.abs(player.x - g.px) < 1 && Math.abs(player.y - g.py) < 1);
+  // non-outlands modes must not emit a minimap
+  const b = new eng.Game();
+  b.resize(VIEW_W, VIEW_H);
+  b.mode = 'battle';
+  b.reset();
+  let battleHud = null;
+  b.onHud = (h) => { battleHud = h; };
+  b.emitHud();
+  assert.strictEqual(battleHud.map, undefined);
+});
+t('blink/slash are blocked while a choice is pending', () => {
+  const g = freshOutlands();
+  g.chestPick = { kind: 'buff', options: ['a', 'b', 'c'] };
+  g.blinkCd = 0;
+  g.slashCd = 0;
+  g.blink();
+  g.slash();
+  assert.strictEqual(g.blinkCd, 0, 'blink must not fire');
+  assert.strictEqual(g.slashCd, 0, 'slash must not fire');
+});
+
+rmSync(outDir, { recursive: true, force: true });
+console.log(`\n${passed} passed${process.exitCode ? ' (with failures)' : ''}`);

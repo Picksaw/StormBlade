@@ -58,6 +58,15 @@ function ModeIcon({ id, className = 'h-5 w-5' }: { id: string; className?: strin
       <path d="M4 18.5h16" opacity=".5" />
     </svg>
   );
+  if (id === 'outlands') {
+    // compass rose = the open world
+    return (
+      <svg viewBox="0 0 24 24" className={className} {...p}>
+        <circle cx="12" cy="12" r="8.5" />
+        <path d="m14.8 9.2-1.7 4.3-4.3 1.7 1.7-4.3z" />
+      </svg>
+    );
+  }
 }
 
 /* ------------------------------------------------------------------ atoms */
@@ -270,8 +279,8 @@ export function StartScreen({
   onStart: () => void;
   onArmory: () => void;
   onGuide: () => void;
-  mode: 'battle' | 'race' | 'rush' | 'word' | 'halls';
-  onMode: (m: 'battle' | 'race' | 'rush' | 'word' | 'halls') => void;
+  mode: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands';
+  onMode: (m: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands') => void;
   scores: HighScore[];
   isTouch: boolean;
   coins: number;
@@ -298,6 +307,7 @@ export function StartScreen({
     { id: 'rush', label: t.modeRush, accent: '#ffd166' },
     { id: 'word', label: t.modeWord, accent: '#6dffb0' },
     { id: 'halls', label: t.modeHalls, accent: '#ff5522' },
+    { id: 'outlands', label: t.modeOutlands, accent: '#f472b6' },
   ] as const;
 
   const active = modes.find((m) => m.id === mode)!;
@@ -556,8 +566,10 @@ export function StartScreen({
               </div>
 
               <p className="mt-3 border-t border-slate-800 pt-3 text-[11px] leading-relaxed text-slate-400">
-                {mode === 'halls'
-                  ? t.hallsStrategy
+                {mode === 'outlands'
+                  ? t.outlandsStrategy
+                  : mode === 'halls'
+                    ? t.hallsStrategy
                   : mode === 'word'
                     ? t.wordStrategy
                     : mode === 'rush'

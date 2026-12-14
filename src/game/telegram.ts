@@ -126,11 +126,11 @@ const SCORE_KEY_BATTLE = 'stormblade.scores.v1';
 const SCORE_KEY_RACE = 'stormblade.scores.race.v1';
 
 /** Load high scores from Telegram CloudStorage. */
-export function tgLoadScores(mode: 'battle' | 'race' | 'rush' | 'word' | 'halls' = 'battle'): Promise<string | null> {
+export function tgLoadScores(mode: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands' = 'battle'): Promise<string | null> {
   return tgCloudGet(mode === 'battle' ? SCORE_KEY_BATTLE : `${SCORE_KEY_RACE}.${mode}`);
 }
 
-export function tgSaveScores(json: string, mode: 'battle' | 'race' | 'rush' | 'word' | 'halls' = 'battle') {
+export function tgSaveScores(json: string, mode: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands' = 'battle') {
   tgCloudSet(mode === 'battle' ? SCORE_KEY_BATTLE : `${SCORE_KEY_RACE}.${mode}`, json);
 }
 
