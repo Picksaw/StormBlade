@@ -161,7 +161,12 @@ export function StormBackdrop({ seed = 7, className = '' }: { seed?: number; cla
     const foes: Foe[] = [];
     const crystals: Crystal[] = [];
     const bolts: Bolt[] = [];
-    const edgeBolts: number[][] = [];
+    const edgeBolts: { pts: number[]; forks: number[][]; hue: string }[] = [];
+    // pointer parallax
+    let pmx = 0;
+    let pmy = 0;
+    let tmx = 0;
+    let tmy = 0;
     let nextStrike = 1.2 + rand() * 2.5;
 
     const layout = () => {
@@ -198,9 +203,9 @@ export function StormBackdrop({ seed = 7, className = '' }: { seed?: number; cla
         });
       }
 
-      // persistent corner lightning — the reference's edge-glow frame
+      // persistent FORKED corner lightning — graffiti-energy frame
       edgeBolts.length = 0;
-      const makeEdge = (fx: number, fy: number, dx: number, dy: number) => {
+      const makeEdge = (fx: number, fy: number, dx: number, dy: number, hue: string) => {
         const pts = [fx, fy];
         let x = fx;
         let y = fy;
@@ -209,10 +214,24 @@ export function StormBackdrop({ seed = 7, className = '' }: { seed?: number; cla
           y += dy * (h * 0.09) + (rand() - 0.5) * 30;
           pts.push(x, y);
         }
-        return pts;
+        const forks: number[][] = [];
+        for (let f = 0; f < 2; f++) {
+          const at = (2 + Math.floor(rand() * 3)) * 2;
+          if (at + 1 >= pts.length) continue;
+          let fx2 = pts[at];
+          let fy2 = pts[at + 1];
+          const fp = [fx2, fy2];
+          for (let i = 0; i < 4; i++) {
+            fx2 += (rand() - 0.5) * 56;
+            fy2 += dy * 26 + (rand() - 0.5) * 34;
+            fp.push(fx2, fy2);
+          }
+          forks.push(fp);
+        }
+        edgeBolts.push({ pts, forks, hue });
       };
-      edgeBolts.push(makeEdge(w * 0.06, -6, 1, 1));
-      edgeBolts.push(makeEdge(w * 0.94, h + 6, -1, -1));
+      makeEdge(w * 0.06, -24, 1, 1, '121,242,255');
+      makeEdge(w * 0.94, h + 24, -1, -1, '169,123,255');
 
       crystals.length = 0;
       const nC = 7;
@@ -241,6 +260,44 @@ export function StormBackdrop({ seed = 7, className = '' }: { seed?: number; cla
         ctx.lineTo(w, y + 0.5);
       }
       ctx.stroke();
+      ctx.restore();
+    };
+
+    // synthwave perspective floor under the flat grid — scrolling toward viewer
+    const drawFloor = (t: number) => {
+      const hy = h * 0.66;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-40, hy, w + 80, h - hy + 40);
+      ctx.clip();
+      const vpX = w / 2;
+      const scroll = reduce ? 0 : (t * 0.35) % 1;
+      for (let i = 0; i < 15; i++) {
+        const k = (i + scroll) / 15;
+        const y = hy + Math.pow(k, 2.3) * (h - hy);
+        const a = 0.045 + k * 0.11;
+        ctx.strokeStyle = `rgba(121,242,255,${a})`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-40, y);
+        ctx.lineTo(w + 40, y);
+        ctx.stroke();
+      }
+      for (let i = -12; i <= 12; i++) {
+        const bx = w / 2 + i * (w / 8);
+        ctx.strokeStyle = 'rgba(169,123,255,0.075)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(vpX, hy);
+        ctx.lineTo(bx, h + 10);
+        ctx.stroke();
+      }
+      const g = ctx.createLinearGradient(0, hy - 26, 0, hy + 30);
+      g.addColorStop(0, 'rgba(121,242,255,0)');
+      g.addColorStop(0.5, 'rgba(121,242,255,0.10)');
+      g.addColorStop(1, 'rgba(169,123,255,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(-40, hy - 26, w + 80, 56);
       ctx.restore();
     };
 
@@ -298,16 +355,20 @@ export function StormBackdrop({ seed = 7, className = '' }: { seed?: number; cla
         ctx.lineCap = 'round';
         ctx.strokeStyle = b.color;
         ctx.shadowColor = b.color;
-        ctx.shadowBlur = 14;
-        ctx.lineWidth = 2.4;
+        ctx.shadowBlur = 16;
+        ctx.lineWidth = 3.6;
         ctx.beginPath();
         ctx.moveTo(b.pts[0][0], b.pts[0][1]);
         for (let k = 1; k < n; k++) ctx.lineTo(b.pts[k][0], b.pts[k][1]);
+        ctx.save();
+        ctx.globalAlpha = fade * 0.3;
+        ctx.lineWidth = 10;
         ctx.stroke();
-        // white-hot core
+        ctx.restore();
+        ctx.stroke();
         ctx.shadowBlur = 0;
-        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+        ctx.lineWidth = 1.3;
         ctx.stroke();
         // branches
         ctx.strokeStyle = b.color;
@@ -340,25 +401,60 @@ export function StormBackdrop({ seed = 7, className = '' }: { seed?: number; cla
       bolts.push({ pts, branches, life: 0, max: 1.15, color });
     };
 
+    // film grain — realism layer
+    const grainCanvas = document.createElement('canvas');
+    grainCanvas.width = 96;
+    grainCanvas.height = 96;
+    const gctx = grainCanvas.getContext('2d');
+    if (gctx) {
+      const img = gctx.createImageData(96, 96);
+      for (let i = 0; i < img.data.length; i += 4) {
+        const v = 140 + Math.random() * 115;
+        img.data[i] = v;
+        img.data[i + 1] = v;
+        img.data[i + 2] = v;
+        img.data[i + 3] = Math.random() * 26;
+      }
+      gctx.putImageData(img, 0, 0);
+    }
+    const grainPat = ctx.createPattern(grainCanvas, 'repeat');
+
     let last = performance.now();
+    const strokePts = (pts: number[]) => {
+      ctx.beginPath();
+      ctx.moveTo(pts[0], pts[1]);
+      for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
+    };
     const drawEdgeBolts = (t: number) => {
       for (let b = 0; b < edgeBolts.length; b++) {
-        const pts = edgeBolts[b];
+        const bolt = edgeBolts[b];
+        const { pts, forks, hue } = bolt;
         if (pts.length < 4) continue;
-        const hue = b === 0 ? '121,242,255' : '169,123,255';
-        const pulse = reduce ? 0.16 : 0.13 + 0.05 * Math.sin(t * 1.6 + b * 2.4);
+        let pulse = reduce ? 0.2 : 0.15 + 0.06 * Math.sin(t * 1.6 + b * 2.4);
+        if (!reduce && Math.sin(t * 13 + b * 7.3) > 0.982) pulse *= 0.35;
         ctx.save();
         ctx.lineJoin = 'round';
         ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(pts[0], pts[1]);
-        for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
-        ctx.strokeStyle = `rgba(${hue},${pulse * 0.45})`;
-        ctx.lineWidth = 7;
+        strokePts(pts);
+        ctx.strokeStyle = `rgba(${hue},${pulse * 0.3})`;
+        ctx.lineWidth = 16;
         ctx.stroke();
-        ctx.strokeStyle = `rgba(${hue},${pulse})`;
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = `rgba(${hue},${pulse * 0.7})`;
+        ctx.lineWidth = 6;
         ctx.stroke();
+        ctx.strokeStyle = `rgba(${hue},${Math.min(0.85, pulse * 2.4)})`;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        for (const f of forks) {
+          if (f.length < 4) continue;
+          strokePts(f);
+          ctx.strokeStyle = `rgba(${hue},${pulse * 0.85})`;
+          ctx.lineWidth = 3;
+          ctx.stroke();
+          ctx.strokeStyle = `rgba(${hue},${Math.min(0.7, pulse * 1.8)})`;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
         ctx.restore();
       }
     };
@@ -371,7 +467,15 @@ export function StormBackdrop({ seed = 7, className = '' }: { seed?: number; cla
 
       ctx.clearRect(0, 0, w, h);
       drawGrid();
+      if (!reduce) {
+        pmx += (tmx - pmx) * 0.045;
+        pmy += (tmy - pmy) * 0.045;
+      }
+      ctx.save();
+      ctx.translate(pmx * 16, pmy * 10);
+      drawFloor(t);
       drawEdgeBolts(t);
+      ctx.restore();
 
       for (const c of crystals) drawCrystal(c, t);
       for (const f of foes) {
@@ -411,9 +515,18 @@ export function StormBackdrop({ seed = 7, className = '' }: { seed?: number; cla
         nextStrike -= dt;
         if (nextStrike <= 0) {
           spawnBolt();
-          nextStrike = 3.2 + rand() * 4.2;
+          nextStrike = 2.0 + rand() * 3.0;
         }
         drawBolts(dt);
+      }
+
+      if (!reduce && grainPat) {
+        ctx.save();
+        ctx.globalAlpha = 0.05;
+        ctx.fillStyle = grainPat;
+        ctx.translate(-((Math.random() * 96) | 0), -((Math.random() * 96) | 0));
+        ctx.fillRect(0, 0, w + 96, h + 96);
+        ctx.restore();
       }
 
       raf = requestAnimationFrame(frame);
@@ -434,6 +547,7 @@ export function StormBackdrop({ seed = 7, className = '' }: { seed?: number; cla
       // single static frame
       ctx.clearRect(0, 0, w, h);
       drawGrid();
+      drawFloor(0);
       drawEdgeBolts(0);
       for (const c of crystals) drawCrystal(c, 0);
       for (const f of foes) drawFoe(f);
@@ -442,13 +556,20 @@ export function StormBackdrop({ seed = 7, className = '' }: { seed?: number; cla
     }
 
     const onResize = () => layout();
+    const onPointer = (e: PointerEvent) => {
+      if (reduce) return;
+      tmx = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 2;
+      tmy = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2;
+    };
     window.addEventListener('resize', onResize);
+    window.addEventListener('pointermove', onPointer, { passive: true });
     document.addEventListener('visibilitychange', onVis);
     return () => {
       running = false;
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', onResize);
       document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('pointermove', onPointer);
     };
   }, [seed]);
 

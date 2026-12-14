@@ -84,7 +84,7 @@ function SectionTitle({ children, right }: { children: ReactNode; right?: ReactN
 }
 
 function Panel({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <div className={`sb2-panel ${className}`}>{children}</div>;
+  return <div className={`sb2-panel sb2-corner ${className}`}>{children}</div>;
 }
 
 function Key({ children }: { children: ReactNode }) {
@@ -521,6 +521,35 @@ export function StartScreen({
       {/* living arena backdrop */}
       <div aria-hidden className="pointer-events-none fixed inset-0">
         <StormBackdrop key={reduceMotion ? 'rm' : 'anim'} className="absolute inset-0 h-full w-full" />
+        <div className="sb2-gridpan" aria-hidden />
+        {/* graffiti spray clusters — deterministic splatter accents */}
+        <svg
+          aria-hidden
+          className="sb2-spray"
+          style={{ top: '12%', left: '3%', width: 150, height: 130, animationDelay: '0s' }}
+          viewBox="0 0 150 130"
+        >
+          <circle cx="30" cy="40" r="17" fill="rgba(121,242,255,0.06)" />
+          <circle cx="64" cy="26" r="9" fill="rgba(169,123,255,0.08)" />
+          <circle cx="52" cy="62" r="13" fill="rgba(121,242,255,0.05)" />
+          <circle cx="88" cy="52" r="5" fill="rgba(244,114,182,0.10)" />
+          <circle cx="20" cy="76" r="6" fill="rgba(169,123,255,0.07)" />
+          <circle cx="74" cy="84" r="3.5" fill="rgba(121,242,255,0.12)" />
+          <circle cx="110" cy="30" r="2.5" fill="rgba(121,242,255,0.14)" />
+        </svg>
+        <svg
+          aria-hidden
+          className="sb2-spray"
+          style={{ bottom: '10%', right: '4%', width: 170, height: 140, animationDelay: '-6s' }}
+          viewBox="0 0 170 140"
+        >
+          <circle cx="120" cy="60" r="20" fill="rgba(169,123,255,0.06)" />
+          <circle cx="88" cy="88" r="11" fill="rgba(121,242,255,0.07)" />
+          <circle cx="140" cy="96" r="7" fill="rgba(244,114,182,0.09)" />
+          <circle cx="70" cy="52" r="5" fill="rgba(121,242,255,0.10)" />
+          <circle cx="104" cy="34" r="3.5" fill="rgba(169,123,255,0.12)" />
+          <circle cx="50" cy="110" r="4" fill="rgba(121,242,255,0.08)" />
+        </svg>
         {/* readability wash — light pools + vignette over the canvas */}
         <div
           className="absolute inset-0"
@@ -541,12 +570,29 @@ export function StartScreen({
             <StormInsignia className="h-11 w-11 drop-shadow-[0_0_14px_rgba(121,242,255,0.35)]" />
             <div>
               <h1
-                className="sb2-flicker bg-gradient-to-r from-cyan-100 via-cyan-300 to-violet-300 bg-clip-text text-xl leading-none font-extrabold tracking-[0.24em] text-transparent sm:text-2xl"
-                style={{ filter: 'drop-shadow(0 0 12px rgba(121,242,255,0.25))' }}
+                className="sb2-wordmark text-xl leading-none font-extrabold tracking-[0.24em] text-transparent sm:text-2xl"
+                style={{ filter: 'drop-shadow(0 0 14px rgba(121,242,255,0.35)) drop-shadow(0 0 34px rgba(169,123,255,0.2))' }}
               >
                 STORMBLADE
               </h1>
-              <p className="mt-1.5 text-[9px] tracking-[0.42em] text-slate-500">PICKSAW STUDIO</p>
+              <div className="mt-1.5 flex items-center gap-3">
+                <p className="text-[9px] tracking-[0.42em] text-slate-500">PICKSAW STUDIO</p>
+                <span className="sb2-live" aria-hidden>
+                  <i />
+                </span>
+              </div>
+              {/* kinetic bolt underline — draws itself on load */}
+              <svg viewBox="0 0 130 12" className="mt-1 h-2.5 w-32 overflow-visible" aria-hidden>
+                <path
+                  className="sb2-draw"
+                  d="M0 6h40l5-4.5 5.5 9 6.5-7.5 5.5 5.5 6-2.5H130"
+                  fill="none"
+                  stroke="#79f2ff"
+                  strokeWidth="1.6"
+                  strokeLinejoin="round"
+                  style={{ filter: 'drop-shadow(0 0 5px rgba(121,242,255,0.9))' }}
+                />
+              </svg>
             </div>
           </div>
 
@@ -589,7 +635,7 @@ export function StartScreen({
           </div>
         </header>
 
-        <div className="grid gap-4 lg:grid-cols-[19rem_minmax(0,1fr)_21rem] xl:grid-cols-[20.5rem_minmax(0,1fr)_23rem]">
+        <div className="sb2-maingrid grid gap-4 lg:grid-cols-[19rem_minmax(0,1fr)_21rem] xl:grid-cols-[20.5rem_minmax(0,1fr)_23rem]">
           {/* ── LEFT: daily challenges ─────────────────────────── */}
           <Panel className="sb2-enter sb2-enter-2 order-2 p-4 lg:order-1 lg:self-start">
             <SectionTitle
