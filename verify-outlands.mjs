@@ -241,7 +241,11 @@ t('killing the guardian unseals it; entering resets credits + spawn phase', () =
   assert.strictEqual(g.portal, null, 'portal consumed');
   assert.strictEqual(g.portalT, 360, 'next guardian timer reset');
   assert.strictEqual(g.enemies.length, 0, 'area cleared on transition');
-  assert.strictEqual(g.chests.length, 0, 'old-map chests removed');
+  // old-map chests are replaced by the new map's own budget (map 2: 5/4/3or5+2)
+  const t1n = g.chests.filter((c) => c.kind === 'buff' && c.tier === 1).length;
+  const sn = g.chests.filter((c) => c.kind === 'sword').length;
+  assert.strictEqual(t1n, 5, 'map-2 tier I budget');
+  assert.strictEqual(sn, 2, 'fresh blade chests');
 });
 t('guardian HP scales to the player buffs', () => {
   const bare = freshOutlands();
@@ -255,34 +259,40 @@ t('guardian HP scales to the player buffs', () => {
   const stackedHp = stacked.enemies.find((e) => e.id === stacked.portalGuardId).maxHp;
   assert.ok(stackedHp > bareHp, `buffed guardian ${stackedHp} must out-scale bare ${bareHp}`);
 });
-t('chests spawn often: 18s/60s cadence, up to 4+3 live', () => {
+t('map opens with its full chest budget — pre-placed, never re-spawned', () => {
   const g = freshOutlands();
-  assert.strictEqual(g.buffChestT, 10, 'first buff chest at 10s');
-  assert.strictEqual(g.swordChestT, 45, 'first sword chest at 45s');
   assert.strictEqual(g.portalT, 360, 'guardian arrives at minute 6');
-  for (let i = 0; i < 4; i++) g.dropChest('buff');
-  g.buffChestT = 0.01;
-  step(g, 2);
-  assert.strictEqual(g.chests.filter((c) => c.kind === 'buff').length, 4, 'no 5th buff chest');
-  const g2 = freshOutlands();
-  g2.buffChestT = 0.01;
-  step(g2, 2);
-  assert.strictEqual(g2.chests.filter((c) => c.kind === 'buff').length, 1, 'cadence must drop one');
+  const buffs = g.chests.filter((c) => c.kind === 'buff');
+  const swords = g.chests.filter((c) => c.kind === 'sword');
+  const t1 = buffs.filter((c) => c.tier === 1).length;
+  const t2 = buffs.filter((c) => c.tier === 2).length;
+  const t3 = buffs.filter((c) => c.tier === 3).length;
+  assert.strictEqual(t1, 6, 'map 1 skews tier I');
+  assert.strictEqual(t2, 3, 'a few tier IIs');
+  assert.ok(t3 === 2 || t3 === 4, `tier III haul =2 or lucky4, got ${t3}`);
+  assert.strictEqual(swords.length, 2, 'two blade chests from the drop-in');
+  // nothing trickles in over time — the budget is fixed for the whole map
+  const n = g.chests.length;
+  step(g, 1000); // >10s: the old first-buff spawn window
+  assert.strictEqual(g.chests.length, n, 'no timed chest spawns');
+  // every chest placed away from the drop-in point
+  const minFar = Math.min(g.viewW, g.viewH) * 0.6;
+  for (const c of g.chests) {
+    const d = Math.hypot(c.x - g.px, c.y - g.py);
+    assert.ok(d >= minFar, `chest only ${Math.round(d)}px from spawn`);
+  }
 });
-t('buff chests escalate in tiers I→II→III and cost more per map', () => {
+t('buff chests price by tier: I=15, III=65, and maps cost more', () => {
   const g = freshOutlands();
-  g.spawnPhase = 0;
-  g.dropChest('buff');
+  g.dropChest('buff', 1);
   assert.strictEqual(g.chests[0].tier, 1);
   assert.strictEqual(g.chests[0].cost, 15);
-  g.spawnPhase = 4;
-  g.dropChest('buff');
+  g.dropChest('buff', 3);
   const t3 = g.chests[g.chests.length - 1];
   assert.strictEqual(t3.tier, 3);
   assert.strictEqual(t3.cost, 65, `tier3 cost ${t3.cost}`);
-  g.spawnPhase = 0;
   g.mapTier = 2;
-  g.dropChest('buff');
+  g.dropChest('buff', 1);
   const map2 = g.chests[g.chests.length - 1];
   assert.strictEqual(map2.cost, 23, `map2 tier1 cost ${map2.cost}`);
 });
@@ -363,17 +373,52 @@ t('each map and each phase hits harder — the danger ramp', () => {
 
 /* ───────────────── 7. chests ───────────────── */
 console.log('chests:');
+t('boss hits live in the [30%, 55%] max-HP bracket — felt, never one-shot', () => {
+  const g = freshOutlands();
+  g.maxHp = g.hp = 100;
+  g.portalT = 0.01;
+  step(g, 2);
+  const ge = g.enemies.find((e) => e.id === g.portalGuardId);
+  assert.ok(ge, 'guardian spawned');
+  assert.ok(ge.dmg >= 30 && ge.dmg <= 55.001, `guardian dmg ${ge.dmg}`);
+  // stacked blessings + huge HP pool: still bracketed
+  const h = freshOutlands();
+  h.maxHp = h.hp = 2000;
+  h.buffs = { fortitude: 3, armor: 5 };
+  h.portalT = 0.01;
+  step(h, 2);
+  const he = h.enemies.find((e) => e.id === h.portalGuardId);
+  assert.ok(he.dmg >= 600 && he.dmg <= 1100.001, `scaled guardian dmg ${he.dmg}`);
+  // mini bosses obey the same bracket
+  const m = freshOutlands();
+  m.maxHp = m.hp = 2000;
+  m.spawnMiniBoss(1);
+  const me = m.enemies[m.enemies.length - 1];
+  assert.ok(me.mini, 'mini flagged');
+  assert.ok(me.dmg >= 600 && me.dmg <= 1100.001, `mini dmg ${me.dmg}`);
+});
+t('horde grows past the old 14-ceiling as phases stack', () => {
+  const g = freshOutlands();
+  g.maxHp = g.hp = 100000;
+  g.mapT = 20 * 60; // spawn phase 20 → cap 25 (the old min(14, …) held it at 14)
+  g.survSpawnT = 0;
+  step(g, 1200); // 20s of spawning at ≤0.5s intervals
+  const mobs = g.enemies.length;
+  assert.ok(mobs > 14, `only ${mobs} — ceiling still on?`);
+  assert.ok(mobs <= 25, `over the phase cap: ${mobs}`);
+});
 t('proximity opens a chest, freezes the sim, spends credits', () => {
   const g = freshOutlands();
   g.credits = 100;
   g.dropChest('buff');
-  const c = g.chests[0];
+  const c = g.chests[g.chests.length - 1];
+  const total = g.chests.length;
   c.x = g.px; c.y = g.py;
   step(g, 1);
   assert.ok(g.chestPick, 'choice pending');
   assert.strictEqual(g.timeScale, 0, 'sim frozen');
   assert.strictEqual(g.credits, 100 - c.cost, 'credits spent');
-  assert.strictEqual(g.chests.length, 0, 'chest consumed');
+  assert.strictEqual(g.chests.length, total - 1, 'chest consumed');
   const before = g.runT;
   step(g, 30);
   assert.strictEqual(g.runT, before, 'runT must not advance while frozen');
@@ -456,12 +501,12 @@ t('picking Twin Edge ADDS blades instead of removing them', () => {
   g.throwSword();
   assert.ok(g.sideSwords.length > before, `went ${before} → ${g.sideSwords.length}`);
   assert.strictEqual(g.sideSwords.length, 2, 'tier-1 Twin Edge = 2 extra blades');
-  // full cap: every one of the 6 slots must produce a finite vector
+  // deep into the cap: every fan slot must still produce a finite vector
   const full = freshOutlands();
-  full.buffs.twin = 6;
+  full.buffs.twin = 7;
   full.throwSword();
-  assert.strictEqual(full.sideSwords.length, 6);
-  assert.ok(full.sideSwords.every((s) => Number.isFinite(s.vx) && Number.isFinite(s.vy)), 'all 6 finite');
+  assert.strictEqual(full.sideSwords.length, 8);
+  assert.ok(full.sideSwords.every((s) => Number.isFinite(s.vx) && Number.isFinite(s.vy)), 'all 8 finite');
 });
 t('Fortitude cannot farm max HP once capped', () => {
   const g = freshOutlands();
@@ -474,12 +519,12 @@ t('Fortitude cannot farm max HP once capped', () => {
   // a real grant still works
   const h = freshOutlands();
   h.maxHp = h.hp = 100;
-  h.chestPick = { kind: 'buff', options: ['fortitude'], tier: 1 }; // +2
+  h.chestPick = { kind: 'buff', options: ['fortitude'], tier: 1 }; // +1
   h.chooseChest(0);
-  assert.strictEqual(h.maxHp, 150, '+25 HP per granted stack');
+  assert.strictEqual(h.maxHp, 125, '+25 HP per granted stack');
 });
 t('Reach survives opening a new blade chest', () => {
-  // same blade pick with and without the buff — the ×1.16 must still apply
+  // same blade pick with and without the buff — the ×1.08 must still apply
   const withReach = freshOutlands();
   withReach.chestPick = { kind: 'buff', options: ['reach'], tier: 1 };
   withReach.chooseChest(0);
@@ -490,7 +535,7 @@ t('Reach survives opening a new blade chest', () => {
   without.chestPick = { kind: 'sword', options: pool, tier: 0 }; // identical blade
   without.chooseChest(0);
   assert.ok(
-    Math.abs(withReach.sw.maxDist / without.sw.maxDist - 1.16) < 1e-9,
+    Math.abs(withReach.sw.maxDist / without.sw.maxDist - 1.08) < 1e-9,
     `ratio ${withReach.sw.maxDist / without.sw.maxDist}`,
   );
 });
@@ -498,7 +543,7 @@ t('Twin Edge throws extra swords', () => {
   const g = freshOutlands();
   g.buffs.twin = 2;
   g.throwSword();
-  assert.strictEqual(g.sideSwords.length, 2);
+  assert.strictEqual(g.sideSwords.length, 3, 'stacks+1 side blades');
 });
 t('Rift Step recharges blink faster', () => {
   const a = freshOutlands();
@@ -567,8 +612,8 @@ t('HUD carries hp/maxHp/credits/runTime/chest', () => {
   g.emitHud();
   assert.deepStrictEqual(hud.chest, { kind: 'buff', options: ['a', 'b', 'c'] });
 });
-t('tier chests grant more stacks: I=2, II=3, III=4 (capped)', () => {
-  for (const [tier, expect] of [[1, 2], [2, 3], [3, 4]]) {
+t('tier power curve: I = 1x, II = 2x, III = 4x the base grant', () => {
+  for (const [tier, expect] of [[1, 1], [2, 2], [3, 4]]) {
     const g = freshOutlands();
     g.chestPick = { kind: 'buff', options: ['might'], tier };
     g.chooseChest(0);
@@ -581,15 +626,15 @@ t('tier chests grant more stacks: I=2, II=3, III=4 (capped)', () => {
   c.chooseChest(0);
   assert.strictEqual(c.buffs.might, 4, 'cap clamps the tier grant');
 });
-t('Twin Edge can now exceed 4 blades — up to 6 extras (7 total)', () => {
+t('Twin Edge adds one sword per stack — up to 8 extras', () => {
   const g = freshOutlands();
   g.buffs.twin = 6;
   g.throwSword();
-  assert.strictEqual(g.sideSwords.length, 6, 'six side blades');
+  assert.strictEqual(g.sideSwords.length, 7, 'stacks+1 = seven side blades');
   const capped = freshOutlands();
-  capped.buffs.twin = 9;
+  capped.buffs.twin = 99;
   capped.throwSword();
-  assert.strictEqual(capped.sideSwords.length, 6, 'hard cap at 6 extras');
+  assert.strictEqual(capped.sideSwords.length, 8, 'hard cap at 8 extras');
 });
 t('chests scatter across the world — never at the player\'s feet', () => {
   const g = freshOutlands();
@@ -725,7 +770,7 @@ t('Storm Reach extends the blade\'s flight distance', () => {
   const base = g.sw.maxDist;
   g.chestPick = { kind: 'buff', options: ['reach'], tier: 1 };
   g.chooseChest(0);
-  assert.ok(Math.abs(g.sw.maxDist - base * 1.16) < 1e-6, `${g.sw.maxDist} vs ${base * 1.16}`);
+  assert.ok(Math.abs(g.sw.maxDist - base * 1.08) < 1e-6, `${g.sw.maxDist} vs ${base * 1.08}`);
 });
 t('HUD carries a minimap with chests, portal, bosses, player', () => {
   const g = freshOutlands();
