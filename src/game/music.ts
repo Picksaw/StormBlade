@@ -22,6 +22,8 @@ import {
 } from './audio-core';
 
 export type MusicMode = 'menu' | 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands';
+/** Musical preference — every style rides a shared lofi base (dusty kit, vinyl, lowpass). */
+export type MusicStyle = 'hiphop' | 'jazz' | 'metal';
 
 type Chord = { r: number; q: number[] };
 /** One bar of a rhythmic layer: -1 = rest, else offset / index. */
@@ -90,6 +92,71 @@ const bar = (hits: number[], len = 16): Pat => {
   const p: Pat = new Array(len).fill(REST);
   for (const h of hits) p[h] = 0;
   return p;
+};
+
+/* ── musical preferences — genre kits & lines over the shared lofi base ── */
+
+const STYLE_TONE: Record<MusicStyle, number> = { hiphop: 8600, jazz: 11000, metal: 11500 };
+
+/** 16-step bar with explicit values (bass offsets / arp chord indices). */
+const vbar = (pairs: [number, number][]): Pat => {
+  const p: Pat = new Array(16).fill(REST);
+  for (const [i, v] of pairs) p[i] = v;
+  return p;
+};
+
+const STYLE_DRUMS: Record<MusicStyle, { kick: Pat[]; snare: Pat[]; hats: Pat[] }> = {
+  // boom-bap: dusty kick with the classic skip, backbeat snare, open hats
+  hiphop: {
+    kick: [bar([0, 7, 10]), bar([0, 3, 10, 14])],
+    snare: [bar([4, 12]), bar([4, 12, 15])],
+    hats: [bar([0, 2, 4, 6, 8, 10, 12, 14]), bar([0, 2, 4, 6, 8, 10, 12, 14, 15])],
+  },
+  // feathered kick, comping snare, swung ride pattern
+  jazz: {
+    kick: [bar([0, 8]), bar([0, 6, 8])],
+    snare: [bar([4, 12]), bar([4, 10, 12])],
+    hats: [bar([0, 3, 6, 8, 11, 14]), bar([0, 3, 6, 8, 11, 13, 14])],
+  },
+  // double-kick drive, hard backbeat, machine-gun hats
+  metal: {
+    kick: [bar([0, 2, 4, 6, 8, 10, 12, 14]), bar([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])],
+    snare: [bar([4, 12]), bar([4, 12])],
+    hats: [bar([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]), bar([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])],
+  },
+};
+
+const STYLE_BASS: Record<MusicStyle, Pat[]> = {
+  // syncopated sub — root with the fifth answering
+  hiphop: [
+    vbar([[0, 0], [7, 0], [10, 7], [14, 5]]),
+    vbar([[0, 0], [3, 0], [6, 7], [12, 5]]),
+  ],
+  // walking upright — quarter notes through the chord
+  jazz: [
+    vbar([[0, 0], [4, 4], [8, 7], [12, 9]]),
+    vbar([[0, 7], [4, 5], [8, 4], [12, 0]]),
+  ],
+  // palm-muted chug on the root, fifth on the turn
+  metal: [
+    vbar([[0, 0], [2, 0], [4, 0], [6, 0], [8, 0], [10, 0], [12, 0], [14, 7]]),
+    vbar([[0, 0], [2, 0], [4, 0], [6, 7], [8, 0], [10, 0], [12, 0], [14, 0]]),
+  ],
+};
+
+const STYLE_ARP: Record<MusicStyle, Pat[]> = {
+  // dusty stabs
+  hiphop: [vbar([[0, 0], [6, 2], [10, 1], [14, 2]]), vbar([[0, 1], [6, 0], [11, 2], [14, 0]])],
+  // swung chord line riding the shuffle
+  jazz: [
+    vbar([[0, 0], [3, 1], [6, 2], [8, 1], [11, 0], [14, 2]]),
+    vbar([[0, 2], [3, 1], [6, 0], [8, 2], [11, 1], [14, 0]]),
+  ],
+  // root/fifth tremolo — power-chord feel
+  metal: [
+    vbar([[0, 0], [1, 2], [2, 0], [3, 2], [4, 0], [5, 2], [6, 0], [7, 2], [8, 0], [9, 2], [10, 0], [11, 2], [12, 0], [13, 2], [14, 0], [15, 2]]),
+    vbar([[0, 0], [1, 2], [2, 0], [3, 2], [4, 0], [5, 2], [6, 0], [7, 2], [8, 0], [9, 2], [10, 0], [11, 2], [12, 0], [13, 2], [14, 0], [15, 2]]),
+  ],
 };
 
 
@@ -382,6 +449,8 @@ type Live = {
   layers: Record<string, GainNode>;
   /** experimental-only: instruments that answer the player's actions */
   act: GainNode;
+  /** lofi master tone — shared dusty air under every style */
+  tone: BiquadFilterNode;
   step: number;
   bar: number;
   nextT: number;
@@ -415,6 +484,8 @@ export class MusicEngine {
   private phase = 0;
   private phaseNextT = -1;
   private lastActionT: Record<string, number> = {};
+  private style: MusicStyle = 'hiphop';
+  private styleCrackleT = 0;
 
   constructor(offlineCtx?: AudioContext) {
     if (offlineCtx) {
@@ -452,6 +523,7 @@ export class MusicEngine {
     this.spawnAmb(b.ctx, TRACKS[m], b.ambBus, t0);
     this.applyLayers(b.ctx.currentTime + 0.1);
     this.phaseNextT = this.exp ? t0 + PHASE_SECONDS : -1;
+    this.styleCrackleT = t0 + 0.6;
     this.ambNext = {
       thunder: t0 + rand(...TRACKS[m].amb.thunder?.every ?? [1e9, 1e9]),
       crackle: t0 + rand(...TRACKS[m].amb.crackle?.every ?? [1e9, 1e9]),
@@ -598,7 +670,12 @@ export class MusicEngine {
   private spawn(ctx: AudioContext, def: TrackDef, dest: AudioNode, t0: number): Live {
     const out = ctx.createGain();
     out.gain.value = 0;
-    out.connect(dest);
+    const tone = ctx.createBiquadFilter();
+    tone.type = 'lowpass';
+    tone.frequency.value = STYLE_TONE[this.style];
+    tone.Q.value = 0.4;
+    out.connect(tone);
+    tone.connect(dest);
     out.gain.setValueAtTime(0.0001, t0);
     out.gain.linearRampToValueAtTime(1, t0 + 1.4);
     const layers: Record<string, GainNode> = {};
@@ -611,7 +688,7 @@ export class MusicEngine {
     const act = ctx.createGain();
     act.gain.value = this.exp ? 0.9 : 0;
     act.connect(out);
-    return { def, out, layers, act, step: 0, bar: 0, nextT: t0, dying: false };
+    return { def, out, layers, act, tone, step: 0, bar: 0, nextT: t0, dying: false };
   }
 
   private fadeOut(inst: Live, sec: number) {
@@ -692,6 +769,12 @@ export class MusicEngine {
       this.applyLayers(this.phaseNextT, 2.6); // ~5s dissolve into the new section
       this.phaseNextT += PHASE_SECONDS;
     }
+    // vinyl dust — the lofi glue under every preference
+    if (this.styleCrackleT > 0 && this.styleCrackleT < horizon && this.inst) {
+      const ct = Math.max(this.styleCrackleT, ctx.currentTime + 0.01);
+      this.vinylTick(ctx, this.inst.out, ct);
+      this.styleCrackleT = ct + (this.style === 'metal' ? rand(0.9, 2.2) : rand(0.35, 1.1));
+    }
     this.tickAmb(ctx, horizon);
   }
 
@@ -702,36 +785,45 @@ export class MusicEngine {
     const L = inst.layers;
     const boss = this.boss;
 
-    // ── drums
-    const kickHit = def.drums.kick?.[inst.bar % def.drums.kick.length]?.[s];
-    if (kickHit !== undefined && kickHit >= 0) this.kick(ctx, L.drums, t, boss ? 1.15 : 1);
-    const snareHit = def.drums.snare?.[inst.bar % def.drums.snare.length]?.[s];
+    // ── drums: the genre kit (hip-hop boom-bap / jazz swing / metal double-kick)
+    const st = this.style;
+    const SD = STYLE_DRUMS[st];
+    const sbar = inst.bar % SD.kick.length;
+    const kickHit = SD.kick[sbar]?.[s];
+    if (kickHit !== undefined && kickHit >= 0) {
+      this.kick(ctx, L.drums, t, (st === 'jazz' ? 0.55 : st === 'metal' ? 1.12 : 1) * (boss ? 1.15 : 1));
+    }
+    const snareHit = SD.snare[sbar]?.[s];
     if (snareHit !== undefined && snareHit >= 0) this.snare(ctx, L.drums, t, boss ? 1.1 : 1);
     const tomHit = def.drums.toms?.[inst.bar % def.drums.toms.length]?.[s];
     if (tomHit !== undefined && tomHit >= 0) this.tom(ctx, L.drums, t, 130 - inst.bar * 4);
-    const hatHit = def.drums.hats?.[inst.bar % def.drums.hats.length]?.[s];
-    if (hatHit !== undefined && hatHit >= 0) this.hat(ctx, L.hats, t, false, boss && s % 2 === 1 ? 1.2 : 1);
+    // lofi/jazz shuffle — the off-8th drags behind the grid
+    const swingT = st !== 'metal' && s % 4 === 2 ? (60 / def.bpm / 4) * (st === 'jazz' ? 0.62 : 0.5) : 0;
+    const hatHit = SD.hats[sbar]?.[s];
+    if (hatHit !== undefined && hatHit >= 0) this.hat(ctx, L.hats, t + swingT, false, boss && s % 2 === 1 ? 1.2 : 1);
     const openHit = def.drums.open?.[inst.bar % def.drums.open.length]?.[s];
-    if (openHit !== undefined && openHit >= 0) this.hat(ctx, L.hats, t, true, 1);
+    if (openHit !== undefined && openHit >= 0) this.hat(ctx, L.hats, t + swingT, true, 1);
     if (boss && s % 4 === 2) this.hat(ctx, L.hats, t, false, 0.7); // boss double-time shimmer
 
-    // ── bass (offset from chord root)
-    const bOff = def.bass[inst.bar % def.bass.length]?.[s];
+    // ── bass: the genre line (syncopated sub / walking upright / palm-muted chug)
+    const bOff = STYLE_BASS[st][inst.bar % STYLE_BASS[st].length]?.[s];
     if (bOff !== undefined && bOff >= 0) {
-      this.bassNote(ctx, L.bass, chord.r - 12 + bOff, t, (60 / def.bpm / 4) * 1.9, boss);
+      const bdur = (60 / def.bpm / 4) * (st === 'metal' ? 0.9 : st === 'hiphop' ? 2.4 : 1.7);
+      const bt = t + (st !== 'metal' && s % 4 === 2 ? (60 / def.bpm / 4) * 0.5 : 0);
+      this.bassNote(ctx, L.bass, chord.r - 12 + bOff, bt, bdur, st === 'metal' || boss);
     }
 
-    // ── arp (index into chord tones, octave up)
-    const aIdx = def.arp?.[inst.bar % def.arp.length]?.[s];
+    // ── arp: the genre phrasing (dusty stabs / swung line / power-chord tremolo)
+    const aIdx = STYLE_ARP[st][inst.bar % STYLE_ARP[st].length]?.[s];
     if (aIdx !== undefined && aIdx >= 0) {
       const tone = chord.r + 24 + chord.q[aIdx % chord.q.length];
-      this.pluck(ctx, L.arp, midiHz(tone), t, 0.22);
+      this.pluck(ctx, L.arp, midiHz(tone), t + swingT, st === 'metal' ? 0.14 : 0.22);
     }
 
-    // ── lead (absolute midi)
+    // ── lead (absolute midi) — the mode's melody, voiced for the style
     const ln = def.lead?.[inst.bar % def.lead.length]?.[s];
     if (ln !== undefined && ln > 0) {
-      this.leadNote(ctx, L.lead, ln, t, (60 / def.bpm / 4) * 3.2, boss);
+      this.leadNote(ctx, L.lead, ln, t + swingT, (60 / def.bpm / 4) * 3.2, boss || st === 'metal');
     }
 
     // ── pad: retrigger on bar starts (long chords)
@@ -860,20 +952,21 @@ export class MusicEngine {
   }
 
   private bassNote(ctx: AudioContext, dest: GainNode, m: number, t: number, dur: number, drive: boolean) {
+    const st = this.style;
     const f = midiHz(m);
     const o1 = ctx.createOscillator();
-    o1.type = 'sine';
+    o1.type = st === 'jazz' ? 'triangle' : 'sine';
     o1.frequency.value = f;
     const o2 = ctx.createOscillator();
-    o2.type = drive ? 'square' : 'sawtooth';
-    o2.frequency.value = f;
+    o2.type = st === 'hiphop' ? 'sine' : st === 'jazz' ? 'triangle' : drive ? 'square' : 'sawtooth';
+    o2.frequency.value = st === 'hiphop' ? f * 2 : f;
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(drive ? 900 : 620, t);
-    lp.frequency.exponentialRampToValueAtTime(180, t + dur);
+    lp.frequency.setValueAtTime(st === 'metal' ? 1500 : st === 'jazz' ? 1100 : drive ? 900 : 520, t);
+    lp.frequency.exponentialRampToValueAtTime(st === 'metal' ? 320 : 170, t + dur);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(drive ? 0.5 : 0.4, t + 0.006);
+    g.gain.linearRampToValueAtTime(st === 'hiphop' ? 0.55 : st === 'metal' ? 0.5 : drive ? 0.5 : 0.4, t + 0.006);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     o1.connect(g);
     o2.connect(lp);
@@ -928,46 +1021,95 @@ export class MusicEngine {
   }
 
   private pluck(ctx: AudioContext, dest: GainNode, f: number, t: number, dur: number) {
+    const st = this.style;
     const o = ctx.createOscillator();
-    o.type = 'triangle';
+    o.type = st === 'metal' ? 'sawtooth' : 'triangle';
     o.frequency.value = f;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.2, t + 0.004);
+    g.gain.linearRampToValueAtTime(st === 'metal' ? 0.26 : 0.2, t + 0.004);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g);
+    if (st === 'metal') {
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(6000, t);
+      lp.frequency.exponentialRampToValueAtTime(2200, t + dur);
+      o.connect(lp);
+      lp.connect(g);
+    } else {
+      o.connect(g);
+    }
     g.connect(echoSend(ctx, dest, 0.3, 0.3));
     o.start(t);
     o.stop(t + dur + 0.03);
   }
 
   private leadNote(ctx: AudioContext, dest: GainNode, m: number, t: number, dur: number, drive: boolean) {
+    const st = this.style;
     const f = midiHz(m);
     const g = ctx.createGain();
+    const amp = drive ? 0.3 : 0.24;
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(drive ? 0.3 : 0.24, t + 0.012);
-    g.gain.setValueAtTime(drive ? 0.3 : 0.24, t + dur * 0.65);
+    g.gain.linearRampToValueAtTime(amp, t + 0.1);
+    g.gain.setValueAtTime(amp, t + dur * 0.65);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    if (st === 'hiphop') {
+      // rhodes e-piano: sine body + bell partial
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(3200, t);
+      lp.frequency.exponentialRampToValueAtTime(1200, t + dur);
+      lp.connect(g);
+      g.connect(echoSend(ctx, dest, 0.3, 0.32));
+      const o1 = ctx.createOscillator();
+      o1.type = 'sine';
+      o1.frequency.value = f;
+      o1.connect(lp);
+      o1.start(t);
+      o1.stop(t + dur + 0.04);
+      const o2 = ctx.createOscillator();
+      o2.type = 'sine';
+      o2.frequency.value = f * 3.01; // bell partial
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0.07, t);
+      og.gain.exponentialRampToValueAtTime(0.0001, t + Math.min(0.3, dur));
+      o2.connect(og);
+      og.connect(lp);
+      o2.start(t);
+      o2.stop(t + dur + 0.04);
+      return;
+    }
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(drive ? 3800 : 2600, t);
-    lp.frequency.exponentialRampToValueAtTime(900, t + dur);
+    lp.frequency.setValueAtTime(st === 'metal' ? 5400 : drive ? 3800 : 2600, t);
+    lp.frequency.exponentialRampToValueAtTime(st === 'metal' ? 2000 : 900, t + dur);
     lp.connect(g);
     g.connect(echoSend(ctx, dest, 0.3, 0.32));
+    const vib = st === 'jazz' ? ctx.createOscillator() : null;
+    const vibG = vib ? ctx.createGain() : null;
+    if (vib && vibG) {
+      vib.type = 'sine';
+      vib.frequency.value = 5.4;
+      vibG.gain.value = 6;
+      vib.connect(vibG);
+      vib.start(t);
+      vib.stop(t + dur + 0.05);
+    }
     for (const det of [-9, 9]) {
       const o = ctx.createOscillator();
-      o.type = 'sawtooth';
+      o.type = st === 'metal' ? 'sawtooth' : 'sawtooth';
       o.frequency.value = f;
       o.detune.value = det;
+      if (vibG) vibG.connect(o.detune);
       o.connect(lp);
       o.start(t);
       o.stop(t + dur + 0.04);
     }
     const o2 = ctx.createOscillator();
-    o2.type = 'square';
-    o2.frequency.value = f * 2;
+    o2.type = st === 'metal' ? 'sawtooth' : 'square';
+    o2.frequency.value = st === 'metal' ? f : f * 2;
     const og = ctx.createGain();
-    og.gain.value = 0.05;
+    og.gain.value = st === 'metal' ? 0.12 : 0.05;
     o2.connect(og);
     og.connect(lp);
     o2.start(t);
@@ -1175,16 +1317,27 @@ export class MusicEngine {
     }
   }
 
-  /** Musical answer to a game action — quantized onto the running beat. */
-  action(kind: 'throw' | 'slash' | 'blink' | 'hit' | 'kill' | 'combo' | 'chest' | 'boss') {
-    if (!this.exp) return;
+  /** Switch the musical preference — takes effect on the next step. */
+  setStyle(s: MusicStyle) {
+    if (s === this.style) return;
+    this.style = s;
     const b = this.bus();
-    if (!b || !this.inst || this.stopped || this.paused) return;
-    if (!this.fixed && b.ctx.state !== 'running') return;
+    if (this.inst && b) {
+      this.inst.tone.frequency.setTargetAtTime(STYLE_TONE[s], b.ctx.currentTime, 0.3);
+      this.styleCrackleT = b.ctx.currentTime + 0.2;
+    }
+  }
+
+  /** Musical answer to a game action — quantized onto the running beat. */
+  action(kind: 'throw' | 'slash' | 'blink' | 'hit' | 'kill' | 'combo' | 'chest' | 'boss' | 'portal' | 'death'): boolean {
+    if (!this.exp) return false;
+    const b = this.bus();
+    if (!b || !this.inst || this.stopped || this.paused) return false;
+    if (!this.fixed && b.ctx.state !== 'running') return false;
     const ctx = b.ctx;
     const now = ctx.currentTime;
     const gap = kind === 'hit' ? 0.1 : kind === 'kill' ? 0.12 : kind === 'slash' || kind === 'throw' || kind === 'blink' ? 0.14 : kind === 'combo' ? 0.5 : kind === 'chest' ? 0.3 : 0.6;
-    if (now - (this.lastActionT[kind] ?? -9) < gap) return;
+    if (now - (this.lastActionT[kind] ?? -9) < gap) return true; // experimental owns this sound
     this.lastActionT[kind] = now;
     const inst = this.inst;
     const spb = 60 / inst.def.bpm / 4;
@@ -1192,39 +1345,429 @@ export class MusicEngine {
     const t = Math.max(now + 0.02, Math.ceil((now + 0.02) / spb) * spb);
     const dest = inst.act;
     const root = inst.def.prog[inst.bar % inst.def.prog.length].r;
-    const minor = [0, 3, 5, 7, 10];
+    const st = this.style;
     switch (kind) {
-      case 'throw': // sword airborne — violin arc + a thread of lightning
-        this.actViolin(ctx, dest, t, root + 24 + pick([0, 2, 4]), 0.42, 0.12);
-        this.actZap(ctx, dest, t, 0.18);
+      // throw — hiphop: the sword lands as a DRUM; jazz: violin + ride; metal: scrape + chug
+      case 'throw':
+        if (st === 'hiphop') {
+          this.actSnare(ctx, dest, t, 0.45);
+          this.actHat(ctx, dest, t + 0.03, false, 0.3);
+        } else if (st === 'jazz') {
+          this.actViolin(ctx, dest, t, root + 24 + pick([0, 2, 4]), 0.4, 0.11);
+          this.actRide(ctx, dest, t, 0.22);
+        } else {
+          this.actScrape(ctx, dest, t, 0.3);
+          this.actSaw(ctx, dest, t, root + 12, 0.16, 0.16, true);
+          this.actSaw(ctx, dest, t, root + 19, 0.16, 0.13, true);
+        }
         break;
-      case 'slash': // power-chord pluck
-        this.actPluck(ctx, dest, t, root + 12, 0.12, 0.2);
-        this.actPluck(ctx, dest, t + 0.006, root + 19, 0.09, 0.2);
+      // slash — rimshot / brush / palm-muted power chord
+      case 'slash':
+        if (st === 'hiphop') this.actSnare(ctx, dest, t, 0.34);
+        else if (st === 'jazz') {
+          this.actSnare(ctx, dest, t, 0.16);
+          this.actRide(ctx, dest, t, 0.16);
+        } else {
+          this.actSaw(ctx, dest, t, root + 12, 0.12, 0.18, true);
+          this.actSaw(ctx, dest, t, root + 19, 0.12, 0.14, true);
+        }
         break;
-      case 'blink': { // the signature: lightning strike + violin lift
-        this.actZap(ctx, dest, t, 0.42);
-        this.actGliss(ctx, dest, t, root + 24, root + 36, 0.3, 0.13);
+      // blink — hiphop: the BASS answers; jazz: upright lift + violin; metal: whammy dive
+      case 'blink':
+        if (st === 'hiphop') {
+          this.act808(ctx, dest, t, 140, 42, 0.5, 0.5);
+          this.actZap(ctx, dest, t, 0.12);
+        } else if (st === 'jazz') {
+          this.act808(ctx, dest, t, 55, 98, 0.3, 0.3);
+          this.actGliss(ctx, dest, t, root + 24, root + 36, 0.3, 0.12);
+          this.actZap(ctx, dest, t, 0.14);
+        } else {
+          this.actDive(ctx, dest, t, root + 36, 0.5, 0.3);
+          this.actCrash(ctx, dest, t, 0.26);
+          this.actZap(ctx, dest, t, 0.14);
+        }
         break;
-      }
+      // hit — kick-led per kit
       case 'hit':
-        this.actTom(ctx, dest, t, 150, 0.2);
+        if (st === 'hiphop') this.actKick(ctx, dest, t, 0.42);
+        else if (st === 'jazz') {
+          this.actKick(ctx, dest, t, 0.2);
+          this.actSnare(ctx, dest, t, 0.15);
+        } else {
+          this.actKick(ctx, dest, t, 0.5);
+          this.actHat(ctx, dest, t, false, 0.2);
+        }
         break;
+      // kill — 808 drop / ride+crash / crash + power stab
       case 'kill':
-        this.actTom(ctx, dest, t, 196, 0.26);
-        this.actPluck(ctx, dest, t + 0.02, root + 36, 0.07, 0.3);
+        if (st === 'hiphop') {
+          this.act808(ctx, dest, t, 165, 38, 0.45, 0.5);
+          this.actCrash(ctx, dest, t, 0.22);
+        } else if (st === 'jazz') {
+          this.actCrash(ctx, dest, t, 0.28);
+          this.actRide(ctx, dest, t + 0.04, 0.2);
+        } else {
+          this.actCrash(ctx, dest, t, 0.34);
+          this.actTom(ctx, dest, t, 196, 0.3);
+          this.actSaw(ctx, dest, t, root, 0.3, 0.2, true);
+          this.actSaw(ctx, dest, t, root + 7, 0.3, 0.16, true);
+        }
         break;
+      // combo — scratch stab / walking run / tremolo run
       case 'combo':
-        for (let i = 0; i < 4; i++) this.actPluck(ctx, dest, t + i * 0.055, root + 24 + minor[i], 0.1, 0.26);
+        if (st === 'hiphop') {
+          this.actScratch(ctx, dest, t, 0.34, 0.3);
+          this.actStab(ctx, dest, t + 0.14, root, [0, 3, 7], 0.2, 0.13);
+        } else if (st === 'jazz') {
+          [0, 2, 4, 7].forEach((o, i) => this.actPluck(ctx, dest, t + i * 0.05, root + 24 + o, 0.1, 0.24));
+        } else {
+          for (let i = 0; i < 8; i++) this.actSaw(ctx, dest, t + i * 0.045, root + 12 + (i % 2) * 7, 0.1, 0.14, true);
+        }
         break;
+      // chest — bell+sub / upright arpeggio / pinch harmonic
       case 'chest':
-        [0, 4, 7].forEach((o, i) => this.actPluck(ctx, dest, t + i * 0.06, root + 28 + o, 0.09, 0.3));
+        if (st === 'hiphop') {
+          this.actPluck(ctx, dest, t, root + 36, 0.3, 0.1);
+          this.act808(ctx, dest, t, 70, 48, 0.3, 0.3);
+        } else if (st === 'jazz') {
+          [0, 4, 7].forEach((o, i) => this.actPluck(ctx, dest, t + i * 0.06, root - 12 + o, 0.26, 0.12));
+        } else {
+          this.actSaw(ctx, dest, t, root + 36, 0.22, 0.14, true);
+          this.actCrash(ctx, dest, t, 0.16);
+        }
         break;
+      // boss — airhorn / big-band stab / dive bomb + kick roll
       case 'boss':
-        this.actZap(ctx, dest, t, 0.5);
-        this.actZap(ctx, dest, t + 0.09, 0.3);
-        this.actPluck(ctx, dest, t + 0.03, root, 0.14, 0.34);
+        if (st === 'hiphop') this.actHorn(ctx, dest, t, root + 12);
+        else if (st === 'jazz') {
+          this.actStab(ctx, dest, t, root, [0, 4, 7], 0.3, 0.2);
+          this.actStab(ctx, dest, t + 0.16, root, [0, 4, 7, 11], 0.4, 0.17);
+          this.actCrash(ctx, dest, t, 0.2);
+        } else {
+          this.actDive(ctx, dest, t, root + 36, 0.55, 0.32);
+          for (let i = 0; i < 6; i++) this.actKick(ctx, dest, t + i * 0.07, 0.4);
+          this.actCrash(ctx, dest, t + 0.1, 0.3);
+        }
         break;
+      // portal — sub drop + bell / harp gliss / ringing power chord
+      case 'portal':
+        if (st === 'hiphop') {
+          this.act808(ctx, dest, t, 96, 44, 0.5, 0.45);
+          this.actRide(ctx, dest, t + 0.05, 0.22);
+          this.actPluck(ctx, dest, t + 0.1, root + 36, 0.3, 0.1);
+        } else if (st === 'jazz') {
+          [0, 4, 7, 12, 16].forEach((o, i) => this.actPluck(ctx, dest, t + i * 0.05, root + 24 + o, 0.3, 0.1));
+          this.actRide(ctx, dest, t, 0.24);
+        } else {
+          this.actSaw(ctx, dest, t, root, 0.6, 0.2, true);
+          this.actSaw(ctx, dest, t, root + 7, 0.6, 0.16, true);
+          this.actCrash(ctx, dest, t, 0.3);
+        }
+        break;
+      // death — tape stop / falling violin / feedback die-out
+      case 'death':
+        if (st === 'hiphop') {
+          this.act808(ctx, dest, t, 130, 40, 0.8, 0.42);
+          this.actScratch(ctx, dest, t + 0.1, 0.5, 0.26);
+        } else if (st === 'jazz') {
+          this.actGliss(ctx, dest, t, root + 24, root + 10, 0.7, 0.13);
+          this.actRide(ctx, dest, t, 0.2);
+        } else {
+          this.actDive(ctx, dest, t, root + 36, 0.9, 0.3);
+          this.actCrash(ctx, dest, t, 0.3);
+        }
+        break;
+    }
+    return true;
+  }
+
+  /* ── genre action primitives ── */
+
+  /** One vinyl dust tick — the lofi signature under every preference. */
+  private vinylTick(ctx: AudioContext, dest: GainNode, t: number) {
+    const n = ctx.createBufferSource();
+    n.buffer = whiteNoise(ctx);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = rand(2400, 5200);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(rand(0.012, 0.05), t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + rand(0.01, 0.05));
+    n.connect(hp);
+    hp.connect(g);
+    g.connect(dest);
+    n.start(t, rand(0, 0.5));
+    n.stop(t + 0.06);
+  }
+
+  private actKick(ctx: AudioContext, dest: GainNode, t: number, gain = 0.5) {
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(160, t);
+    o.frequency.exponentialRampToValueAtTime(46, t + 0.09);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+    o.connect(g);
+    g.connect(dest);
+    o.start(t);
+    o.stop(t + 0.26);
+  }
+
+  private actSnare(ctx: AudioContext, dest: GainNode, t: number, gain = 0.4) {
+    const n = ctx.createBufferSource();
+    n.buffer = whiteNoise(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1900;
+    bp.Q.value = 0.9;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+    n.connect(bp);
+    bp.connect(g);
+    g.connect(dest);
+    n.start(t, rand(0, 0.3));
+    n.stop(t + 0.18);
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(210, t);
+    o.frequency.exponentialRampToValueAtTime(150, t + 0.08);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(gain * 0.5, t);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+    o.connect(og);
+    og.connect(dest);
+    o.start(t);
+    o.stop(t + 0.12);
+  }
+
+  private actHat(ctx: AudioContext, dest: GainNode, t: number, open: boolean, gain = 0.3) {
+    const n = ctx.createBufferSource();
+    n.buffer = whiteNoise(ctx);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 7500;
+    const g = ctx.createGain();
+    const dur = open ? 0.3 : 0.05;
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(hp);
+    hp.connect(g);
+    g.connect(dest);
+    n.start(t, rand(0, 0.4));
+    n.stop(t + dur + 0.02);
+  }
+
+  private actCrash(ctx: AudioContext, dest: GainNode, t: number, gain = 0.3) {
+    const n = ctx.createBufferSource();
+    n.buffer = whiteNoise(ctx);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 2800;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
+    n.connect(hp);
+    hp.connect(g);
+    g.connect(dest);
+    n.start(t, rand(0, 0.3));
+    n.stop(t + 0.9);
+  }
+
+  /** 808/sub glide — the hip-hop bass answer. */
+  private act808(ctx: AudioContext, dest: GainNode, t: number, f0: number, f1: number, dur: number, gain = 0.5) {
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.7);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.008);
+    g.gain.setValueAtTime(gain, t + dur * 0.55);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g);
+    g.connect(dest);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
+  /** Saw voice with optional drive and pitch bend — metal chugs, dives, stabs. */
+  private actSaw(ctx: AudioContext, dest: GainNode, t: number, midi: number, dur: number, gain: number, drive = false, bendTo?: number) {
+    const f = midiHz(midi);
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    if (bendTo !== undefined) {
+      o.frequency.setValueAtTime(f, t);
+      o.frequency.exponentialRampToValueAtTime(midiHz(bendTo), t + dur * 0.85);
+    } else {
+      o.frequency.value = f;
+    }
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(drive ? 4200 : 2600, t);
+    lp.frequency.exponentialRampToValueAtTime(drive ? 1400 : 900, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    if (drive) {
+      const ws = ctx.createWaveShaper();
+      ws.curve = this.driveCurve();
+      o.connect(lp);
+      lp.connect(ws);
+      ws.connect(g);
+    } else {
+      o.connect(lp);
+      lp.connect(g);
+    }
+    g.connect(dest);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
+  private driveCurve(): Float32Array<ArrayBuffer> {
+    if (!this._driveCurve) {
+      const n = 1024;
+      const c = new Float32Array(new ArrayBuffer(n * 4));
+      for (let i = 0; i < n; i++) {
+        const x = (i / (n - 1)) * 2 - 1;
+        c[i] = Math.tanh(x * 2.4);
+      }
+      this._driveCurve = c;
+    }
+    return this._driveCurve;
+  }
+  private _driveCurve?: Float32Array<ArrayBuffer>;
+
+  /** Vinyl scratch — band-passed noise wobbling back and forth. */
+  private actScratch(ctx: AudioContext, dest: GainNode, t: number, dur: number, gain: number) {
+    const n = ctx.createBufferSource();
+    n.buffer = whiteNoise(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(700, t);
+    bp.Q.value = 2.2;
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.value = 9;
+    const lf = ctx.createGain();
+    lf.gain.value = 900;
+    lfo.connect(lf);
+    lf.connect(bp.frequency);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.02);
+    g.gain.setValueAtTime(gain, t + dur * 0.7);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(bp);
+    bp.connect(g);
+    g.connect(dest);
+    n.start(t, rand(0, 0.4));
+    lfo.start(t);
+    n.stop(t + dur + 0.03);
+    lfo.stop(t + dur + 0.03);
+  }
+
+  /** Ride cymbal ping — jazz's metallic shimmer. */
+  private actRide(ctx: AudioContext, dest: GainNode, t: number, gain: number) {
+    for (const f of [1180, 2450]) {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(gain * (f > 2000 ? 0.5 : 1), t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+      o.connect(g);
+      g.connect(dest);
+      o.start(t);
+      o.stop(t + 0.55);
+    }
+    const n = ctx.createBufferSource();
+    n.buffer = whiteNoise(ctx);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 6500;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(gain * 0.6, t);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+    n.connect(hp);
+    hp.connect(ng);
+    ng.connect(dest);
+    n.start(t, rand(0, 0.2));
+    n.stop(t + 0.4);
+  }
+
+  /** Brass-ish chord stab — jazz big band and general punches. */
+  private actStab(ctx: AudioContext, dest: GainNode, t: number, root: number, qs: number[], dur: number, gain: number) {
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(2400, t);
+    lp.frequency.exponentialRampToValueAtTime(900, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    lp.connect(g);
+    g.connect(dest);
+    for (const q of qs) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = midiHz(root + q);
+      o.detune.value = rand(-6, 6);
+      o.connect(lp);
+      o.start(t);
+      o.stop(t + dur + 0.04);
+    }
+  }
+
+  /** Pick scrape — noise sweeping up the strings. */
+  private actScrape(ctx: AudioContext, dest: GainNode, t: number, gain: number) {
+    const n = ctx.createBufferSource();
+    n.buffer = whiteNoise(ctx);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(800, t);
+    hp.frequency.exponentialRampToValueAtTime(7000, t + 0.14);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+    n.connect(hp);
+    hp.connect(g);
+    g.connect(dest);
+    n.start(t, rand(0, 0.2));
+    n.stop(t + 0.18);
+  }
+
+  /** Whammy dive — two octaves down with drive. */
+  private actDive(ctx: AudioContext, dest: GainNode, t: number, midi: number, dur: number, gain: number) {
+    this.actSaw(ctx, dest, t, midi, dur, gain, true, midi - 24);
+  }
+
+  /** Hip-hop airhorn — three bent honks. */
+  private actHorn(ctx: AudioContext, dest: GainNode, t: number, midi: number) {
+    for (let i = 0; i < 3; i++) {
+      const t0 = t + i * 0.18;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 4200;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(0.16, t0 + 0.03);
+      g.gain.setValueAtTime(0.16, t0 + 0.11);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.16);
+      lp.connect(g);
+      g.connect(dest);
+      for (const det of [0, 7, 12]) {
+        const o = ctx.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(midiHz(midi + det - 3), t0);
+        o.frequency.exponentialRampToValueAtTime(midiHz(midi + det), t0 + 0.05);
+        o.connect(lp);
+        o.start(t0);
+        o.stop(t0 + 0.18);
+      }
     }
   }
 
@@ -1394,6 +1937,7 @@ export class MusicEngine {
       exp: this.exp,
       phase: this.phase,
       phaseNextT: this.phaseNextT,
+      style: this.style,
     };
   }
 
@@ -1423,15 +1967,17 @@ export class MusicEngine {
  * violin lift and plucks land on the same offline timeline.
  */
 export async function renderActionOffline(
-  kind: 'throw' | 'slash' | 'blink' | 'hit' | 'kill' | 'combo' | 'chest' | 'boss',
+  kind: 'throw' | 'slash' | 'blink' | 'hit' | 'kill' | 'combo' | 'chest' | 'boss' | 'portal' | 'death',
   mode: MusicMode = 'battle',
   seconds = 2,
+  style?: MusicStyle,
 ): Promise<AudioBuffer> {
   const OAC: typeof OfflineAudioContext | undefined =
     typeof OfflineAudioContext !== 'undefined' ? OfflineAudioContext : undefined;
   if (!OAC) throw new Error('no OfflineAudioContext');
   const ctx = new OAC(2, Math.ceil(44100 * seconds), 44100);
   const engine = new MusicEngine(ctx as unknown as AudioContext);
+  if (style) engine.setStyle(style);
   engine.start(mode);
   engine.setExperimental(true);
   engine.debugMuteMusic();
@@ -1441,7 +1987,7 @@ export async function renderActionOffline(
 }
 
 /** Offline QA renderer — pre-schedules `seconds` of a mode for analysis. */
-export async function renderMusicOffline(mode: MusicMode, seconds: number): Promise<AudioBuffer> {
+export async function renderMusicOffline(mode: MusicMode, seconds: number, style?: MusicStyle): Promise<AudioBuffer> {
   const OAC: typeof OfflineAudioContext | undefined =
     typeof OfflineAudioContext !== 'undefined'
       ? OfflineAudioContext
@@ -1450,6 +1996,7 @@ export async function renderMusicOffline(mode: MusicMode, seconds: number): Prom
   if (!OAC) throw new Error('no OfflineAudioContext');
   const ctx = new OAC(2, Math.floor(44100 * seconds), 44100);
   const engine = new MusicEngine(ctx as unknown as AudioContext);
+  if (style) engine.setStyle(style);
   engine.start(mode);
   engine.setIntensity(mode === 'menu' || mode === 'outlands' || mode === 'word' ? 0.6 : 0.85);
   engine.renderOffline(seconds);
