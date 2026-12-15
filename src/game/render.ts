@@ -3132,27 +3132,29 @@ export class Renderer {
       const { x, y } = game.portal;
       ctx.save();
       ctx.translate(x, y);
+      const open = game.portalOpen;
+      const guarded = !open && game.portalGuardId > 0;
+      const gc = open ? '125,255,178' : guarded ? '255,77,109' : '255,209,102';
+      const pc = open ? '#7dffb2' : guarded ? '#ff4d6d' : '#ffd166';
       const pulse = 0.75 + Math.sin(t * 3) * 0.25;
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = pulse;
       const g = ctx.createRadialGradient(0, 0, 6, 0, 0, 80);
-      g.addColorStop(0, 'rgba(125,255,178,0.5)');
-      g.addColorStop(0.5, 'rgba(125,255,178,0.16)');
-      g.addColorStop(1, 'rgba(125,255,178,0)');
+      g.addColorStop(0, `rgba(${gc},0.5)`);
+      g.addColorStop(0.5, `rgba(${gc},0.16)`);
+      g.addColorStop(1, `rgba(${gc},0)`);
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(0, 0, 80, 0, TAU);
       ctx.fill();
       // vertical beam
       const beam = ctx.createLinearGradient(0, -180, 0, 12);
-      beam.addColorStop(0, 'rgba(125,255,178,0)');
-      beam.addColorStop(1, 'rgba(125,255,178,0.32)');
+      beam.addColorStop(0, `rgba(${gc},0)`);
+      beam.addColorStop(1, `rgba(${gc},0.32)`);
       ctx.fillStyle = beam;
       ctx.fillRect(-17, -180, 34, 192);
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
-      const guarded = game.portalGuardId > 0;
-      const pc = guarded ? '#ff4d6d' : '#7dffb2';
       // stone ring base
       ctx.strokeStyle = 'rgba(6,10,24,0.95)';
       ctx.lineWidth = 11;
@@ -3163,7 +3165,7 @@ export class Renderer {
       ctx.strokeStyle = pc;
       ctx.lineWidth = 5;
       for (let i = 0; i < 6; i++) {
-        const a0 = t * (guarded ? 0.4 : 0.9) + (i / 6) * TAU;
+        const a0 = t * (open ? 0.9 : 0.4) + (i / 6) * TAU;
         ctx.beginPath();
         ctx.arc(0, 0, 42, a0, a0 + 0.55);
         ctx.stroke();
@@ -3175,6 +3177,10 @@ export class Renderer {
         ig.addColorStop(0, 'rgba(255,190,200,0.55)');
         ig.addColorStop(0.45, 'rgba(255,77,109,0.3)');
         ig.addColorStop(1, 'rgba(255,77,109,0.05)');
+      } else if (!open) {
+        ig.addColorStop(0, 'rgba(255,236,190,0.6)');
+        ig.addColorStop(0.45, 'rgba(255,209,102,0.32)');
+        ig.addColorStop(1, 'rgba(255,209,102,0.06)');
       } else {
         ig.addColorStop(0, 'rgba(225,255,238,0.9)');
         ig.addColorStop(0.45, 'rgba(125,255,178,0.42)');
@@ -3186,16 +3192,32 @@ export class Renderer {
       ctx.fill();
       // orbiting motes
       for (let i = 0; i < 6; i++) {
-        const a = -t * (guarded ? 0.8 : 1.6) + (i / 6) * TAU;
+        const a = -t * (open ? 1.6 : 0.8) + (i / 6) * TAU;
         const mr = 26 + Math.sin(t * 2 + i) * 6;
-        ctx.fillStyle = guarded ? 'rgba(255,200,210,0.9)' : 'rgba(235,255,244,0.95)';
+        ctx.fillStyle = open ? 'rgba(235,255,244,0.95)' : guarded ? 'rgba(255,200,210,0.9)' : 'rgba(255,233,176,0.95)';
         ctx.beginPath();
         ctx.arc(Math.cos(a) * mr, Math.sin(a) * mr * 0.6, 2.4, 0, TAU);
         ctx.fill();
       }
       ctx.globalCompositeOperation = 'source-over';
+      // kill bar — how many more beasts must fall before the exit opens
+      if (!open) {
+        const need = Math.max(1, game.portalKillsNeed());
+        const k = Math.min(1, game.portalKills / need);
+        const bw = 96;
+        ctx.fillStyle = 'rgba(6,10,24,0.88)';
+        ctx.fillRect(-bw / 2 - 4, -112, bw + 8, 18);
+        ctx.fillStyle = 'rgba(255,209,102,0.22)';
+        ctx.fillRect(-bw / 2, -107, bw, 8);
+        ctx.fillStyle = '#ffd166';
+        ctx.fillRect(-bw / 2, -107, bw * k, 8);
+        ctx.font = 'bold 12px "Chakra Petch", ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#ffe9b0';
+        ctx.fillText(`${game.portalKills} / ${need}`, 0, -116);
+      }
       // marker chevron above (only when open)
-      if (!guarded) {
+      if (open) {
         ctx.globalAlpha = 0.55 + Math.sin(t * 4) * 0.3;
         ctx.fillStyle = '#7dffb2';
         ctx.beginPath();

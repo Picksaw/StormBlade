@@ -1,4 +1,4 @@
-import { sfx } from './audio';
+import { sfx, music } from './audio';
 import { clamp, dist, lerp, rand, randInt, segDist, smooth, TAU } from './core';
 import { coinsForScore } from './meta';
 import { STR, type Lang } from './i18n';
@@ -330,7 +330,7 @@ export interface Hud {
   credits?: number;
   runTime?: number;
   buffs?: Record<string, number>;
-  chest?: { kind: 'buff' | 'sword'; options: string[] } | null;
+  chest?: { kind: 'buff' | 'sword'; options: string[]; tier?: number; now?: Record<string, number>; caps?: Record<string, number> } | null;
   bladeId?: string;
   /** Outlands minimap: world size + normalized-interest blips. */
   map?: {
@@ -618,15 +618,18 @@ export class Game {
   runT = 0;
   buffs: Record<string, number> = {};
   chests: Chest[] = [];
-  chestPick: { kind: 'buff' | 'sword'; options: string[]; tier: number } | null = null;
+  chestPick: { kind: 'buff' | 'sword'; options: string[]; tier: number; now?: Record<string, number>; caps?: Record<string, number> } | null = null;
   survSpawnT = 1.2;
   swordOpens = 0;
   mapTier = 1;
   mapT = 0;
   spawnPhase = 0;
   portal: { x: number; y: number } | null = null;
-  portalT = 0;
   portalGuardId = -1;
+  /** Outlands exit: visible from the first second — sealed behind a kill bar. */
+  portalKills = 0;
+  portalOpen = false;
+  portalGuardScaled = false;
   mapProps: MapProp[] = [];
   bladeId = '';
   siphonTextT = 0;
@@ -763,6 +766,9 @@ export class Game {
     this.swordOpens = 0;
     this.portal = null;
     this.portalGuardId = -1;
+    this.portalKills = 0;
+    this.portalOpen = false;
+    this.portalGuardScaled = false;
     this.bladeId = '';
     this.mapProps = [];
     if (this.mode === 'word') {
@@ -842,9 +848,6 @@ export class Game {
       this.mapTier = 1;
       this.mapT = 0;
       this.spawnPhase = 0;
-      this.portal = null;
-      this.portalT = 360;
-      this.portalGuardId = -1;
       this.bladeId = '';
       this.scorches.length = 0;
       this.auraT = 0;
@@ -855,6 +858,7 @@ export class Game {
       this.onMapChange?.(this.mapSkin);
       this.genMap();
       this.layoutChests();
+      this.spawnOutlandsPortal();
       this.waveBanner = 2.2;
       this.waveBannerText = this.t().outlandsSurvive;
     }
@@ -869,7 +873,7 @@ export class Game {
     const blips: { x: number; y: number; c: string; big?: boolean; me?: boolean }[] = [];
     blips.push({ x: this.px, y: this.py, c: '#79f2ff', big: true, me: true });
     for (const c of this.chests) blips.push({ x: c.x, y: c.y, c: c.kind === 'buff' ? '#ffd166' : '#79f2ff' });
-    if (this.portal) blips.push({ x: this.portal.x, y: this.portal.y, c: this.portalGuardId > 0 ? '#ff4d6d' : '#7dffb2' });
+    if (this.portal) blips.push({ x: this.portal.x, y: this.portal.y, c: this.portalOpen ? '#7dffb2' : '#ffd166' });
     for (const e of this.enemies) {
       if (e.hp <= 0) continue;
       if (e.mini) blips.push({ x: e.x, y: e.y, c: '#ff8a3d' });
@@ -1363,6 +1367,7 @@ export class Game {
     if (e.hp <= 0) this.killEnemy(e);
     else {
       sfx.hit(e.kind === 'brute' || e.kind === 'goliath' || e.kind === 'apex' || isBoss(e.kind) ? 'heavy' : undefined);
+      music.action('hit');
       this.shake(big ? 0.16 : 0.07);
       this.hitStop = Math.max(this.hitStop, big ? 0.035 : 0.018);
     }
@@ -1370,6 +1375,11 @@ export class Game {
 
   killEnemy(e: Enemy) {
     e.hp = 0;
+    // Outlands: every fall feeds the exit's kill bar
+    if (this.mode === 'outlands' && this.portal && !this.portalOpen) {
+      this.portalKills++;
+      if (this.portalKills >= this.portalKillsNeed()) this.openOutlandsPortal();
+    }
     // mechanic-owned minions stagger their boss when destroyed
     if (!isBoss(e.kind)) {
       for (const b of this.enemies) {
@@ -1389,14 +1399,9 @@ export class Game {
     this.comboTimer = 2.6;
     this.bumpStreak();
     if (this.mode === 'outlands' && this.portalGuardId === e.id && this.portal) {
-      // guardian down — the portal unseals
+      // guardian down — the kill bar still rules the seal, but the map notices
       this.portalGuardId = -1;
-      this.waveBanner = 2.4;
-      this.waveBannerText = this.t().portalOpen;
-      this.ring(this.portal.x, this.portal.y, 100, '#7dffb2', 0.8, 4);
-      this.motes(this.portal.x, this.portal.y, 14, '#7dffb2', 100, 6);
-      sfx.wave();
-      sfx.victory();
+      this.ring(this.portal.x, this.portal.y, 100, '#ff4d66', 0.6, 4);
       this.emitHud();
     }
     if (this.mode === 'outlands') {
@@ -1420,6 +1425,7 @@ export class Game {
     const isBossEnemy = isBoss(e.kind);
     const isHeavy = e.kind === 'brute' || e.kind === 'goliath' || e.kind === 'apex' || isBossEnemy;
     sfx.kill(isBossEnemy ? 'boss' : e.kind === 'apex' ? 'apex' : isHeavy ? 'heavy' : undefined);
+    music.action('kill');
     tgHaptic(isHeavy ? 'rigid' : 'light');
     this.shake(isBossEnemy ? 1.0 : e.kind === 'apex' ? 0.75 : isHeavy ? 0.55 : 0.22);
     this.hitStop = Math.max(this.hitStop, isBossEnemy ? 0.18 : e.kind === 'apex' ? 0.12 : isHeavy ? 0.09 : 0.04);
@@ -1642,9 +1648,9 @@ export class Game {
     }
     // Twin Edge blessing: extra blades fan out wider than the triangle's pair
     if (this.mode === 'outlands') {
-      // extras = stacks + 1: first pick (1 stack) → 2 extras = 3 blades total,
-      // and every further Twin Edge stack adds exactly one more sword
-      const twin = this.buffs.twin ? Math.min(this.buffs.twin + 1, 8) : 0;
+      // one stack = one extra sword: a tier-1 first pick adds exactly one blade,
+      // tier-2 adds two — the chest UI spells the count out before you commit
+      const twin = this.buffs.twin ? Math.min(this.buffs.twin, 8) : 0;
       const sideSpeed = 1150;
       const offs = [-0.55, 0.55, -0.85, 0.85, -1.1, 1.1, -1.3, 1.3];
       for (let i = 0; i < twin; i++) {
@@ -1666,6 +1672,7 @@ export class Game {
     const aoe = this.mode === 'rush' ? 0 : this.swordPower.throwAoe ?? 0;
     if (aoe > 0) this.throwBurst(s.x, s.y, aoe);
     sfx.throwSword();
+    music.action('throw');
     tgHaptic('light');
     this.emitHud();
     if (this.hintStage === 0) {
@@ -1781,6 +1788,7 @@ export class Game {
     this.flashColor = '#c9f6ff';
     this.vignettePulse = 1;
     sfx.blink();
+    music.action('blink');
     tgHaptic('medium');
     this.emitHud();
     if (this.hintStage === 1) {
@@ -1822,6 +1830,7 @@ export class Game {
     this.pvx += this.aimX * 130;
     this.pvy += this.aimY * 130;
     sfx.slash();
+    music.action('slash');
     tgHaptic('light');
     this.shake(0.05);
   }
@@ -3255,6 +3264,7 @@ export class Game {
         e.cd = rand(3.2, 2.4);
         this.shake(0.4);
         sfx.hit('heavy');
+        music.action('boss');
       }
     } else {
       this.mechIdle(e, dt);
@@ -3726,6 +3736,7 @@ export class Game {
         e.mechT = 0.9;
         this.shake(0.5);
         sfx.hit('heavy');
+        music.action('boss');
       }
       return;
     }
@@ -5812,6 +5823,7 @@ export class Game {
 
   /** Mini boss: a heavy scaled up — spawned once per minute of the spawn phase. */
   private spawnMiniBoss(phase: number) {
+    music.action('boss');
     if (phase <= 0) return;
     const kind: EnemyKind = phase === 1 ? 'brute' : phase === 2 ? 'goliath' : 'apex';
     const ang = rand(0, TAU);
@@ -5951,6 +5963,7 @@ export class Game {
     if (nextWave !== this.wave) {
       this.wave = nextWave;
       banners.push(this.t().outlandsHour.replace('{m}', String(totalMinute)));
+      music.action('chest');
     }
     // spawn phase resets per map — and every phase minute spawns a mini boss
     if (spawnPhase !== this.spawnPhase) {
@@ -5989,10 +6002,18 @@ export class Game {
       if (dist(c.x, c.y, this.px, this.py) >= 52) continue;
       if (this.credits >= c.cost) {
         this.credits -= c.cost;
-        this.chestPick = { kind: c.kind, options: this.pickChestOptions(c.kind), tier: c.kind === 'buff' ? c.tier : 0 };
+        const opts = this.pickChestOptions(c.kind);
+        this.chestPick = {
+          kind: c.kind,
+          options: opts,
+          tier: c.kind === 'buff' ? c.tier : 0,
+          now: c.kind === 'buff' ? Object.fromEntries(opts.map((o) => [o, this.buffs[o] ?? 0])) : undefined,
+          caps: c.kind === 'buff' ? { ...BUFF_CAPS } : undefined,
+        };
         this.chests.splice(this.chests.indexOf(c), 1);
         this.timeScale = 0;
         sfx.pickup();
+        music.action('chest');
         this.emitHud();
       } else if (this.chestNagT <= 0) {
         this.chestNagT = 2;
@@ -6001,48 +6022,70 @@ export class Game {
       break;
     }
 
-    // portal to the next map — 60s in, but sealed until its guardian dies
-    if (!this.portal) {
-      this.portalT -= dt;
-      if (this.portalT <= 0) {
-        const ang = rand(0, TAU);
-        const d0 = Math.min(this.viewW, this.viewH) * 0.62;
-        this.portal = {
-          x: clamp(this.px + Math.cos(ang) * d0, 90, this.W - 90),
-          y: clamp(this.py + Math.sin(ang) * d0, 90, this.H - 90),
-        };
-        // guardian scales to THIS player: sword power already feeds boss HP,
-        // blessings and map tier stack on top — buffs are what melt it
-        const guardians: EnemyKind[] = ['boss_warden', 'boss_gargoyle', 'boss_serpent', 'boss_colossus', 'boss_sovereign'];
-        const gk = guardians[(this.mapTier - 1) % guardians.length];
-        this.spawnEnemy(gk, clamp(this.portal.x + rand(-80, 80), 70, this.W - 70), clamp(this.portal.y + rand(-80, 80), 70, this.H - 70));
-        const ge = this.enemies[this.enemies.length - 1];
-        const stacks = Object.values(this.buffs).reduce((a, b) => a + b, 0);
-        const extra = (1 + 0.1 * stacks) * (1 + 0.4 * (this.mapTier - 1));
-        ge.maxHp = Math.round(ge.maxHp * extra);
-        ge.hp = ge.maxHp;
-        ge.score = Math.round(ge.score * 2);
-        // boss damage vs the player: always felt (≥30% max HP), never a
-        // one-shot (≤55% — two clean hits at most), whatever was upgraded
-        ge.dmg = clamp(ge.dmg, this.maxHp * 0.3, this.maxHp * 0.55);
-        this.portalGuardId = ge.id;
-        this.waveBanner = 2.4;
-        this.waveBannerText = this.t().portalGuard;
-        this.ring(this.portal.x, this.portal.y, 90, '#ff4d6d', 0.7, 4);
-        sfx.wave();
-        this.emitHud();
-      }
-    } else {
+    // exit portal — on the map from the first second, gated by the kill bar
+    if (this.portal) {
       const guardAlive = this.portalGuardId > 0 && this.enemies.some((e) => e.id === this.portalGuardId && e.hp > 0);
-      if (guardAlive) {
-        if (dist(this.portal.x, this.portal.y, this.px, this.py) < 70 && this.chestNagT <= 0) {
+      // the guardian only scales the first time the player comes near it,
+      // so it always faces THIS player's sword power + blessings + map tier
+      if (guardAlive && !this.portalGuardScaled && dist(this.portal.x, this.portal.y, this.px, this.py) < Math.max(this.viewW, this.viewH) * 0.85) {
+        this.portalGuardScaled = true;
+        const ge = this.enemies.find((e) => e.id === this.portalGuardId);
+        if (ge) {
+          const stacks = Object.values(this.buffs).reduce((a, b) => a + b, 0);
+          const extra = (1 + 0.1 * stacks) * (1 + 0.4 * (this.mapTier - 1));
+          ge.maxHp = Math.round(ge.maxHp * extra);
+          ge.hp = ge.maxHp;
+        }
+      }
+      if (!this.portalOpen) {
+        if (guardAlive && dist(this.portal.x, this.portal.y, this.px, this.py) < 70 && this.chestNagT <= 0) {
           this.chestNagT = 2;
-          this.text(this.portal.x, this.portal.y - 60, this.t().guardianNag, '#ff4d6d', 17);
+          this.text(this.portal.x, this.portal.y - 60, `${this.portalKills}/${this.portalKillsNeed()}`, '#ffd166', 17);
         }
       } else if (dist(this.portal.x, this.portal.y, this.px, this.py) < 46) {
         this.portalEnter();
       }
     }
+  }
+
+  /** How many beasts must fall before the exit unseals (per map tier). */
+  portalKillsNeed() {
+    return 20 + 10 * (this.mapTier - 1);
+  }
+
+  /** The exit exists from the first second: portal + its guardian, kill-gated. */
+  private spawnOutlandsPortal() {
+    const ang = rand(0, TAU);
+    const d0 = Math.min(this.viewW, this.viewH) * 0.62;
+    this.portal = {
+      x: clamp(this.px + Math.cos(ang) * d0, 90, this.W - 90),
+      y: clamp(this.py + Math.sin(ang) * d0, 90, this.H - 90),
+    };
+    this.portalKills = 0;
+    this.portalOpen = false;
+    this.portalGuardId = -1;
+    this.portalGuardScaled = false;
+    const guardians: EnemyKind[] = ['boss_warden', 'boss_gargoyle', 'boss_serpent', 'boss_colossus', 'boss_sovereign'];
+    const gk = guardians[(this.mapTier - 1) % guardians.length];
+    this.spawnEnemy(gk, clamp(this.portal.x + rand(-80, 80), 70, this.W - 70), clamp(this.portal.y + rand(-80, 80), 70, this.H - 70));
+    const ge = this.enemies[this.enemies.length - 1];
+    ge.score = Math.round(ge.score * 2);
+    // boss damage vs the player: always felt (≥30% max HP), never a one-shot
+    ge.dmg = clamp(ge.dmg, this.maxHp * 0.3, this.maxHp * 0.55);
+    this.portalGuardId = ge.id;
+  }
+
+  /** Enough beasts fell — the exit rips open. */
+  private openOutlandsPortal() {
+    if (this.portalOpen || !this.portal) return;
+    this.portalOpen = true;
+    this.waveBanner = 2.4;
+    this.waveBannerText = this.t().portalOpen;
+    this.ring(this.portal.x, this.portal.y, 100, '#7dffb2', 0.8, 4);
+    this.motes(this.portal.x, this.portal.y, 14, '#7dffb2', 100, 6);
+    sfx.wave();
+    sfx.victory();
+    this.emitHud();
   }
 
   /** Step into the portal: next map, credits reset, spawn phase restarts —
@@ -6064,9 +6107,6 @@ export class Game {
     this.mapT = 0;
     this.spawnPhase = 0;
     this.survSpawnT = 1.2;
-    this.portal = null;
-    this.portalT = 360;
-    this.portalGuardId = -1;
     this.px = this.W / 2;
     this.py = this.H / 2;
     this.pvx = this.pvy = 0;
@@ -6074,6 +6114,7 @@ export class Game {
     this.auraT = 0;
     this.scorchT = 0;
     this.layoutChests();
+    this.spawnOutlandsPortal();
     this.waveBanner = 2.4;
     this.waveBannerText = this.t().mapLabel.replace('{n}', String(this.mapTier));
     this.shake(0.6);
@@ -6189,6 +6230,14 @@ export class Game {
   /** Apply the picked chest choice; unfreezes the world. */
   chooseChest(i: number) {
     if (!this.chestPick) return;
+    if (i < 0) {
+      // "keep current sword" — close the choice without swapping blades
+      this.chestPick = null;
+      this.timeScale = 1;
+      this.emitHud();
+      sfx.ui('back');
+      return;
+    }
     const id = this.chestPick.options[i];
     if (id === undefined) return;
     if (this.chestPick.kind === 'buff') {
@@ -6222,7 +6271,7 @@ export class Game {
       this.sw.maxDist = this.baseReach() * (this.swordPower.reach ?? 1) * this.reachMul();
     }
     const labels = this.t() as unknown as Record<string, string>;
-    this.text(this.px, this.py - 56, labels[`outB_${id}`] ?? id, '#ffd166', 18);
+    this.text(this.px, this.py - 56, `${labels[`outB_${id}`] ?? id} +${granted} · ${this.buffs[id]}/${cap}`, '#ffd166', 18);
     this.ring(this.px, this.py, 70, '#ffd166', 0.5, 3);
     sfx.heal();
   }

@@ -8,7 +8,7 @@
  *   2. camera follows the player and clamps inside the world
  *   3. director spawns ring mobs; pool unlocks by minute
  *   4. minute ramp (wave = minute+1) + hour banner
- *   5. per-minute mini boss + guardian-gated portal + danger ramp
+ *   5. per-minute mini boss + kill-gated portal (visible from the start) + danger ramp
  *   6. kill bounties feed credits
  *   7. chest opens on proximity, freezes the sim, choice applies + unfreezes
  *   8. sword chest applies a blade; blessing effects hit combat numbers
@@ -203,31 +203,36 @@ t('every spawn-phase minute spawns a scaled mini boss', () => {
   const plainBrute = plain.enemies[plain.enemies.length - 1];
   assert.ok(heavy.maxHp > plainBrute.maxHp * 2, `mini hp ${heavy.maxHp} vs plain ${plainBrute.maxHp}`);
 });
-t('portal spawns WITH a guardian — walking in before the kill does nothing', () => {
+t('portal exists from the start with its guardian — the kill bar gates entry', () => {
   const g = freshOutlands();
-  g.portalT = 0.01;
+  g.spawnOutlandsPortal(); // helper cleared the world — lay the exit down fresh
   step(g, 2);
-  assert.ok(g.portal, 'portal missing');
+  assert.ok(g.portal, 'portal missing from the start');
+  assert.ok(!g.portalOpen, 'seal must start closed');
+  assert.strictEqual(g.portalKills, 0, 'kill bar starts empty');
   assert.ok(g.portalGuardId > 0, 'guardian id missing');
   const guard = g.enemies.find((e) => e.id === g.portalGuardId);
   assert.ok(guard && String(guard.kind).startsWith('boss_'), 'guardian must be a boss');
   g.px = g.portal.x;
   g.py = g.portal.y;
   step(g, 2);
-  assert.strictEqual(g.mapTier, 1, 'must not enter while guardian lives');
+  assert.strictEqual(g.mapTier, 1, 'must not enter before the kill bar fills');
   assert.ok(g.portal, 'portal must stay');
 });
-t('killing the guardian unseals it; entering resets credits + spawn phase', () => {
+t('filling the kill bar opens the exit; entering spins up the next map', () => {
   const g = freshOutlands();
-  g.portalT = 0.01;
+  g.spawnOutlandsPortal();
   step(g, 2);
-  const guard = g.enemies.find((e) => e.id === g.portalGuardId);
   g.credits = 137;
   g.mapT = 130;
   g.spawnPhase = 2;
   const prevSkin = g.mapSkin.id;
-  g.killEnemy(guard);
-  assert.strictEqual(g.portalGuardId, -1, 'guardian flag not cleared');
+  const need = g.portalKillsNeed();
+  for (let i = 0; i < need; i++) {
+    g.spawnEnemy('snapper', 100, 100);
+    g.killEnemy(g.enemies[g.enemies.length - 1]);
+  }
+  assert.ok(g.portalOpen, 'kill bar full → portal opens');
   g.spawnEnemy('snapper', 100, 100);
   g.dropChest('buff');
   g.px = g.portal.x;
@@ -238,9 +243,12 @@ t('killing the guardian unseals it; entering resets credits + spawn phase', () =
   assert.strictEqual(g.credits, 0, 'credits must reset');
   assert.strictEqual(g.spawnPhase, 0, 'spawn phase must restart');
   assert.strictEqual(g.mapT, 0, 'map timer must restart');
-  assert.strictEqual(g.portal, null, 'portal consumed');
-  assert.strictEqual(g.portalT, 360, 'next guardian timer reset');
-  assert.strictEqual(g.enemies.length, 0, 'area cleared on transition');
+  assert.ok(g.portal, 'next map gets its portal from the start');
+  assert.ok(!g.portalOpen, 'next portal starts sealed');
+  assert.strictEqual(g.portalKills, 0, 'kill bar restarts');
+  assert.ok(g.portalGuardId > 0, 'next guardian spawned');
+  assert.strictEqual(g.enemies.length, 1, 'only the fresh guardian remains');
+  assert.ok(String(g.enemies[0].kind).startsWith('boss_'), 'remaining enemy must be the guardian');
   // old-map chests are replaced by the new map's own budget (map 2: 5/4/3or5+2)
   const t1n = g.chests.filter((c) => c.kind === 'buff' && c.tier === 1).length;
   const sn = g.chests.filter((c) => c.kind === 'sword').length;
@@ -249,19 +257,20 @@ t('killing the guardian unseals it; entering resets credits + spawn phase', () =
 });
 t('guardian HP scales to the player buffs', () => {
   const bare = freshOutlands();
-  bare.portalT = 0.01;
-  step(bare, 2);
+  bare.spawnOutlandsPortal();
+  step(bare, 2); // first approach scales the guardian
   const bareHp = bare.enemies.find((e) => e.id === bare.portalGuardId).maxHp;
   const stacked = freshOutlands();
   stacked.buffs = { atkSpd: 5, might: 4, twin: 3, venom: 5, siphon: 4 };
-  stacked.portalT = 0.01;
+  stacked.spawnOutlandsPortal();
   step(stacked, 2);
   const stackedHp = stacked.enemies.find((e) => e.id === stacked.portalGuardId).maxHp;
   assert.ok(stackedHp > bareHp, `buffed guardian ${stackedHp} must out-scale bare ${bareHp}`);
 });
 t('map opens with its full chest budget — pre-placed, never re-spawned', () => {
   const g = freshOutlands();
-  assert.strictEqual(g.portalT, 360, 'guardian arrives at minute 6');
+  assert.ok(g.portal, 'portal exists from the start');
+  assert.ok(g.portalGuardId > 0, 'guardian accompanies it from the start');
   const buffs = g.chests.filter((c) => c.kind === 'buff');
   const swords = g.chests.filter((c) => c.kind === 'sword');
   const t1 = buffs.filter((c) => c.tier === 1).length;
@@ -376,7 +385,7 @@ console.log('chests:');
 t('boss hits live in the [30%, 55%] max-HP bracket — felt, never one-shot', () => {
   const g = freshOutlands();
   g.maxHp = g.hp = 100;
-  g.portalT = 0.01;
+  g.spawnOutlandsPortal();
   step(g, 2);
   const ge = g.enemies.find((e) => e.id === g.portalGuardId);
   assert.ok(ge, 'guardian spawned');
@@ -385,7 +394,7 @@ t('boss hits live in the [30%, 55%] max-HP bracket — felt, never one-shot', ()
   const h = freshOutlands();
   h.maxHp = h.hp = 2000;
   h.buffs = { fortitude: 3, armor: 5 };
-  h.portalT = 0.01;
+  h.spawnOutlandsPortal();
   step(h, 2);
   const he = h.enemies.find((e) => e.id === h.portalGuardId);
   assert.ok(he.dmg >= 600 && he.dmg <= 1100.001, `scaled guardian dmg ${he.dmg}`);
@@ -448,6 +457,38 @@ t('sword chest applies a blade from the 3 suggestions', () => {
   assert.strictEqual(g.chestPick, null);
   assert.strictEqual(g.timeScale, 1);
 });
+t('buff choice carries live totals (now/caps); sword choice offers keep-current', () => {
+  const g = freshOutlands();
+  g.credits = 999;
+  // buff pick: the UI must be able to say "how much you already have"
+  g.dropChest('buff');
+  const bc = g.chests[g.chests.length - 1];
+  bc.x = g.px;
+  bc.y = g.py;
+  step(g, 1);
+  assert.ok(g.chestPick && g.chestPick.kind === 'buff', 'buff pick must open');
+  assert.ok(g.chestPick.now && g.chestPick.caps, 'live totals must ride the pick');
+  const opt = g.chestPick.options[0];
+  assert.strictEqual(g.chestPick.now[opt], g.buffs[opt] ?? 0, 'now must mirror current stacks');
+  assert.ok(g.chestPick.caps[opt] >= (g.chestPick.now[opt] ?? 0), 'cap must cover current');
+  g.chooseChest(0);
+  assert.strictEqual(g.chestPick, null, 'applied pick closes');
+  assert.strictEqual(g.timeScale, 1, 'world unfreezes');
+  // sword pick: keep-current closes the choice without swapping blades
+  g.dropChest('sword');
+  const sc = g.chests[g.chests.length - 1];
+  sc.x = g.px;
+  sc.y = g.py;
+  step(g, 1);
+  assert.ok(g.chestPick && g.chestPick.kind === 'sword', 'sword pick must open');
+  const bladeBefore = g.blade;
+  const idBefore = g.bladeId;
+  g.chooseChest(-1);
+  assert.strictEqual(g.chestPick, null, 'keep-current closes the pick');
+  assert.strictEqual(g.timeScale, 1, 'world unfreezes');
+  assert.strictEqual(g.blade, bladeBefore, 'blade object untouched');
+  assert.strictEqual(g.bladeId, idBefore, 'blade id untouched');
+});
 t('sword boxes start low-tier and improve every 2 minutes', () => {
   const g = freshOutlands();
   const capOf = (minute) => [180, 320, 550, 850, Infinity][Math.min(4, Math.floor(minute / 2))];
@@ -495,18 +536,18 @@ t('picking Twin Edge ADDS blades instead of removing them', () => {
   const g = freshOutlands();
   g.throwSword();
   const before = g.sideSwords.length; // 0
-  g.chestPick = { kind: 'buff', options: ['twin'], tier: 1 }; // grants 2 stacks
+  g.chestPick = { kind: 'buff', options: ['twin'], tier: 1 }; // grants 1 stack
   g.chooseChest(0);
   g.sw.state = 'held';
   g.throwSword();
   assert.ok(g.sideSwords.length > before, `went ${before} → ${g.sideSwords.length}`);
-  assert.strictEqual(g.sideSwords.length, 2, 'tier-1 Twin Edge = 2 extra blades');
+  assert.strictEqual(g.sideSwords.length, 1, 'tier-1 Twin Edge = exactly 1 extra blade');
   // deep into the cap: every fan slot must still produce a finite vector
   const full = freshOutlands();
   full.buffs.twin = 7;
   full.throwSword();
-  assert.strictEqual(full.sideSwords.length, 8);
-  assert.ok(full.sideSwords.every((s) => Number.isFinite(s.vx) && Number.isFinite(s.vy)), 'all 8 finite');
+  assert.strictEqual(full.sideSwords.length, 7, 'one blade per stack, capped at 7');
+  assert.ok(full.sideSwords.every((s) => Number.isFinite(s.vx) && Number.isFinite(s.vy)), 'all 7 finite');
 });
 t('Fortitude cannot farm max HP once capped', () => {
   const g = freshOutlands();
@@ -543,7 +584,7 @@ t('Twin Edge throws extra swords', () => {
   const g = freshOutlands();
   g.buffs.twin = 2;
   g.throwSword();
-  assert.strictEqual(g.sideSwords.length, 3, 'stacks+1 side blades');
+  assert.strictEqual(g.sideSwords.length, 2, 'one side blade per Twin Edge stack');
 });
 t('Rift Step recharges blink faster', () => {
   const a = freshOutlands();
@@ -630,7 +671,7 @@ t('Twin Edge adds one sword per stack — up to 8 extras', () => {
   const g = freshOutlands();
   g.buffs.twin = 6;
   g.throwSword();
-  assert.strictEqual(g.sideSwords.length, 7, 'stacks+1 = seven side blades');
+  assert.strictEqual(g.sideSwords.length, 6, 'six stacks → six side blades');
   const capped = freshOutlands();
   capped.buffs.twin = 99;
   capped.throwSword();
@@ -777,7 +818,7 @@ t('HUD carries a minimap with chests, portal, bosses, player', () => {
   let hud = null;
   g.onHud = (h) => { hud = h; };
   g.dropChest('buff');
-  g.portalT = 0.01;
+  g.spawnOutlandsPortal();
   step(g, 2);
   g.emitHud();
   assert.ok(hud.map, 'minimap missing');

@@ -71,6 +71,7 @@ export type UserSettings = {
   reduceMotion: boolean; // DOM animations off + thinned game FX
   minimap: boolean;     // outlands minimap
   camSmooth: number;    // 0 = hard-follow camera, 1 = eased teleports
+  audioSystem: 'classic' | 'experimental'; // classic = the shipped engine (default)
 };
 const SETTINGS_KEY = 'stormblade.settings.v1';
 const DEFAULT_SETTINGS: UserSettings = {
@@ -82,6 +83,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   reduceMotion: false,
   minimap: true,
   camSmooth: 0.5,
+  audioSystem: 'classic',
 };
 function loadSettings(): UserSettings {
   try {
@@ -97,6 +99,7 @@ function loadSettings(): UserSettings {
       reduceMotion: parsed.reduceMotion === true,
       minimap: parsed.minimap !== false,
       camSmooth: clamp(Number(parsed.camSmooth ?? 0.5), 0, 1),
+      audioSystem: parsed.audioSystem === 'experimental' ? 'experimental' : 'classic',
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -568,6 +571,11 @@ export default function App() {
     applyVolumes();
   }, [applyVolumes, settings.masterVol, settings.musicVol, settings.sfxVol]);
 
+  // classic stays the default; experimental is opt-in per the settings screen
+  useEffect(() => {
+    music.setExperimental(settings.audioSystem === 'experimental');
+  }, [settings.audioSystem]);
+
   // the main menu carries its own theme from the moment the page wakes
   useEffect(() => {
     music.start('menu');
@@ -701,7 +709,10 @@ export default function App() {
     game.speedMult = bootHero.speedMult;
 
     game.onMapChange = (ms) => renderer.setMap(ms);
-    game.onCombo = (lvl) => sfx.combo(lvl);
+    game.onCombo = (lvl) => {
+      sfx.combo(lvl);
+      music.action('combo');
+    };
     game.onBladeChange = () => {
       /* blade visuals read straight from game.rushBlade each frame */
     };

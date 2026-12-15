@@ -1899,6 +1899,7 @@ export type UserSettings = {
   reduceMotion: boolean;
   minimap: boolean;
   camSmooth: number;
+  audioSystem: 'classic' | 'experimental';
 };
 
 export function SettingsScreen({
@@ -1980,6 +1981,7 @@ export function SettingsScreen({
           {slider(t.setMasterVol, settings.masterVol, 0, 1, (v) => onChange({ masterVol: v }))}
           {slider(t.setMusicVol, settings.musicVol, 0, 1, (v) => onChange({ musicVol: v }))}
           {slider(t.setSfxVol, settings.sfxVol, 0, 1, (v) => onChange({ sfxVol: v }))}
+          {toggle(t.setAudioExp, settings.audioSystem === 'experimental', (v) => onChange({ audioSystem: v ? 'experimental' : 'classic' }))}
           {toggle(t.setShake, settings.shake, (v) => onChange({ shake: v }))}
           {toggle(t.setReduceMotion, settings.reduceMotion, (v) => onChange({ reduceMotion: v }))}
           {toggle(t.setMinimap, settings.minimap, (v) => onChange({ minimap: v }))}
@@ -2000,13 +2002,33 @@ export function SettingsScreen({
 
 /* ---------------------------------------------------------- chest choice */
 
-/** Outlands chest: pick 1 of 3 blessings (or blades). Freezes the world. */
+/** Live totals for the numeric blessings — "how much do I already have". */
+function buffNowLine(t: Record<string, string>, id: string, n: number, c: number): string | null {
+  const f = (k: string, v: string | number) =>
+    (t[k] ?? '').replace('{v}', String(v)).replace('{n}', String(n)).replace('{c}', String(c));
+  switch (id) {
+    case 'siphon': return f('nowSiphon', n * 8);
+    case 'might': return f('nowMight', n * 15);
+    case 'crit': return f('nowCrit', n * 7);
+    case 'armor': return f('nowArmor', n * 8);
+    case 'fortitude': return f('nowHp', n * 25);
+    case 'atkSpd': return f('nowAtkSpd', Math.round((1 - Math.pow(0.85, n)) * 100));
+    case 'rift': return f('nowRift', Math.round((1 - Math.pow(0.75, n)) * 100));
+    case 'throwSpeed': return f('nowThrow', n * 12);
+    case 'swiftness': return f('nowSwift', n * 8);
+    case 'reach': return f('nowReach', n * 8);
+    case 'twin': return f('nowTwin', n);
+    default: return c > 0 ? f('nowStacks', n) : null;
+  }
+}
+
+/** Outlands chest: pick 1 of 3 blessings (or blades) — or keep what you hold. Freezes the world. */
 export function ChestOverlay({
   chest,
   lang,
   onPick,
 }: {
-  chest: { kind: 'buff' | 'sword'; options: string[] };
+  chest: { kind: 'buff' | 'sword'; options: string[]; tier?: number; now?: Record<string, number>; caps?: Record<string, number> };
   lang: Lang;
   onPick: (i: number) => void;
 }) {
@@ -2033,6 +2055,15 @@ export function ChestOverlay({
                 <>
                   <div className="text-sm font-bold text-amber-200">{labels[`outB_${id}`] ?? id}</div>
                   <div className="text-[11px] text-slate-400">{labels[`outB_${id}D`] ?? ''}</div>
+                  {(() => {
+                    const line = buffNowLine(labels, id, chest.now?.[id] ?? 0, chest.caps?.[id] ?? 0);
+                    return line ? <div className="mt-0.5 text-[11px] font-semibold text-emerald-300/90">{line}</div> : null;
+                  })()}
+                  {id === 'twin' && chest.tier ? (
+                    <div className="mt-0.5 text-[11px] font-semibold text-cyan-300/90">
+                      {(labels.twinPick ?? '').replace('{g}', String([1, 2, 4][Math.min(2, Math.max(0, chest.tier - 1))]))}
+                    </div>
+                  ) : null}
                 </>
               ) : (() => {
                 const sk = SWORD_SKINS.find((x) => x.id === id);
@@ -2066,6 +2097,19 @@ export function ChestOverlay({
             </button>
           ))}
         </div>
+        {chest.kind === 'sword' && (
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              onPick(-1);
+            }}
+            className="mt-2 w-full rounded-lg border border-white/12 bg-white/[0.03] px-4 py-2.5 text-center text-[12px] font-bold tracking-wide text-slate-300 transition hover:border-slate-300/60 hover:bg-white/[0.06] active:scale-[0.98]"
+          >
+            {t.keepSword}
+          </button>
+        )}
       </div>
     </div>
   );
