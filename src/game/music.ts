@@ -148,12 +148,23 @@ const STYLE_DRUMS: Record<MusicStyle, { kick: Pat[]; snare: Pat[]; hats: Pat[] }
       bar([12, 13, 14, 15]),
     ],
   },
-  // drift phonk: sparse hard kick under sliding 808s, half-time snare,
-  // dense hats with a roll every fourth bar
+  // drift phonk: sparse hard kick under sliding 808s, half-time snare —
+  // an 8-bar developed form (A A' B A'') so the loop grows instead of repeating
   phonk: {
-    kick: [bar([0, 10]), bar([0, 6, 10])],
-    snare: [bar([8]), bar([8, 15])],
-    hats: [bar(hats16), bar([0, 2, 4, 5, 6, 8, 10, 12, 13, 14, 15])],
+    kick: [
+      bar([0, 10]), bar([0, 6, 10]), bar([0, 10, 13]), bar([0, 6, 10]),
+      bar([0, 10]), bar([0, 6, 10, 14]), bar([0, 4, 10]), bar([0, 6, 10]),
+    ],
+    snare: [
+      bar([8]), bar([8, 15]), bar([8]), bar([8]),
+      bar([8]), bar([8, 15]), bar([8, 12]), bar([8, 14, 15]),
+    ],
+    hats: [
+      bar(hats16), bar([0, 2, 4, 5, 6, 8, 10, 12, 13, 14, 15]),
+      bar([0, 2, 4, 6, 8, 10, 12, 14]), bar(hats16),
+      bar(hats16), bar([0, 2, 4, 5, 6, 8, 10, 12, 14]),
+      bar([0, 4, 8, 12]), bar([0, 2, 4, 6, 8, 10, 12, 13, 14, 15]),
+    ],
   },
 };
 
@@ -175,34 +186,39 @@ const STYLE_BOSS_DRUMS: Record<MusicStyle, { kick: Pat[]; snare: Pat[]; hats: Pa
     snare: [bar([4, 12, 14]), bar([4, 10, 12, 15])],
     hats: [bar([4, 12]), bar([4, 12])],
   },
-  // blast-beat Phrygian 8-bar form: stomp, stop, fill
+  // Doom-weight boss form — driving push, half-time stomp, gallop, STOP, fill.
+  // (Deliberately NOT a blast-beat wall: drama comes from stops and motif.)
   metal: {
     kick: [
-      bar(hats16), bar(hats16),
-      bar([0, 2, 4, 6, 8, 10, 12, 14]), bar([0, 2, 4, 6, 8, 10, 12, 14]),
-      bar(hats16), bar([0, 8]),                  // half-time stomp
-      bar([0]),                                  // stop
-      bar([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]),
+      bar([0, 2, 4, 6, 7, 8, 10, 12, 14, 15]),    // pushing double-kick drive
+      bar([0, 2, 4, 6, 8, 10, 11, 12, 14]),
+      bar([0, 6]),                                 // half-time stomp
+      bar([0, 3, 10]),                             // stomp answer
+      bar([0, 2, 3, 6, 7, 8, 10, 11, 12, 14, 15]), // gallop
+      bar([0, 2, 3, 6, 8, 10, 12, 14, 15]),
+      bar([0]),                                    // the STOP — band cuts
+      bar([0, 4, 8, 12]),                          // fill rebuild
     ],
     snare: [
+      bar([4, 12]), bar([4, 12, 14]),
+      bar([8]), bar([8, 15]),
       bar([4, 12]), bar([4, 12, 13, 14, 15]),
-      bar([4, 12]), bar([4, 12]),
-      bar([4, 12]), bar([8]),
-      bar([]),
-      bar([8, 10, 12, 13, 14, 15]),
+      bar([]),                                     // silence through the stop
+      bar([12, 13, 14, 15]),
     ],
     hats: [
-      bar(hats16), bar(hats16), bar(hats16), bar(hats16),
-      bar(hats16), bar([0, 8]),
+      bar([0, 2, 4, 6, 8, 10, 12, 14]), bar([0, 2, 4, 6, 8, 10, 12, 14]),
+      bar([0, 8]), bar([0, 8]),
+      bar([0, 2, 4, 6, 8, 10, 12, 14]), bar([0, 2, 4, 6, 8, 10, 12, 14]),
       bar([]),
-      bar(hats16),
+      bar([12, 13, 14, 15]),
     ],
   },
-  // phonk boss: harder808 pockets, crushed half-time snare, non-stop hats
+  // phonk boss: harder808 pockets, crushed half-time snare — 4-bar form
   phonk: {
-    kick: [bar([0, 6, 10]), bar([0, 3, 6, 10, 14])],
-    snare: [bar([8]), bar([8, 12, 14])],
-    hats: [bar(hats16), bar(hats16)],
+    kick: [bar([0, 6, 10]), bar([0, 3, 6, 10, 14]), bar([0, 6, 10, 13]), bar([0, 3, 6, 10])],
+    snare: [bar([8]), bar([8, 12, 14]), bar([8]), bar([8, 12, 15])],
+    hats: [bar(hats16), bar([0, 2, 4, 6, 8, 10, 12, 14]), bar(hats16), bar([0, 4, 8, 10, 12, 14])],
   },
 };
 
@@ -220,15 +236,24 @@ const STYLE_BASS: Record<MusicStyle, Pat[]> = {
     vbar([[0, 0], [4, 3], [8, 5], [12, 6]]),
     vbar([[0, 5], [4, 4], [8, 2], [12, 11]]),
   ],
-  // palm-muted gallop — the metal heartbeat (1-2-3, 1-2-3, 1-2-3, 1-2-3)
+  // palm-muted gallop — the metal heartbeat; 8-bar form with a real
+  // breakdown rest so the stop actually stops
   metal: [
     vbar([[0, 0], [2, 0], [3, 0], [4, 0], [6, 0], [7, 0], [8, 0], [10, 0], [11, 0], [12, 0], [14, 7], [15, 7]]),
     vbar([[0, 0], [2, 0], [3, 0], [4, 0], [6, 0], [7, 0], [8, 0], [10, 7], [11, 7], [12, 0], [14, 0], [15, 0]]),
+    vbar([[0, 0], [2, 0], [3, 0], [4, 0], [6, 0], [7, 0], [8, 0], [10, 0], [11, 0], [12, 0], [14, 7], [15, 7]]),
+    vbar([[0, 0], [2, 0], [4, 0], [6, 0], [8, 0], [10, 0], [11, 0], [12, 0], [14, 0]]),
+    vbar([[0, 0], [2, 0], [3, 0], [4, 0], [6, 0], [7, 0], [8, 0], [10, 0], [11, 0], [12, 0], [14, 7], [15, 7]]),
+    vbar([[0, 0], [2, 0], [3, 0], [6, 0], [7, 0], [8, 0], [10, 7], [11, 7], [12, 0], [14, 0], [15, 0]]),
+    vbar([]),                                     // BREAKDOWN stop — bass drops
+    vbar([[0, 0], [4, 0], [8, 0], [12, 7], [14, 7]]),
   ],
-  // phonk 808s — sparse long notes with slide targets
+  // phonk 808s — sparse long notes, slides that move across the form
   phonk: [
     vbar([[0, 0], [10, 7]]),
     vbar([[0, 0], [6, 5], [12, 0]]),
+    vbar([[0, 0], [10, 5]]),
+    vbar([[0, 7], [6, 0], [12, 7]]),
   ],
 };
 
@@ -243,8 +268,15 @@ const STYLE_BOSS_BASS: Record<MusicStyle, Pat[]> = {
     vbar([[0, 10], [4, 7], [8, 5], [12, 4]]),
   ],
   metal: [
-    vbar([[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [5, 0], [6, 0], [7, 0], [8, 0], [9, 0], [10, 0], [11, 0], [12, 0], [13, 0], [14, 0], [15, 0]]),
-    vbar([[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [5, 0], [6, 0], [7, 0], [8, 7], [9, 7], [10, 0], [11, 0], [12, 0], [13, 0], [14, 0], [15, 0]]),
+    // gallop chug locked to the kick push — 8-bar form with the stop rest
+    vbar([[0, 0], [2, 0], [3, 0], [6, 0], [7, 0], [8, 0], [10, 0], [12, 0], [14, 0], [15, 0]]),
+    vbar([[0, 0], [2, 0], [3, 0], [6, 0], [8, 0], [10, 7], [11, 0], [12, 0], [14, 0]]),
+    vbar([[0, 0], [6, 0]]),                        // half-time stomp
+    vbar([[0, 0], [3, 0], [10, 7]]),               // stomp answer
+    vbar([[0, 0], [2, 0], [3, 0], [6, 0], [7, 0], [8, 0], [10, 0], [11, 0], [12, 0], [14, 0], [15, 7]]),
+    vbar([[0, 0], [2, 0], [3, 0], [6, 0], [8, 0], [10, 0], [12, 0], [14, 0], [15, 0]]),
+    vbar([]),                                     // STOP — the band cuts out
+    vbar([[0, 0], [4, 0], [8, 7], [12, 0], [14, 0]]),
   ],
   phonk: [
     vbar([[0, 0], [6, 0], [10, 7]]),
@@ -260,15 +292,25 @@ const STYLE_ARP: Record<MusicStyle, Pat[]> = {
     vbar([[0, 0], [6, 1], [11, 2]]),
     vbar([[3, 2], [8, 0], [14, 1]]),
   ],
-  // power-chord tremolo — root/fifth alternation (q = [0,7])
+  // power-chord tremolo — root/fifth alternation (q = [0,7]), 8-bar form so
+  // the breakdown bar actually stops
   metal: [
     vbar([[0, 0], [1, 1], [2, 0], [3, 1], [4, 0], [5, 1], [6, 0], [7, 1], [8, 0], [9, 1], [10, 0], [11, 1], [12, 0], [13, 1], [14, 0], [15, 1]]),
     vbar([[0, 0], [1, 1], [2, 0], [3, 1], [4, 0], [5, 1], [6, 0], [7, 1], [8, 0], [9, 1], [10, 0], [11, 1], [12, 0], [13, 1], [14, 0], [15, 0]]),
+    vbar([[0, 0], [2, 1], [4, 0], [6, 1], [8, 0], [10, 1], [12, 0], [14, 1]]),
+    vbar([[0, 0], [3, 1], [6, 0], [9, 1], [12, 0], [15, 1]]),
+    vbar([[0, 0], [1, 1], [2, 0], [3, 1], [4, 0], [5, 1], [6, 0], [7, 1], [8, 0], [9, 1], [10, 0], [11, 1], [12, 0], [13, 1], [14, 0], [15, 1]]),
+    vbar([[0, 0], [1, 1], [4, 0], [5, 1], [8, 0], [9, 1], [12, 1], [14, 0]]),
+    vbar([]),                                     // breakdown — tremolo stops
+    vbar([[8, 0], [10, 1], [12, 0], [13, 1], [14, 0], [15, 1]]),
   ],
-  // cowbell motif — the phonk hook
+  // cowbell motif — the phonk hook, developed over 4 bars:
+  // A statement, A' answer, B denser/higher, A'' thinned with space
   phonk: [
     vbar([[0, 0], [3, 2], [6, 1], [10, 2], [13, 0]]),
     vbar([[0, 1], [4, 0], [7, 2], [11, 1]]),
+    vbar([[0, 2], [2, 1], [6, 0], [9, 2], [12, 1], [14, 0]]),
+    vbar([[0, 0], [6, 1], [10, 2]]),
   ],
 };
 
@@ -773,6 +815,64 @@ type Live = {
 
 /** Experimental arrangement phases — cycled every PHASE_SECONDS, crossfaded. */
 const PHASE_SECONDS = 180;
+/** Per-style arrangement response to intensity: identity layers persist,
+ *  atmosphere yields as drive rises — energy from harmony/rhythm/dynamics,
+ *  not from stacking more layers. */
+const ARR: Record<MusicStyle, Record<LayerId, (k: number) => number>> = {
+  hiphop: {
+    // the Rhodes hook IS the identity — it never leaves; atmosphere calms down
+    pad: (k) => 1.3 - 0.45 * k,
+    sub: (k) => 0.8 + 0.3 * k,
+    bass: (k) => 0.7 + 0.45 * k,
+    drums: (k) => 0.72 + 0.4 * k,
+    hats: (k) => 0.72 + 0.18 * k, // capped — intensity must not become hat soup
+    arp: () => 1,
+    lead: (k) => 0.95 + 0.08 * k,
+    perc: (k) => 0.5 + 0.7 * k,
+    tension: (k) => k,
+  },
+  jazz: {
+    // noir (pad heavy, restrained ride) -> Persona (brass stabs, energetic swing)
+    pad: (k) => 1.15 - 0.35 * k,
+    sub: (k) => 0.75 + 0.4 * k,
+    bass: (k) => 0.85 + 0.25 * k,
+    drums: (k) => 0.6 + 0.55 * k,
+    hats: (k) => 0.55 + 0.6 * k, // ride restrained -> energetic
+    arp: (k) => 0.35 + 1.0 * k, // sparse noir comping -> persona stabs
+    lead: (k) => 0.9 + 0.15 * k,
+    perc: (k) => 0.55 + 0.6 * k,
+    tension: (k) => k,
+  },
+  metal: {
+    pad: () => 0.9,
+    sub: (k) => 0.85 + 0.25 * k,
+    bass: (k) => 0.85 + 0.25 * k,
+    drums: (k) => 0.78 + 0.35 * k,
+    hats: (k) => 0.7 + 0.45 * k,
+    arp: (k) => 0.6 + 0.55 * k,
+    lead: (k) => 0.95 + 0.1 * k, // the riff never leaves
+    perc: (k) => 0.6 + 0.5 * k,
+    tension: (k) => 0.5 + 0.8 * k,
+  },
+  phonk: {
+    // the cowbell hook persists; dark atmosphere yields to the groove
+    pad: (k) => 1.2 - 0.4 * k,
+    sub: (k) => 0.9 + 0.2 * k,
+    bass: () => 1.05,
+    drums: (k) => 0.75 + 0.35 * k,
+    hats: (k) => 0.75 + 0.2 * k,
+    arp: (k) => 0.75 + 0.35 * k,
+    lead: (k) => 0.95 + 0.08 * k,
+    perc: (k) => 0.55 + 0.6 * k,
+    tension: (k) => k,
+  },
+};
+
+const arrResp = (st: MusicStyle, id: LayerId, k: number): number => {
+  const f = ARR[st]?.[id];
+  return f ? Math.max(0.2, Math.min(1.35, f(k))) : 0.55 + 0.6 * k;
+};
+
 const PHASE_MUL: Partial<Record<LayerId, number>>[] = [
   { pad: 1.1, sub: 1, bass: 0.6, drums: 0.45, hats: 0.3, arp: 0.55, lead: 0.35, perc: 0.3, tension: 0 },
   { pad: 1, sub: 1, bass: 1, drums: 1, hats: 1, arp: 1, lead: 1, perc: 1, tension: 1 },
@@ -1057,9 +1157,9 @@ export class MusicEngine {
       return base * boost * ph;
     }
     if (this.intensity <= min) return min <= 0 ? base * ph : 0;
-    // smooth ramp across0.15 intensity above the threshold
-    const k = Math.min(1, (this.intensity - min) / 0.15);
-    return base * (0.35 + 0.65 * k) * ph;
+    // per-style arrangement response — intensity reshapes the arrangement
+    const k = Math.min(1, Math.max(0, this.intensity));
+    return base * arrResp(this.style, id, k) * ph;
   }
 
   private applyLayers(t: number, tc = 0.35) {
@@ -1126,22 +1226,33 @@ export class MusicEngine {
     const SD = boss ? STYLE_BOSS_DRUMS[st] : STYLE_DRUMS[st];
     const sbar = inst.bar % SD.kick.length;
     const kickHit = SD.kick[sbar]?.[s];
-    const kVel = (st === 'jazz' ? 0.4 : st === 'metal' ? 1.25 : 1) * (boss ? 1.18 : 1);
-    if (kickHit !== undefined && kickHit >= 0) this.kick(ctx, L.drums, t, kVel);
+    const ik = Math.min(1, Math.max(0, this.intensity));
+    // metal at low intensity eases off the double-time bars into driving 8ths
+    const metalPull = st === 'metal' && !boss && ik < 0.45 && (sbar === 1 || sbar === 5) && s % 2 === 1;
+    // phonk calm = minimal half-time skeleton; intensity reveals the developed form
+    const phonkLite = st === 'phonk' && ik < 0.45 && s !== 0 && s !== 10;
+    const phonkLiteS = st === 'phonk' && ik < 0.45 && s !== 8;
+    const kVel =
+      (st === 'jazz' ? 0.34 + 0.32 * ik : (st === 'metal' ? 1.25 : 1) * (0.85 + 0.3 * ik)) * (boss ? 1.18 : 1);
+    if (kickHit !== undefined && kickHit >= 0 && !metalPull && !phonkLite) this.kick(ctx, L.drums, t, kVel);
     const snareHit = SD.snare[sbar]?.[s];
-    const sVel = (st === 'jazz' ? 0.5 : st === 'metal' ? 1.15 : st === 'hiphop' ? 1.05 : 1) * (boss ? 1.12 : 1);
-    if (snareHit !== undefined && snareHit >= 0) this.snare(ctx, L.drums, t, sVel);
+    const sVel =
+      (st === 'jazz' ? 0.4 + 0.4 * ik : (st === 'metal' ? 1.15 : st === 'hiphop' ? 1.05 : 1) * (0.87 + 0.26 * ik)) *
+      (boss ? 1.12 : 1);
+    if (snareHit !== undefined && snareHit >= 0 && !phonkLiteS) this.snare(ctx, L.drums, t, sVel);
     const tomHit = def.drums.toms?.[inst.bar % def.drums.toms.length]?.[s];
     if (tomHit !== undefined && tomHit >= 0) this.tom(ctx, L.drums, t, 130 - inst.bar * 4);
     // lofi/jazz shuffle — the off-8th drags behind the grid
     const swingT = st !== 'metal' && s % 4 === 2 ? (60 / def.bpm / 4) * (st === 'jazz' ? 0.62 : 0.5) : 0;
     const hatHit = SD.hats[sbar]?.[s];
-    if (hatHit !== undefined && hatHit >= 0) this.hat(ctx, L.hats, t + swingT, false, boss && s % 2 === 1 ? 1.2 : 1);
+    const phonkLiteH = st === 'phonk' && ik < 0.45 && s % 2 === 1;
+    if (hatHit !== undefined && hatHit >= 0 && !metalPull && !phonkLiteH)
+      this.hat(ctx, L.hats, t + swingT, false, boss && s % 2 === 1 ? 1.2 : 1);
     const openHit = def.drums.open?.[inst.bar % def.drums.open.length]?.[s];
     if (openHit !== undefined && openHit >= 0) this.hat(ctx, L.hats, t + swingT, true, 1);
-    if (boss && st !== 'jazz' && s % 4 === 2) this.hat(ctx, L.hats, t, false, 0.7); // boss double-time shimmer
+    if (boss && st !== 'jazz' && st !== 'metal' && s % 4 === 2) this.hat(ctx, L.hats, t, false, 0.7); // boss shimmer
     // hip-hop / phonk: 32nd hat rolls push into the next bar
-    if ((st === 'hiphop' || st === 'phonk') && s === 15 && inst.bar % 4 === 3) {
+    if ((st === 'hiphop' || st === 'phonk') && s === 15 && inst.bar % 4 === 3 && ik >= 0.45) {
       const s16 = 60 / def.bpm / 4;
       this.hat(ctx, L.hats, t + s16 * 0.5, false, 0.85);
       if (st === 'phonk') this.hat(ctx, L.hats, t + s16 * 0.75, false, 1);
@@ -1151,7 +1262,9 @@ export class MusicEngine {
       const RD = boss ? JAZZ_RIDE_BOSS : JAZZ_RIDE;
       const rHit = RD[sbar]?.[s];
       if (rHit !== undefined && rHit >= 0) {
-        this.actRide(ctx, L.hats, t + swingT, (boss ? 0.4 : 0.3) * (s === 0 || s === 8 ? 1.15 : 1));
+        const hot = boss || ik >= 0.55;
+        this.actRide(ctx, L.hats, t + swingT, (boss ? 0.4 : hot ? 0.38 : 0.24) * (s === 0 || s === 8 ? 1.15 : 1));
+        if (hot && !boss && (s === 6 || s === 14)) this.actRide(ctx, L.hats, t + swingT, 0.15); // bell answers
       }
     }
     // metal: crash the every-fourth-bar downbeat
@@ -1173,17 +1286,44 @@ export class MusicEngine {
     const aIdx = STYLE_ARP[st][inst.bar % STYLE_ARP[st].length]?.[s];
     if (aIdx !== undefined && aIdx >= 0) {
       const tone = chord.r + 24 + chord.q[aIdx % chord.q.length];
-      this.pluck(ctx, L.arp, midiHz(tone), t + swingT, st === 'metal' ? 0.14 : 0.22);
+      if (st === 'jazz') {
+        // noir piano comp when calm → Persona brass stab when hot
+        if (ik >= 0.55 || boss) this.brassNote(ctx, L.arp, tone, t + swingT, (60 / def.bpm / 4) * 2.2);
+        else this.pianoNote(ctx, L.arp, tone, t + swingT, (60 / def.bpm / 4) * 2.6, 0.12);
+      } else {
+        this.pluck(ctx, L.arp, midiHz(tone), t + swingT, st === 'metal' ? 0.14 : 0.22);
+      }
     }
 
     // ── lead (absolute midi) — the mode's melody, voiced for the style
     const ln = def.lead?.[inst.bar % def.lead.length]?.[s];
     if (ln !== undefined && ln > 0) {
-      this.leadNote(ctx, L.lead, ln, t + swingT, (60 / def.bpm / 4) * 3.2, boss || st === 'metal');
+      const ldur = (60 / def.bpm / 4) * 3.2;
+      if (st === 'jazz') {
+        // noir piano when restrained → Persona brass section when hot
+        if (ik >= 0.55 || boss) {
+          this.brassNote(ctx, L.lead, ln, t + swingT, Math.min(ldur, (60 / def.bpm) * 0.55));
+          // hot: the section plays in harmony (a third above, snapped to key)
+          if (ik >= 0.65 && !boss) {
+            const h = this.snapChord(ln + 4, chord);
+            if (h !== ln)
+              this.brassNote(ctx, L.lead, h, t + swingT, Math.min(ldur, (60 / def.bpm) * 0.5), 0.14);
+          }
+        } else this.pianoNote(ctx, L.lead, ln, t + swingT, ldur, 0.17);
+      } else {
+        this.leadNote(ctx, L.lead, ln, t + swingT, ldur, boss || st === 'metal');
+        // hot intensity: the hook gains a harmony part — arrangement, not volume
+        if ((st === 'hiphop' || st === 'phonk') && ik >= 0.65 && !boss) {
+          const h = this.snapChord(ln + 4, chord);
+          if (h !== ln) this.leadNote(ctx, L.lead, h, t + swingT, ldur * 0.9, false);
+        }
+      }
     }
 
-    // ── pad: retrigger on bar starts (long chords)
-    if (s === 0) {
+    // ── pad: swells breathe — retrigger every 2 bars (metal every 4) so the
+    //    arrangement keeps space instead of a constant chord wash
+    const swell = st === 'metal' ? inst.bar % 4 === 0 : inst.bar % 2 === 0;
+    if (s === 0 && swell) {
       this.padChord(ctx, L.pad, chord, t, (60 / def.bpm) * 1.05);
       if ((def.gains.sub ?? 0) > 0) this.subNote(ctx, L.sub, chord.r - 24, t, (60 / def.bpm) * 0.95);
     }
@@ -1437,6 +1577,103 @@ export class MusicEngine {
         o.stop(t + dur + 0.4);
       }
     }
+  }
+
+  /** Noir piano — soft felted attack, dark closing filter, intimate. */
+  private pianoNote(ctx: AudioContext, dest: GainNode, m: number, t: number, dur: number, gain = 0.16) {
+    const f = midiHz(m);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(Math.min(2400, f * 5), t);
+    lp.frequency.exponentialRampToValueAtTime(Math.max(700, f * 1.6), t + dur);
+    lp.Q.value = 0.8;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.03); // felted, never sharp
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    lp.connect(g);
+    g.connect(dest);
+    const o1 = ctx.createOscillator();
+    o1.type = 'triangle';
+    o1.frequency.value = f;
+    o1.connect(lp);
+    o1.start(t);
+    o1.stop(t + dur + 0.04);
+    const o2 = ctx.createOscillator();
+    o2.type = 'sine';
+    o2.frequency.value = f * 2;
+    const o2g = ctx.createGain();
+    o2g.gain.setValueAtTime(gain * 0.22, t);
+    o2g.gain.exponentialRampToValueAtTime(0.0001, t + Math.min(0.4, dur * 0.7));
+    o2.connect(o2g);
+    o2g.connect(lp);
+    o2.start(t);
+    o2.stop(t + Math.min(0.45, dur) + 0.04);
+    // hammer noise — the felt
+    const n = ctx.createBufferSource();
+    n.buffer = whiteNoise(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = Math.min(4000, f * 6);
+    bp.Q.value = 1.2;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(gain * 0.3, t);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.035);
+    n.connect(bp);
+    bp.connect(ng);
+    ng.connect(dest);
+    n.start(t, rand(0, 0.2));
+    n.stop(t + 0.05);
+  }
+
+  /** Persona-style brass stab — punchy filtered saw, sharp attack, section bite. */
+  private brassNote(ctx: AudioContext, dest: GainNode, m: number, t: number, dur: number, gain = 0.2) {
+    const f = midiHz(m);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(Math.min(7000, f * 7), t);
+    lp.frequency.exponentialRampToValueAtTime(Math.max(900, f * 2.6), t + dur * 0.9);
+    lp.Q.value = 2.2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.014); // section attack — sharp
+    g.gain.setValueAtTime(gain, t + dur * 0.5);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    lp.connect(g);
+    g.connect(dest);
+    for (const det of [-7, 7]) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = f;
+      o.detune.value = det;
+      o.connect(lp);
+      o.start(t);
+      o.stop(t + dur + 0.04);
+    }
+    const o2 = ctx.createOscillator();
+    o2.type = 'square';
+    o2.frequency.value = f;
+    const o2g = ctx.createGain();
+    o2g.gain.value = 0.16;
+    o2.connect(o2g);
+    o2g.connect(lp);
+    o2.start(t);
+    o2.stop(t + dur + 0.04);
+    // breath/attack chiff
+    const n = ctx.createBufferSource();
+    n.buffer = whiteNoise(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = Math.min(6500, f * 4);
+    bp.Q.value = 1.1;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(gain * 0.5, t);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+    n.connect(bp);
+    bp.connect(ng);
+    ng.connect(dest);
+    n.start(t, rand(0, 0.15));
+    n.stop(t + 0.05);
   }
 
   private pluck(ctx: AudioContext, dest: GainNode, f: number, t: number, dur: number) {
@@ -2769,6 +3006,7 @@ export async function renderMusicOffline(
   style?: MusicStyle,
   exp?: boolean,
   boss?: boolean,
+  intensity?: number,
 ): Promise<AudioBuffer> {
   const OAC: typeof OfflineAudioContext | undefined =
     typeof OfflineAudioContext !== 'undefined'
@@ -2782,7 +3020,9 @@ export async function renderMusicOffline(
   if (exp) engine.setExperimental(true, true);
   engine.start(mode);
   if (boss) engine.setBoss(true); // flips + swaps to the boss beat on the bar line
-  engine.setIntensity(mode === 'menu' || mode === 'outlands' || mode === 'word' ? 0.6 : 0.85);
+  engine.setIntensity(
+    intensity ?? (mode === 'menu' || mode === 'outlands' || mode === 'word' ? 0.6 : 0.85),
+  );
   engine.renderOffline(seconds);
   return ctx.startRendering();
 }
