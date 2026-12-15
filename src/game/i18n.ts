@@ -315,6 +315,12 @@ export interface Strings {
   nowTwin: string;
   nowStacks: string;
   portalOpen: string;
+  stunBreak: string;
+  stunImmune: string;
+  supplyFull: string;
+  stormGodMax: string;
+  stormLvl: string;
+  stormGod: string;
   portalGuard: string;
   guardianNag: string;
   miniBoss: string;
@@ -457,10 +463,10 @@ export const STR: Record<Lang, Strings> = {
     setSfxVol: 'SFX Volume',
     setAudioExp: 'Experimental Audio',
     setMusicStyle: 'Music Style',
-    styleHipHop: 'Hip-Hop',
-    styleJazz: 'Jazz',
-    styleMetal: 'Metal',
-    stylePhonk: 'Phonk',
+    styleHipHop: 'Ivory Pulse',
+    styleJazz: 'Velvet Noir',
+    styleMetal: 'Iron Tempest',
+    stylePhonk: 'Neon Drift',
     tpBar: 'TELEPORT',
     setShake: 'Screen Shake',
     setReduceMotion: 'Reduce Motion',
@@ -784,6 +790,12 @@ export const STR: Record<Lang, Strings> = {
     nowTwin: 'Extra swords per throw: +{v} ({n}/{c})',
     nowStacks: 'Stacks: {n}/{c}',
     portalOpen: 'PORTAL OPEN!',
+    stunBreak: 'STUN BREAK!',
+    stunImmune: 'IMMUNE',
+    supplyFull: 'ALL BLESSINGS MAXED — SUPPLY CACHE!',
+    stormGodMax: 'STORM GOD — TOTAL MADNESS',
+    stormLvl: 'STORM {n}',
+    stormGod: 'STORM GOD',
     portalGuard: 'PORTAL GUARDED!',
     guardianNag: 'DEFEAT THE GUARDIAN!',
     miniBoss: 'MINI BOSS',
@@ -929,10 +941,10 @@ export const STR: Record<Lang, Strings> = {
     setSfxVol: 'صدای افکت',
     setAudioExp: 'صدای آزمایشی',
     setMusicStyle: 'سبک موسیقی',
-    styleHipHop: 'هیپ‌هاپ',
-    styleJazz: 'جاز',
-    styleMetal: 'متال',
-    stylePhonk: 'فونک',
+    styleHipHop: 'آیوری پالس',
+    styleJazz: 'ولوت نوآر',
+    styleMetal: 'آیرون تمپست',
+    stylePhonk: 'نئون دریفت',
     tpBar: 'جهش',
     setShake: 'لرزش صفحه',
     setReduceMotion: 'کاهش حرکت',
@@ -1256,6 +1268,12 @@ export const STR: Record<Lang, Strings> = {
     nowTwin: 'شمشیرهای اضافی: {v}+ ({n}/{c})',
     nowStacks: 'انباشت: {n}/{c}',
     portalOpen: 'درگاه باز شد!',
+    stunBreak: 'شکست اسکان!',
+    stunImmune: 'ایمن',
+    supplyFull: 'همه برکت‌ها پر شد — صندوق تدارکات!',
+    stormGodMax: 'خدای طوفان — دیوانگی مطلق!',
+    stormLvl: 'طوفان {n}',
+    stormGod: 'خدای طوفان',
     portalGuard: 'درگاه نگهبان دارد!',
     guardianNag: 'نگهبان را شکست بده!',
     miniBoss: 'نیمه‌غول',

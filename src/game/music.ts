@@ -71,17 +71,9 @@ const B = (...xs: number[]) => xs; // one bar helper
 // chords (midi roots in a comfortable register)
 const am = (r = 45): Chord => ({ r, q: [0, 3, 7] });
 const f = (r = 41): Chord => ({ r, q: [0, 4, 7] });
-const c = (r = 48): Chord => ({ r, q: [0, 4, 7] });
 const g = (r = 43): Chord => ({ r, q: [0, 4, 7] });
 const dm = (r = 50): Chord => ({ r, q: [0, 3, 7] });
 const e = (r = 40): Chord => ({ r, q: [0, 4, 7] });
-const em = (r = 40): Chord => ({ r, q: [0, 3, 7] });
-const bb = (r = 46): Chord => ({ r, q: [0, 4, 7] });
-const gm = (r = 43): Chord => ({ r, q: [0, 3, 7] });
-const ab = (r = 44): Chord => ({ r, q: [0, 4, 7] });
-const eb = (r = 39): Chord => ({ r, q: [0, 4, 7] });
-const dmm = (r = 38): Chord => ({ r, q: [0, 3, 7] }); // D minor low
-const cm = (r = 36): Chord => ({ r, q: [0, 3, 7] });
 const m7 = (r = 45): Chord => ({ r, q: [0, 3, 7, 10] }); // minor 7th
 const M7 = (r = 48): Chord => ({ r, q: [0, 4, 7, 11] }); // major 7th
 const dom7 = (r = 43): Chord => ({ r, q: [0, 4, 7, 10] }); // dominant 7th
@@ -89,9 +81,6 @@ const pc = (r = 45): Chord => ({ r, q: [0, 7] }); // power chord (root + fifth)
 const dim7 = (r = 49): Chord => ({ r, q: [0, 3, 6, 9] }); // diminished 7th (passing chords)
 const alt7 = (r = 40): Chord => ({ r, q: [0, 4, 7, 10, 13] }); // altered dominant (b9)
 
-const fourFloor = B(0, 4, 8, 12);
-const snare24 = B(4, 12);
-const hats8 = B(0, 2, 4, 6, 8, 10, 12, 14);
 const hats16 = B(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
 
 const bar = (hits: number[], len = 16): Pat => {
@@ -337,7 +326,7 @@ const STYLE_TRACKS: Record<MusicStyle, TrackDef> = {
       B(72, 0, 0, 0, 0, 0, 0, 0, 76, 0, 74, 0, 72, 0, 0, 0),
       B(71, 0, 0, 0, 69, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
     ],
-    gains: { pad: 0.5, sub: 0.4, bass: 0.55, drums: 0.52, hats: 0.24, arp: 0.22, lead: 0.3, perc: 0.15 },
+    gains: { lead: 0.44 }, // ONE instrument: the Rhodes hook
     mins: {},
     amb: { wind: { lp: 420, gain: 0.04 }, crackle: { every: [3.5, 8] } },
     initialIntensity: 0.72,
@@ -366,7 +355,7 @@ const STYLE_TRACKS: Record<MusicStyle, TrackDef> = {
       // altered dominant lick into the turnaround
       B(76, 0, 0, 0, 80, 0, 0, 0, 83, 0, 0, 0, 0, 0, 0, 0),
     ],
-    gains: { pad: 0.3, sub: 0.3, bass: 0.55, drums: 0.4, hats: 0.34, arp: 0.3, lead: 0.34, perc: 0.16 },
+    gains: { lead: 0.44 }, // ONE instrument: the felt noir piano
     mins: {},
     amb: {},
     initialIntensity: 0.78,
@@ -391,7 +380,7 @@ const STYLE_TRACKS: Record<MusicStyle, TrackDef> = {
       // fill bar — climbing back in with a harmonic squeal
       B(52, 0, 52, 0, 55, 0, 56, 0, 57, 0, 0, 0, 84, 0, 0, 0),
     ],
-    gains: { pad: 0.16, sub: 0.5, bass: 0.62, drums: 0.72, hats: 0.3, arp: 0.3, lead: 0.38, tension: 0.22 },
+    gains: { lead: 0.46 }, // ONE instrument: the solo guitar
     mins: {},
     amb: { hum: { f: 55, gain: 0.05 }, thunder: { every: [8, 16], gain: 0.35 } },
     initialIntensity: 0.86,
@@ -415,7 +404,7 @@ const STYLE_TRACKS: Record<MusicStyle, TrackDef> = {
       B(67, 0, 0, 0, 71, 0, 74, 0, 71, 0, 0, 0, 67, 0, 0, 0),
       B(64, 0, 0, 0, 71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
     ],
-    gains: { pad: 0.3, sub: 0.6, bass: 0.62, drums: 0.58, hats: 0.26, arp: 0.32, lead: 0.3, perc: 0.16 },
+    gains: { lead: 0.46 }, // ONE instrument: the sliding808
     mins: {},
     amb: { hum: { f: 48, gain: 0.05 }, crackle: { every: [2.5, 6] } },
     initialIntensity: 0.76,
@@ -441,7 +430,7 @@ const STYLE_BOSS_TRACKS: Record<MusicStyle, TrackDef> = {
       B(65, 0, 0, 0, 64, 0, 0, 0, 62, 0, 0, 0, 0, 0, 0, 0),
       B(64, 0, 0, 0, 62, 0, 0, 0, 57, 0, 0, 0, 0, 0, 0, 0),
     ],
-    gains: { pad: 0.42, sub: 0.62, bass: 0.6, drums: 0.6, hats: 0.2, arp: 0.18, lead: 0.3, perc: 0.18 },
+    gains: { lead: 0.5 }, // boss: solo Rhodes, heavier
     mins: {},
     amb: { wind: { lp: 420, gain: 0.04 }, crackle: { every: [3.5, 8] } },
     initialIntensity: 0.9,
@@ -463,7 +452,7 @@ const STYLE_BOSS_TRACKS: Record<MusicStyle, TrackDef> = {
       B(83, 0, 80, 0, 76, 0, 80, 0, 83, 0, 0, 0, 0, 0, 0, 0),
       B(87, 0, 86, 0, 83, 0, 80, 0, 76, 0, 0, 0, 0, 0, 0, 0),
     ],
-    gains: { pad: 0.26, sub: 0.34, bass: 0.6, drums: 0.5, hats: 0.4, arp: 0.32, lead: 0.42, perc: 0.18 },
+    gains: { lead: 0.5 }, // boss: solo felt piano, heavier
     mins: {},
     amb: {},
     initialIntensity: 0.92,
@@ -487,7 +476,7 @@ const STYLE_BOSS_TRACKS: Record<MusicStyle, TrackDef> = {
       // fill back in
       B(52, 0, 52, 53, 52, 0, 52, 0, 55, 0, 57, 0, 58, 0, 57, 0),
     ],
-    gains: { pad: 0.14, sub: 0.55, bass: 0.7, drums: 0.8, hats: 0.34, arp: 0.34, lead: 0.42, tension: 0.3 },
+    gains: { lead: 0.52 }, // boss: solo guitar, heavier
     mins: {},
     amb: { hum: { f: 55, gain: 0.05 }, thunder: { every: [6, 12], gain: 0.4 } },
     initialIntensity: 0.95,
@@ -509,290 +498,11 @@ const STYLE_BOSS_TRACKS: Record<MusicStyle, TrackDef> = {
       B(76, 0, 0, 0, 80, 0, 83, 0, 80, 0, 76, 0, 71, 0, 0, 0),
       B(68, 0, 0, 0, 71, 0, 0, 0, 76, 0, 0, 0, 0, 0, 0, 0),
     ],
-    gains: { pad: 0.24, sub: 0.72, bass: 0.68, drums: 0.72, hats: 0.3, arp: 0.4, lead: 0.38, perc: 0.18, tension: 0.26 },
+    gains: { lead: 0.52 }, // boss: solo808, heavier
     mins: {},
     amb: { hum: { f: 44, gain: 0.06 }, thunder: { every: [7, 14], gain: 0.4 }, crackle: { every: [3, 7] } },
     initialIntensity: 0.93,
   },
-};
-
-/* ── MAIN MENU — “The Coming Storm” — A minor, slow, memorable ── */
-const TRACK_MENU: TrackDef = {
-  bpm: 70,
-  bars: 8,
-  prog: [am(45), f(41), c(48), g(43), am(45), f(41), dm(50), e(40)],
-  drums: {
-    hats: [bar([]), bar([]), bar([]), bar([]), bar([8]), bar([8]), bar([4, 12]), bar([4, 12])],
-  },
-  bass: [
-    B(0), B(REST), B(0), B(REST),
-    B(0), B(REST), B(0), B(0),
-  ].map((b) => b.map((x) => (x === REST ? REST : x))),
-  arp: [
-    B(0, REST, 2, REST, 1, REST, 2, REST),
-    B(0, REST, 2, REST, 1, REST, 0, REST),
-    B(0, REST, 1, REST, 2, REST, 1, REST),
-    B(2, REST, 1, REST, 0, REST, 1, REST),
-    B(0, REST, 2, REST, 1, REST, 2, REST),
-    B(0, REST, 1, REST, 2, REST, 1, REST),
-    B(0, REST, 2, REST, 1, REST, 0, REST),
-    B(2, REST, 1, REST, 2, REST, 1, REST),
-  ],
-  // THE THEME —4-note identity phrase, answered an octave up
-  lead: [
-    B(76, 0, 0, 0, 74, 0, 0, 0, 69, 0, 0, 0, 72, 0, 0, 0),
-    B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-    B(76, 0, 0, 0, 79, 0, 0, 0, 76, 0, 0, 0, 72, 0, 0, 0),
-    B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-    B(88, 0, 0, 0, 86, 0, 0, 0, 81, 0, 0, 0, 84, 0, 0, 0),
-    B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-    B(86, 0, 0, 0, 84, 0, 0, 0, 81, 0, 0, 0, 79, 0, 0, 0),
-    B(0, 0, 0, 0, 0, 0, 0, 0, 76, 0, 0, 0, 0, 0, 0, 0),
-  ],
-  gains: { pad: 0.5, sub: 0.55, bass: 0.0, arp: 0.22, lead: 0.3, hats: 0.12 },
-  mins: { arp: 0.0, lead: 0.3, hats: 0.55, bass: 9 },
-  amb: {
-    wind: { lp: 480, gain: 0.05 },
-    thunder: { every: [9, 17], gain: 0.5 },
-    crackle: { every: [5, 11] },
-  },
-  initialIntensity: 0.4,
-};
-
-/* ── BATTLE — “Electric Rush” — A minor, driving ── */
-const TRACK_BATTLE: TrackDef = {
-  bpm: 126,
-  bars: 8,
-  prog: [am(45), f(41), g(43), am(45), dm(50), f(41), e(40), e(40)],
-  drums: {
-    kick: Array.from({ length: 8 }, (_, i) => bar(i === 7 ? [0, 4, 8, 12, 14] : fourFloor)),
-    snare: Array.from({ length: 8 }, (_, i) => bar(i === 7 ? [4, 12, 13, 14, 15] : snare24)),
-    hats: Array.from({ length: 8 }, () => bar(hats8)),
-    open: [bar([]), bar([]), bar([6]), bar([]), bar([]), bar([6]), bar([6]), bar([6, 14])],
-  },
-  bass: [
-    B(0, REST, 0, REST, 12, REST, 0, REST, 0, REST, 0, REST, 12, REST, 7, REST),
-    B(0, REST, 0, REST, 12, REST, 0, REST, 0, REST, 0, REST, 12, REST, 5, REST),
-    B(0, REST, 0, REST, 12, REST, 0, REST, 0, REST, 0, REST, 12, REST, 7, REST),
-    B(0, REST, 0, REST, 12, REST, 0, REST, 0, REST, 0, REST, 12, REST, 7, REST),
-    B(0, REST, 0, REST, 12, REST, 0, REST, 0, REST, 0, REST, 12, REST, 5, REST),
-    B(0, REST, 0, REST, 12, REST, 0, REST, 0, REST, 0, REST, 12, REST, 5, REST),
-    B(0, REST, 0, REST, 12, REST, 0, REST, 0, REST, 0, REST, 12, REST, 4, REST),
-    B(0, REST, 0, REST, 12, REST, 0, REST, 7, REST, 7, REST, 12, REST, 11, REST),
-  ],
-  arp: [
-    B(0, 1, 2, 1, 0, 1, 2, 1, 0, 1, 2, 1, 0, 1, 2, 1),
-    B(0, 1, 2, 1, 0, 1, 2, 1, 0, 1, 2, 1, 0, 1, 2, 1),
-    B(0, 1, 2, 1, 0, 1, 2, 1, 0, 1, 2, 1, 0, 1, 2, 1),
-    B(0, 1, 2, 1, 0, 1, 2, 1, 0, 1, 2, 1, 0, 1, 2, 1),
-    B(0, 1, 2, 1, 0, 1, 2, 1, 0, 1, 2, 1, 0, 1, 2, 1),
-    B(0, 1, 2, 1, 0, 1, 2, 1, 0, 1, 2, 1, 0, 1, 2, 1),
-    B(0, 1, 2, 1, 0, 1, 2, 1, 0, 1, 2, 1, 0, 1, 2, 1),
-    B(2, 1, 0, 1, 2, 1, 0, 1, 2, 1, 0, 1, 2, 2, 1, 0),
-  ],
-  lead: [
-    B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-    B(69, 0, 0, 72, 0, 0, 76, 0, 0, 74, 0, 0, 72, 0, 0, 0),
-    B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-    B(69, 0, 0, 72, 0, 0, 77, 0, 0, 76, 0, 0, 72, 0, 69, 0),
-    B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-    B(74, 0, 0, 77, 0, 0, 81, 0, 0, 79, 0, 0, 77, 0, 0, 0),
-    B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-    B(76, 0, 74, 0, 72, 0, 69, 0, 64, 0, 69, 0, 72, 0, 76, 0),
-  ],
-  gains: { pad: 0.24, sub: 0.5, bass: 0.4, drums: 0.6, hats: 0.2, arp: 0.16, lead: 0.26, perc: 0.16 },
-  mins: { bass: 0.05, drums: 0.1, hats: 0.28, arp: 0.42, lead: 0.55, perc: 0.75, tension: 0.9 },
-  amb: { crackle: { every: [6, 13] } },
-  initialIntensity: 0.25,
-};
-
-/* ── RACE / BLADE RUSH — fast, sharp, relentless ── */
-const TRACK_RUSH: TrackDef = {
-  bpm: 142,
-  bars: 4,
-  prog: [em(40), c(48), g(43), { r: 50, q: [0, 4, 7] }],
-  drums: {
-    kick: Array.from({ length: 4 }, () => bar(fourFloor)),
-    snare: Array.from({ length: 4 }, (_, i) => bar(i === 3 ? [4, 12, 14, 15] : snare24)),
-    hats: Array.from({ length: 4 }, () => bar(hats16)),
-    open: Array.from({ length: 4 }, (_, i) => bar(i === 3 ? [6, 14] : [6])),
-    toms: [bar([]), bar([]), bar([]), bar([13, 15])],
-  },
-  bass: [
-    B(0, 0, 12, 0, 0, 0, 12, 0, 0, 0, 12, 0, 7, 0, 12, 7),
-    B(0, 0, 12, 0, 0, 0, 12, 0, 0, 0, 12, 0, 7, 0, 12, 7),
-    B(0, 0, 12, 0, 0, 0, 12, 0, 0, 0, 12, 0, 7, 0, 12, 7),
-    B(0, 0, 12, 0, 0, 0, 12, 0, 7, 7, 12, 0, 11, 11, 12, 12),
-  ],
-  arp: [
-    B(0, 2, 1, 2, 0, 2, 1, 2, 0, 2, 1, 2, 0, 2, 1, 2),
-    B(0, 2, 1, 2, 0, 2, 1, 2, 0, 2, 1, 2, 0, 2, 1, 2),
-    B(0, 2, 1, 2, 0, 2, 1, 2, 0, 2, 1, 2, 0, 2, 1, 2),
-    B(1, 2, 1, 2, 1, 2, 1, 2, 2, 2, 1, 2, 2, 1, 2, 2),
-  ],
-  lead: [
-    B(76, 0, 0, 0, 74, 0, 0, 0, 71, 0, 0, 0, 74, 0, 0, 0),
-    B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-    B(76, 0, 0, 0, 79, 0, 0, 0, 83, 0, 0, 0, 79, 0, 0, 0),
-    B(78, 0, 0, 0, 76, 0, 0, 0, 74, 0, 71, 0, 74, 0, 76, 0),
-  ],
-  gains: { pad: 0.18, sub: 0.5, bass: 0.44, drums: 0.62, hats: 0.22, arp: 0.18, lead: 0.28, perc: 0.2, tension: 0.22 },
-  mins: { bass: 0.05, drums: 0.1, hats: 0.3, arp: 0.45, lead: 0.6, perc: 0.7, tension: 0.85 },
-  amb: { crackle: { every: [4, 9] } },
-  initialIntensity: 0.3,
-};
-
-/* ── OUTLANDS — “Unknown Territory” — spacious, organic, emerald ── */
-const TRACK_OUTLANDS: TrackDef = {
-  bpm: 84,
-  bars: 8,
-  prog: [
-    dmm(38), { r: 48, q: [0, 4, 7, 11] }, am(45), g(43),
-    dmm(38), { r: 48, q: [0, 4, 7, 11] }, f(41), g(43),
-  ],
-  drums: {
-    hats: Array.from({ length: 8 }, (_, i) => (i % 2 === 1 ? bar([8]) : bar([]))),
-    kick: [bar([0]), bar([]), bar([0]), bar([8]), bar([0]), bar([]), bar([0]), bar([0, 10])],
-  },
-  bass: [
-    B(0, REST, REST, REST, REST, REST, REST, REST, 0, REST, REST, REST, REST, REST, REST, REST),
-    B(0, REST, REST, REST, REST, REST, REST, REST, 0, REST, REST, REST, 7, REST, REST, REST),
-    B(0, REST, REST, REST, REST, REST, REST, REST, 0, REST, REST, REST, REST, REST, REST, REST),
-    B(0, REST, REST, REST, 7, REST, REST, REST, 0, REST, REST, REST, REST, REST, REST, REST),
-    B(0, REST, REST, REST, REST, REST, REST, REST, 0, REST, REST, REST, REST, REST, REST, REST),
-    B(0, REST, REST, REST, REST, REST, REST, REST, 0, REST, REST, REST, 7, REST, REST, REST),
-    B(0, REST, REST, REST, REST, REST, REST, REST, 0, REST, REST, REST, REST, REST, REST, REST),
-    B(0, REST, REST, REST, 7, REST, REST, REST, 0, REST, 0, REST, REST, REST, REST, REST),
-  ],
-  arp: [
-    B(0, REST, 2, REST, REST, 1, REST, REST, 2, REST, REST, REST, 1, REST, REST, REST),
-    B(0, REST, 1, REST, REST, 2, REST, REST, 3, REST, REST, REST, 2, REST, REST, REST),
-    B(2, REST, REST, 1, REST, REST, 0, REST, REST, 1, REST, REST, 2, REST, REST, REST),
-    B(0, REST, 2, REST, REST, 3, REST, REST, 2, REST, REST, REST, 1, REST, REST, REST),
-    B(0, REST, 2, REST, REST, 1, REST, REST, 2, REST, REST, REST, 1, REST, REST, REST),
-    B(0, REST, 1, REST, REST, 2, REST, REST, 3, REST, REST, REST, 2, REST, REST, REST),
-    B(2, REST, REST, 1, REST, REST, 0, REST, REST, 1, REST, REST, 2, REST, REST, REST),
-    B(1, REST, 2, REST, REST, 3, REST, REST, 2, REST, 1, REST, 0, REST, REST, REST),
-  ],
-  lead: [
-    B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-    B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-    B(0, 0, 0, 0, 0, 0, 0, 0, 74, 0, 0, 0, 72, 0, 0, 0),
-    B(69, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-    B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-    B(0, 0, 0, 0, 0, 0, 0, 0, 76, 0, 0, 0, 74, 0, 0, 0),
-    B(72, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-    B(0, 0, 0, 0, 0, 0, 0, 0, 69, 0, 0, 0, 0, 0, 0, 0),
-  ],
-  gains: { pad: 0.5, sub: 0.45, bass: 0.26, drums: 0.3, hats: 0.12, arp: 0.2, lead: 0.22 },
-  mins: { bass: 0.1, drums: 0.3, hats: 0.4, arp: 0.2, lead: 0.5, tension: 0.9 },
-  amb: {
-    wind: { lp: 380, gain: 0.06 },
-    crystal: { every: [7, 13] },
-    hum: { f: 55, gain: 0.014 },
-  },
-  initialIntensity: 0.35,
-};
-
-/* ── LEXICON — “Quiet Circuit” — restrained, intelligent ── */
-const TRACK_WORD: TrackDef = {
-  bpm: 76,
-  bars: 8,
-  prog: [cm(36), ab(44), eb(39), bb(46), cm(36), ab(44), { r: 41, q: [0, 4, 7] }, g(43)],
-  drums: {
-    hats: Array.from({ length: 8 }, (_, i) => (i % 2 === 0 ? bar([0, 8]) : bar([4, 12]))),
-    kick: [bar([0]), bar([]), bar([0]), bar([]), bar([0]), bar([]), bar([0]), bar([0, 8])],
-  },
-  bass: [
-    B(0, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST),
-    B(0, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, 7, REST, REST, REST),
-    B(0, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST),
-    B(0, REST, REST, REST, REST, REST, REST, REST, REST, REST, 7, REST, REST, REST, REST, REST),
-    B(0, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST),
-    B(0, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, 7, REST, REST, REST),
-    B(0, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST, REST),
-    B(0, REST, REST, REST, REST, REST, REST, REST, 7, REST, REST, REST, REST, REST, REST, REST),
-  ],
-  arp: [
-    B(0, REST, 1, REST, 2, REST, 1, REST, 0, REST, 1, REST, 2, REST, 1, REST),
-    B(0, REST, 1, REST, 2, REST, 1, REST, 0, REST, 1, REST, 2, REST, 1, REST),
-    B(0, REST, 1, REST, 2, REST, 1, REST, 0, REST, 1, REST, 2, REST, 1, REST),
-    B(1, REST, 2, REST, 1, REST, 0, REST, 1, REST, 2, REST, 1, REST, 0, REST),
-    B(0, REST, 1, REST, 2, REST, 1, REST, 0, REST, 1, REST, 2, REST, 1, REST),
-    B(0, REST, 1, REST, 2, REST, 1, REST, 0, REST, 1, REST, 2, REST, 1, REST),
-    B(0, REST, 1, REST, 2, REST, 1, REST, 0, REST, 1, REST, 2, REST, 1, REST),
-    B(2, REST, 1, REST, 0, REST, 1, REST, 2, REST, 1, REST, 2, REST, 1, REST),
-  ],
-  lead: [
-    B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-    B(0, 0, 0, 0, 0, 0, 0, 0, 63, 0, 0, 0, 60, 0, 0, 0),
-    B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-    B(58, 0, 0, 0, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-    B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-    B(0, 0, 0, 0, 0, 0, 0, 0, 63, 0, 0, 0, 67, 0, 0, 0),
-    B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-    B(60, 0, 0, 0, 0, 0, 0, 0, 58, 0, 0, 0, 0, 0, 0, 0),
-  ],
-  gains: { pad: 0.4, sub: 0.4, bass: 0.2, drums: 0.22, hats: 0.1, arp: 0.2, lead: 0.2 },
-  mins: { bass: 0.1, drums: 0.35, hats: 0.4, arp: 0.15, lead: 0.45, tension: 0.9 },
-  amb: { hum: { f: 49, gain: 0.012 }, crackle: { every: [10, 19] } },
-  initialIntensity: 0.3,
-};
-
-/* ── HALLS OF BOSSES — “Iron Abyss” — dark, heavy, cinematic ── */
-const TRACK_HALLS: TrackDef = {
-  bpm: 98,
-  bars: 8,
-  prog: [dmm(38), bb(46), gm(43), { r: 45, q: [0, 4, 7] }, dmm(38), bb(46), gm(43), { r: 45, q: [0, 4, 7] }],
-  drums: {
-    kick: Array.from({ length: 8 }, (_, i) => bar(i % 2 === 0 ? [0, 6, 8] : [0, 6, 8, 14])),
-    snare: Array.from({ length: 8 }, (_, i) => bar(i === 7 ? [4, 12, 14, 15] : [4, 12])),
-    hats: Array.from({ length: 8 }, (_, i) => bar(i % 2 === 0 ? [0, 4, 8, 12] : [0, 4, 8, 12, 14])),
-    toms: Array.from({ length: 8 }, (_, i) => bar(i % 2 === 1 ? [15] : [13])),
-  },
-  bass: [
-    B(0, REST, REST, 0, REST, REST, REST, REST, 0, REST, REST, REST, 7, REST, REST, REST),
-    B(0, REST, REST, 0, REST, REST, REST, REST, 0, REST, REST, REST, 7, REST, REST, REST),
-    B(0, REST, REST, 0, REST, REST, REST, REST, 0, REST, REST, REST, 7, REST, REST, REST),
-    B(0, REST, REST, 0, REST, REST, 7, REST, 0, REST, REST, 0, REST, REST, 7, REST),
-    B(0, REST, REST, 0, REST, REST, REST, REST, 0, REST, REST, REST, 7, REST, REST, REST),
-    B(0, REST, REST, 0, REST, REST, REST, REST, 0, REST, REST, REST, 7, REST, REST, REST),
-    B(0, REST, REST, 0, REST, REST, REST, REST, 0, REST, REST, REST, 7, REST, REST, REST),
-    B(0, REST, 0, REST, 7, REST, 7, REST, 0, REST, 0, REST, 7, 7, 11, 12),
-  ],
-  lead: [
-    B(50, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-    B(0, 0, 0, 0, 0, 0, 0, 0, 46, 0, 0, 0, 0, 0, 0, 0),
-    B(43, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-    B(45, 0, 0, 0, 0, 0, 0, 0, 50, 0, 0, 0, 0, 0, 0, 0),
-    B(50, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-    B(0, 0, 0, 0, 0, 0, 0, 0, 46, 0, 0, 0, 0, 0, 0, 0),
-    B(43, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-    B(45, 0, 0, 45, 0, 0, 48, 0, 50, 0, 52, 0, 50, 0, 48, 0),
-  ],
-  gains: { pad: 0.42, sub: 0.55, bass: 0.4, drums: 0.6, hats: 0.16, arp: 0.1, lead: 0.3, perc: 0.24, tension: 0.3 },
-  mins: { bass: 0.08, drums: 0.12, hats: 0.3, arp: 0.7, lead: 0.4, perc: 0.6, tension: 0.75 },
-  amb: { hum: { f: 55, gain: 0.02 }, thunder: { every: [13, 24], gain: 0.35 } },
-  initialIntensity: 0.45,
-};
-
-/** Blade Rush / Race share the rush identity (race transposed up). */
-const TRACK_RACE: TrackDef = (() => {
-  const t: TrackDef = JSON.parse(JSON.stringify(TRACK_RUSH)); // deep copy of data
-  t.prog = t.prog.map((ch) => ({ ...ch, r: ch.r + 2 }));
-  t.initialIntensity = 0.3;
-  t.amb = { crackle: { every: [3, 8] } };
-  return t;
-})();
-
-const TRACKS: Record<MusicMode, TrackDef> = {
-  menu: TRACK_MENU,
-  battle: TRACK_BATTLE,
-  race: TRACK_RACE,
-  rush: TRACK_RUSH,
-  word: TRACK_WORD,
-  halls: TRACK_HALLS,
-  outlands: TRACK_OUTLANDS,
 };
 
 const ALL_LAYERS: LayerId[] = ['pad', 'sub', 'bass', 'drums', 'hats', 'arp', 'lead', 'perc', 'tension'];
@@ -827,7 +537,7 @@ const ARR: Record<MusicStyle, Record<LayerId, (k: number) => number>> = {
     drums: (k) => 0.72 + 0.4 * k,
     hats: (k) => 0.72 + 0.18 * k, // capped — intensity must not become hat soup
     arp: () => 1,
-    lead: (k) => 0.95 + 0.08 * k,
+    lead: (k) => 0.7 + 0.45 * k, // solo touch: soft when calm, full when hot
     perc: (k) => 0.5 + 0.7 * k,
     tension: (k) => k,
   },
@@ -839,7 +549,7 @@ const ARR: Record<MusicStyle, Record<LayerId, (k: number) => number>> = {
     drums: (k) => 0.6 + 0.55 * k,
     hats: (k) => 0.55 + 0.6 * k, // ride restrained -> energetic
     arp: (k) => 0.35 + 1.0 * k, // sparse noir comping -> persona stabs
-    lead: (k) => 0.9 + 0.15 * k,
+    lead: (k) => 0.68 + 0.5 * k, // solo touch: restrained noir → confident
     perc: (k) => 0.55 + 0.6 * k,
     tension: (k) => k,
   },
@@ -850,7 +560,7 @@ const ARR: Record<MusicStyle, Record<LayerId, (k: number) => number>> = {
     drums: (k) => 0.78 + 0.35 * k,
     hats: (k) => 0.7 + 0.45 * k,
     arp: (k) => 0.6 + 0.55 * k,
-    lead: (k) => 0.95 + 0.1 * k, // the riff never leaves
+    lead: (k) => 0.66 + 0.55 * k, // the riff never leaves — intensity = attack
     perc: (k) => 0.6 + 0.5 * k,
     tension: (k) => 0.5 + 0.8 * k,
   },
@@ -862,7 +572,7 @@ const ARR: Record<MusicStyle, Record<LayerId, (k: number) => number>> = {
     drums: (k) => 0.75 + 0.35 * k,
     hats: (k) => 0.75 + 0.2 * k,
     arp: (k) => 0.75 + 0.35 * k,
-    lead: (k) => 0.95 + 0.08 * k,
+    lead: (k) => 0.7 + 0.45 * k, // solo touch: murk when calm, full glide when hot
     perc: (k) => 0.55 + 0.6 * k,
     tension: (k) => k,
   },
@@ -1223,10 +933,23 @@ export class MusicEngine {
 
     // ── drums: the genre kit (boom-bap / hard-bop ride / thrash double-kick)
     const st = this.style;
+    const ik = Math.min(1, Math.max(0, this.intensity));
+    // one-instrument beds: only the solo lead schedules — kit, bass, arp,
+    // pads and percussion all have gain0, so skip them entirely and give
+    // the whole voice budget to the solo line
+    const M = (id: LayerId) => this.layerMask(id, def) > 0;
+    const onKit = M('drums') || M('hats');
+    const onBass = M('bass');
+    const onArp = M('arp');
+    const onPad = M('pad') || M('sub');
+    const onPerc = M('perc');
+    const onTension = M('tension');
+    // lofi/jazz shuffle — the off-8th drags behind the grid
+    const swingT = st !== 'metal' && s % 4 === 2 ? (60 / def.bpm / 4) * (st === 'jazz' ? 0.62 : 0.5) : 0;
+    if (onKit) {
     const SD = boss ? STYLE_BOSS_DRUMS[st] : STYLE_DRUMS[st];
     const sbar = inst.bar % SD.kick.length;
     const kickHit = SD.kick[sbar]?.[s];
-    const ik = Math.min(1, Math.max(0, this.intensity));
     // metal at low intensity eases off the double-time bars into driving 8ths
     const metalPull = st === 'metal' && !boss && ik < 0.45 && (sbar === 1 || sbar === 5) && s % 2 === 1;
     // phonk calm = minimal half-time skeleton; intensity reveals the developed form
@@ -1242,8 +965,6 @@ export class MusicEngine {
     if (snareHit !== undefined && snareHit >= 0 && !phonkLiteS) this.snare(ctx, L.drums, t, sVel);
     const tomHit = def.drums.toms?.[inst.bar % def.drums.toms.length]?.[s];
     if (tomHit !== undefined && tomHit >= 0) this.tom(ctx, L.drums, t, 130 - inst.bar * 4);
-    // lofi/jazz shuffle — the off-8th drags behind the grid
-    const swingT = st !== 'metal' && s % 4 === 2 ? (60 / def.bpm / 4) * (st === 'jazz' ? 0.62 : 0.5) : 0;
     const hatHit = SD.hats[sbar]?.[s];
     const phonkLiteH = st === 'phonk' && ik < 0.45 && s % 2 === 1;
     if (hatHit !== undefined && hatHit >= 0 && !metalPull && !phonkLiteH)
@@ -1271,8 +992,10 @@ export class MusicEngine {
     if (st === 'metal' && s === 0 && inst.bar % 4 === 0) {
       this.actCrash(ctx, L.hats, t, boss ? 0.42 : 0.3);
     }
+    } // onKit
 
     // ── bass: the genre line (syncopated sub / walking upright / palm-muted gallop)
+    if (onBass) {
     const BS = boss ? STYLE_BOSS_BASS[st] : STYLE_BASS[st];
     const bOff = BS[inst.bar % BS.length]?.[s];
     if (bOff !== undefined && bOff >= 0) {
@@ -1281,8 +1004,10 @@ export class MusicEngine {
       const bt = t + (st !== 'metal' && s % 4 === 2 ? (60 / def.bpm / 4) * swingLag : 0);
       this.bassNote(ctx, L.bass, chord.r - 12 + bOff, bt, bdur, st === 'metal' || boss);
     }
+    } // onBass
 
     // ── arp: the genre phrasing (dusty stabs / swung line / power-chord tremolo)
+    if (onArp) {
     const aIdx = STYLE_ARP[st][inst.bar % STYLE_ARP[st].length]?.[s];
     if (aIdx !== undefined && aIdx >= 0) {
       const tone = chord.r + 24 + chord.q[aIdx % chord.q.length];
@@ -1294,22 +1019,20 @@ export class MusicEngine {
         this.pluck(ctx, L.arp, midiHz(tone), t + swingT, st === 'metal' ? 0.14 : 0.22);
       }
     }
+    } // onArp
 
     // ── lead (absolute midi) — the mode's melody, voiced for the style
     const ln = def.lead?.[inst.bar % def.lead.length]?.[s];
     if (ln !== undefined && ln > 0) {
       const ldur = (60 / def.bpm / 4) * 3.2;
       if (st === 'jazz') {
-        // noir piano when restrained → Persona brass section when hot
-        if (ik >= 0.55 || boss) {
-          this.brassNote(ctx, L.lead, ln, t + swingT, Math.min(ldur, (60 / def.bpm) * 0.55));
-          // hot: the section plays in harmony (a third above, snapped to key)
-          if (ik >= 0.65 && !boss) {
-            const h = this.snapChord(ln + 4, chord);
-            if (h !== ln)
-              this.brassNote(ctx, L.lead, h, t + swingT, Math.min(ldur, (60 / def.bpm) * 0.5), 0.14);
-          }
-        } else this.pianoNote(ctx, L.lead, ln, t + swingT, ldur, 0.17);
+        // ONE smooth instrument: the felt noir piano sings the whole way —
+        // intensity changes the touch (velocity), never the instrument
+        this.pianoNote(ctx, L.lead, ln, t + swingT, ldur, ik >= 0.55 || boss ? 0.19 : 0.16);
+        if (ik >= 0.65 && !boss) {
+          const h = this.snapChord(ln + 4, chord);
+          if (h !== ln) this.pianoNote(ctx, L.lead, h, t + swingT, ldur * 0.9, 0.12);
+        }
       } else {
         this.leadNote(ctx, L.lead, ln, t + swingT, ldur, boss || st === 'metal');
         // hot intensity: the hook gains a harmony part — arrangement, not volume
@@ -1317,23 +1040,40 @@ export class MusicEngine {
           const h = this.snapChord(ln + 4, chord);
           if (h !== ln) this.leadNote(ctx, L.lead, h, t + swingT, ldur * 0.9, false);
         }
+        // metal develops the riff with intensity — the solo line alone carries
+        // the arc: driving = a grace answer trails the note, hot = an octave
+        // stab stacks on it (arrangement, not volume)
+        if (st === 'metal' && !boss) {
+          const s16 = 60 / def.bpm / 4;
+          if (ik >= 0.45) this.guitarLead(ctx, L.lead, this.snapChord(ln + 7, chord), t + ldur * 0.5, s16 * 1.2, false);
+          if (ik >= 0.65) this.guitarLead(ctx, L.lead, this.snapChord(ln + 12, chord), t, ldur * 0.55, false);
+        }
       }
+    }
+
+    // ── root punctuation: the solo instrument's left hand on the downbeats
+    //    (same instrument — fullness without a second voice)
+    if (s === 0 || s === 8) {
+      const root = chord.r - 12;
+      if (st === 'metal') this.guitarLead(ctx, L.lead, root, t, (60 / def.bpm / 4) * 2.6, boss);
+      else if (st === 'phonk') this.act808(ctx, L.lead, t, midiHz(root), midiHz(root - 5), 0.55, 0.4);
+      else this.pianoNote(ctx, L.lead, root, t, (60 / def.bpm / 4) * 3.2, st === 'jazz' ? 0.15 : 0.14);
     }
 
     // ── pad: swells breathe — retrigger every 2 bars (metal every 4) so the
     //    arrangement keeps space instead of a constant chord wash
     const swell = st === 'metal' ? inst.bar % 4 === 0 : inst.bar % 2 === 0;
-    if (s === 0 && swell) {
+    if (onPad && s === 0 && swell) {
       this.padChord(ctx, L.pad, chord, t, (60 / def.bpm) * 1.05);
-      if ((def.gains.sub ?? 0) > 0) this.subNote(ctx, L.sub, chord.r - 24, t, (60 / def.bpm) * 0.95);
+      this.subNote(ctx, L.sub, chord.r - 24, t, (60 / def.bpm) * 0.95);
     }
 
     // ── perc accents
-    if ((def.gains.perc ?? 0) > 0 && s === 10 && inst.bar % 2 === 1) {
+    if (onPerc && s === 10 && inst.bar % 2 === 1) {
       this.percHit(ctx, L.perc, t);
     }
     // ── tension: last-bar pre-loop sweep
-    if ((this.danger || this.intensity >= (def.mins.tension ?? 1)) && inst.bar === def.bars - 1 && s === 8) {
+    if (onTension && (this.danger || this.intensity >= (def.mins.tension ?? 1)) && inst.bar === def.bars - 1 && s === 8) {
       this.sweep(ctx, L.tension, t, (60 / def.bpm) * 2);
     }
   }
@@ -1699,7 +1439,13 @@ export class MusicEngine {
   private leadNote(ctx: AudioContext, dest: GainNode, m: number, t: number, dur: number, drive: boolean) {
     const st = this.style;
     if (st === 'metal') return this.guitarLead(ctx, dest, m, t, dur, drive);
-    if (st === 'phonk') return this.cowbell(ctx, dest, midiHz(m), t, Math.max(0.22, dur * 0.55), 0.2, drive);
+    if (st === 'phonk') {
+      // ONE instrument: the sliding808 carries the line — smooth, not busy
+      const hz = midiHz(m);
+      const d = Math.min(1.0, Math.max(0.45, dur));
+      this.act808(ctx, dest, t, hz, hz * 0.72, d, drive ? 0.34 : 0.27);
+      return;
+    }
     const f = midiHz(m);
     const g = ctx.createGain();
     const amp = drive ? 0.3 : 0.24;
@@ -1982,7 +1728,7 @@ export class MusicEngine {
 
   private tickAmb(ctx: AudioContext, horizon: number) {
     if (!this.mode || !this.ambGain) return;
-    const a = TRACKS[this.mode].amb;
+    const a = this.bedDef(this.mode).amb;
     const now = ctx.currentTime;
     // thunder — distant electrical storms
     if (a.thunder && this.ambNext.thunder < horizon) {
@@ -2105,8 +1851,9 @@ export class MusicEngine {
 
   /** The bed follows the audio system: classic = mode scores, experimental
    *  = style scores (and the aggressive boss variant mid-fight). */
-  private bedDef(m: MusicMode): TrackDef {
-    if (!this.exp) return TRACKS[m];
+  private bedDef(_m: MusicMode): TrackDef {
+    // One score system: the four presets ARE the music — classic and
+    // experimental share the same bed (boss swaps to the boss arrangement).
     return this.boss ? STYLE_BOSS_TRACKS[this.style] : STYLE_TRACKS[this.style];
   }
 
@@ -2942,11 +2689,10 @@ export class MusicEngine {
       phase: this.phase,
       phaseNextT: this.phaseNextT,
       style: this.style,
-      bed: this.inst
-        ? this.exp
-          ? `style:${this.style}${this.boss ? ':boss' : ''}`
-          : `mode:${this.mode ?? '-'}`
-        : 'none',
+      bed: this.inst ? `style:${this.style}${this.boss ? ':boss' : ''}` : 'none',
+      layers: this.inst
+        ? (Object.keys(this.inst.layers) as LayerId[]).filter((id) => this.layerMask(id, this.inst!.def) > 0)
+        : [],
     };
   }
 

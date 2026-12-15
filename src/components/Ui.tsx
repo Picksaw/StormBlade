@@ -397,6 +397,34 @@ export function HudLayer({
         </div>
       )}
 
+      {/* Storm difficulty — Outlands: storm1 → STORM GOD at10 minutes */}
+      {hud.mode === 'outlands' && hud.storm !== undefined && (
+        <div className="absolute right-4 top-40 w-32 sm:right-6 sm:top-48 sm:w-40" aria-label="storm-level">
+          <div
+            className={`rounded-md border px-2 py-1.5 backdrop-blur-sm ${
+              hud.storm >= 10 ? 'border-rose-400/60 bg-rose-500/15' : 'border-sky-300/40 bg-black/50'
+            }`}
+          >
+            <div
+              className={`flex items-center justify-between text-[9px] font-black tracking-widest ${
+                hud.storm >= 10 ? 'text-rose-200' : 'text-sky-200'
+              }`}
+            >
+              <span>{hud.storm >= 10 ? t.stormGod : t.stormLvl.replace('{n}', String(hud.storm))}</span>
+              <span className="tabnum">{hud.storm >= 10 ? 'MAX' : `${hud.storm}/10`}</span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${
+                  hud.storm >= 10 ? 'bg-rose-400' : 'bg-sky-300'
+                }`}
+                style={{ width: `${Math.min(100, ((hud.runTime ?? 0) / 600) * 100)}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Off-screen teleport bar — kill progress while the portal is out of view */}
       {hud.portalBar && (
         <div

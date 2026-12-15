@@ -785,5 +785,74 @@ t('halls: difficulty ramps with count — same chassis, later fight = more HP', 
   assert.strictEqual(b11.dmg, 3 + Math.floor((11 - 1) / 10), 'wave damage ramp applies in halls');
 });
 
+/* ───────── round-7: double_slash blade lanes + stun break ───────── */
+console.log('double_slash blade paths:');
+t('two lanes spawn after the fast slash, sweep, re-aim, then release', () => {
+  const g = freshGame();
+  const b = spawnBoss(g, 260); // wave260 = double_slash
+  g.px = 420; g.py = 300;
+  // jump straight to the second swing's completion
+  b.mechPhase = 3;
+  b.mechT = 0.005;
+  let guard = 0;
+  while (!b.mechLanes && guard++ < 120) g.update(1 / 60, fakeInput());
+  assert.ok(b.mechLanes && b.mechLanes.length === 2, `two blade paths, got ${b.mechLanes?.length}`);
+  assert.ok(b.mechLanes[0].len > 100, 'lanes reach past the player');
+  const dir0 = { dx: b.mechLanes[0].dx, dy: b.mechLanes[0].dy };
+  // player RUNS — the lanes must reposition onto the new spot after sweep1
+  g.px = 760; g.py = 120;
+  let reaim = false;
+  guard = 0;
+  while (b.mechLanes && guard++ < 300) {
+    g.update(1 / 60, fakeInput());
+    if (b.mechLanes && b.mechLanes[0].pass === 1 && !reaim) {
+      reaim = true;
+      const moved = Math.abs(b.mechLanes[0].dx - dir0.dx) + Math.abs(b.mechLanes[0].dy - dir0.dy);
+      assert.ok(moved > 0.05, `lanes re-aim at the player (Δ=${moved.toFixed(3)})`);
+    }
+  }
+  assert.ok(reaim, 'second pass happened');
+  assert.ok(!b.mechLanes, 'lanes release when both sweeps finish');
+  assert.strictEqual(b.mechPhase, 0, 'mechanic returns to pursuit');
+  assert.ok(b.cd > 0 && b.cd <= 3.1, `cooldown rearms (cd=${b.cd.toFixed(2)})`);
+});
+console.log('stun break:');
+t('freeze spam on a mob → break: flees,3s control immunity, damage still works', () => {
+  const g = freshGame();
+  g.swordPower = { dmg: 1, blinkCd: 1, slashCd: 1, element: 'frost', freeze: 2 };
+  g.spawnEnemy('snapper', 300, 300);
+  const e = g.enemies[g.enemies.length - 1];
+  e.maxHp = e.hp = 100; // tanky subject — we are testing control, not HP
+  g.hurtEnemy(e, 1, e.x, e.y, 0);
+  assert.ok(!(e.stunResT > 0), 'one lock must not break yet');
+  g.hurtEnemy(e, 1, e.x, e.y, 0); // accum4s in the window → break
+  assert.ok((e.stunResT ?? 0) > 0, 'stun immunity armed');
+  assert.ok((e.fleeT ?? 0) > 0, 'mobs break free by fleeing');
+  assert.ok(!(e.frozenT > 0), 'lock cleared');
+  // control is blocked while immune…
+  g.hurtEnemy(e, 1, e.x, e.y, 0);
+  assert.ok(!(e.frozenT > 0), 'freeze blocked during immunity');
+  // …but damage still lands
+  const hp0 = e.hp;
+  g.hurtEnemy(e, 5, e.x, e.y, 0);
+  assert.ok(e.hp < hp0, 'damage works through stun immunity');
+  // immunity expires after ~3s
+  for (let i = 0; i < 220; i++) g.update(1 / 60, fakeInput());
+  assert.ok(!(e.stunResT > 0), 'immunity expired after3 seconds');
+});
+t('stun break vs boss: holds ground, shoves the player, stays damageable', () => {
+  const g = freshGame();
+  g.swordPower = { dmg: 1, blinkCd: 1, slashCd: 1, element: 'frost', freeze: 2 };
+  const b = spawnBoss(g, 5);
+  g.px = 500; g.py = 400;
+  for (let i = 0; i < 3; i++) g.hurtEnemy(b, 1, b.x, b.y, 0); // boss shrugs ×0.4 —3 locks trip it
+  assert.ok((b.stunResT ?? 0) > 0, 'boss stun immunity armed');
+  assert.ok(!(b.fleeT > 0), 'bosses do not run — they shove');
+  assert.ok(Math.abs(g.pvx) + Math.abs(g.pvy) > 1, 'player pushed away');
+  const hp0 = b.hp;
+  g.hurtEnemy(b, 5, b.x, b.y, 0);
+  assert.ok(b.hp < hp0, 'boss still takes damage');
+});
+
 console.log(`\n${passed} assertions passed${process.exitCode ? ' (WITH FAILURES)' : ''}`);
 rmSync(outDir, { recursive: true, force: true });

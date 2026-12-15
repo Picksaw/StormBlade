@@ -1418,6 +1418,60 @@ export class Renderer {
         ctx.restore();
       }
     }
+    // double_slash blade paths — telegraphed lanes that sweep and re-aim
+    for (const e of game.enemies) {
+      if (e.hp <= 0 || !e.mechLanes || e.hidden) continue;
+      for (const ln of e.mechLanes) {
+        if (ln.pass >= 2) continue;
+        const x2 = ln.ox + ln.dx * ln.len;
+        const y2 = ln.oy + ln.dy * ln.len;
+        ctx.save();
+        const warnPhase = ln.t < ln.warn;
+        if (warnPhase) {
+          // dashed danger lane pulsing before the sweep
+          const k = ln.t / Math.max(0.01, ln.warn);
+          ctx.globalAlpha = 0.3 + k * 0.3 + Math.sin(time * 16) * 0.15;
+          ctx.strokeStyle = '#ff4d6d';
+          ctx.lineWidth = 64;
+          ctx.setLineDash([18, 14]);
+          ctx.lineDashOffset = -time * 90;
+          ctx.beginPath();
+          ctx.moveTo(ln.ox, ln.oy);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else {
+          // blade front races down the lane
+          const k = Math.min(1, (ln.t - ln.warn) / Math.max(0.01, ln.sweep));
+          const fx = ln.ox + ln.dx * ln.len * k;
+          const fy = ln.oy + ln.dy * ln.len * k;
+          ctx.globalAlpha = 0.5;
+          ctx.strokeStyle = '#ff2e55';
+          ctx.lineWidth = 60;
+          ctx.beginPath();
+          ctx.moveTo(ln.ox, ln.oy);
+          ctx.lineTo(fx, fy);
+          ctx.stroke();
+          ctx.globalAlpha = 0.9;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 9;
+          ctx.beginPath();
+          ctx.moveTo(ln.ox, ln.oy);
+          ctx.lineTo(fx, fy);
+          ctx.stroke();
+          const bg = ctx.createRadialGradient(fx, fy, 4, fx, fy, 46);
+          bg.addColorStop(0, '#ffffff');
+          bg.addColorStop(0.5, '#ff9a9a');
+          bg.addColorStop(1, 'rgba(255,60,80,0)');
+          ctx.globalAlpha = 0.95;
+          ctx.fillStyle = bg;
+          ctx.beginPath();
+          ctx.arc(fx, fy, 46, 0, TAU);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
     // strike lanes for locked-direction telegraphs
     for (const e of game.enemies) {
       if (e.hp <= 0 || (e.laneT ?? 0) <= 0 || e.hidden) continue;

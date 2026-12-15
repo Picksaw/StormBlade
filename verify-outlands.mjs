@@ -431,15 +431,16 @@ t('boss hits live in the [30%, 55%] max-HP bracket — felt, never one-shot', ()
   assert.ok(me.mini, 'mini flagged');
   assert.ok(me.dmg >= 600 && me.dmg <= 1100.001, `mini dmg ${me.dmg}`);
 });
-t('horde grows past the old 14-ceiling as phases stack', () => {
+t('horde floods at STORM GOD — the storm sets the ceiling (25), not the map phase', () => {
   const g = freshOutlands();
   g.maxHp = g.hp = 100000;
-  g.mapT = 20 * 60; // spawn phase 20 → cap 25 (the old min(14, …) held it at 14)
+  g.runT = 599; // next tick = god difficulty: cap25, ~0.45s interval, bursts
+  g.mapT = 20 * 60; // deep pool for variety
   g.survSpawnT = 0;
-  step(g, 1200); // 20s of spawning at ≤0.5s intervals
+  step(g, 1200); //20s of god-rate spawning
   const mobs = g.enemies.length;
-  assert.ok(mobs > 14, `only ${mobs} — ceiling still on?`);
-  assert.ok(mobs <= 25, `over the phase cap: ${mobs}`);
+  assert.ok(mobs > 14, `only ${mobs} — god must flood the field`);
+  assert.ok(mobs <= 25, `over the storm cap: ${mobs}`);
 });
 t('proximity opens a chest, freezes the sim, spends credits', () => {
   const g = freshOutlands();
@@ -577,10 +578,10 @@ t('picking Twin Edge ADDS blades instead of removing them', () => {
 t('Fortitude cannot farm max HP once capped', () => {
   const g = freshOutlands();
   g.maxHp = g.hp = 100;
-  g.buffs.fortitude = 3; // cap reached
+  g.buffs.fortitude = 6; // raised cap reached
   g.chestPick = { kind: 'buff', options: ['fortitude'], tier: 3 }; // would request +4
   g.chooseChest(0);
-  assert.strictEqual(g.buffs.fortitude, 3, 'stacks stay capped');
+  assert.strictEqual(g.buffs.fortitude, 6, 'stacks stay capped');
   assert.strictEqual(g.maxHp, 100, 'no free HP from an overflow pick');
   // a real grant still works
   const h = freshOutlands();
@@ -687,10 +688,10 @@ t('tier power curve: I = 1x, II = 2x, III = 4x the base grant', () => {
   }
   // cap still holds: tier III on an already-stocked buff clamps
   const c = freshOutlands();
-  c.buffs.might = 3;
+  c.buffs.might = 7; // one below the raised cap8
   c.chestPick = { kind: 'buff', options: ['might'], tier: 3 };
   c.chooseChest(0);
-  assert.strictEqual(c.buffs.might, 4, 'cap clamps the tier grant');
+  assert.strictEqual(c.buffs.might, 8, 'cap clamps the tier grant');
 });
 t('Twin Edge adds one sword per stack — up to 8 extras', () => {
   const g = freshOutlands();
@@ -906,6 +907,76 @@ t('blink/slash are blocked while a choice is pending', () => {
   g.slash();
   assert.strictEqual(g.blinkCd, 0, 'blink must not fire');
   assert.strictEqual(g.slashCd, 0, 'slash must not fire');
+});
+
+/* ───────────────── round-7: storm director + chest pool ───────────────── */
+console.log('storm director:');
+t('storm level:1 at drop-in, +1 per minute, god at10 minutes', () => {
+  const g = freshOutlands();
+  assert.strictEqual(g.stormLevel(), 1, 'starts at storm1');
+  g.runT = 4 * 60;
+  assert.strictEqual(g.stormLevel(), 5, 'minute4 → storm5');
+  g.runT = 9 * 60 + 59;
+  assert.strictEqual(g.stormLevel(), 10, 'approaching10 min → god');
+  g.runT = 60 * 60;
+  assert.strictEqual(g.stormLevel(), 10, 'capped at god');
+});
+t('STORM GOD banner fires once when the clock passes10 minutes', () => {
+  const g = freshOutlands();
+  g.runT = 599.96;
+  step(g, 4);
+  assert.ok(g.stormGodShown, 'god flag set at the10-minute mark');
+  assert.ok(g.waveBanner > 0, 'banner shown');
+  assert.ok(String(g.waveBannerText).length > 0, 'banner text present');
+  g.runT = 700;
+  step(g, 4);
+  assert.ok(g.stormGodShown, 'flag stays set (never re-fires)');
+});
+t('spawn cap grows with the storm — god floods past the old phase cap', () => {
+  const g = freshOutlands();
+  g.runT = 599; // next tick enters god territory
+  step(g, 3600); //60s of god-rate spawning
+  const mobs = g.enemies.length;
+  assert.ok(mobs > 5, `old cap would starve the field (got ${mobs})`);
+  assert.ok(mobs <= 25, `hard cap25 respected (got ${mobs})`);
+});
+t('portals demand +50 kills per map round (was +10)', () => {
+  const g = freshOutlands();
+  assert.strictEqual(g.portalKillsNeed(), 50, 'map1 =50');
+  g.mapTier = 2;
+  assert.strictEqual(g.portalKillsNeed(), 100, 'map2 =100');
+  g.mapTier = 4;
+  assert.strictEqual(g.portalKillsNeed(), 200, 'map4 =200');
+});
+console.log('chest pool:');
+t('maxed blessings never appear — and an all-maxed chest becomes a supply cache', () => {
+  const g = freshOutlands();
+  g.credits = 500;
+  const keys = ['atkSpd','twin','venom','siphon','rift','swiftness','might','fortitude',
+    'aura','flameGround','armor','throwSpeed','returnThrow','thorns','crit','chain','bounty','reach'];
+  for (const k of keys) g.applyOutBuff(k, 99); // clamps to the raised caps
+  const opts = g.pickChestOptions('buff');
+  assert.strictEqual(opts.length, 0, `all maxed → empty pool, got ${JSON.stringify(opts)}`);
+  // open a chest: refund + heal + score, no dead choice UI
+  g.hp = 40;
+  const score0 = g.score;
+  const cred0 = g.credits;
+  g.dropChest('buff', 2);
+  const c0 = g.chests.length;
+  g.px = g.chests[g.chests.length - 1].x;
+  g.py = g.chests[g.chests.length - 1].y;
+  step(g, 3);
+  assert.strictEqual(g.chests.length, c0 - 1, 'chest consumed');
+  assert.strictEqual(g.chestPick, null, 'no choice UI with an empty pool');
+  assert.ok(g.hp > 40, `supply heal lands (hp=${g.hp})`);
+  assert.ok(g.score > score0, `supply score lands (${score0} → ${g.score})`);
+  assert.strictEqual(g.credits, cred0, 'entry fee refunded');
+  // partially-filled book: maxed stacks excluded, choices still offered
+  const g2 = freshOutlands();
+  g2.buffs = { atkSpd: 10, crit: 8 }; // both AT the new caps
+  const o2 = g2.pickChestOptions('buff');
+  assert.strictEqual(o2.length, 3, `three live choices, got ${JSON.stringify(o2)}`);
+  assert.ok(!o2.includes('atkSpd') && !o2.includes('crit'), 'maxed stacks excluded');
 });
 
 rmSync(outDir, { recursive: true, force: true });
