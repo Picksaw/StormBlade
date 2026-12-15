@@ -159,6 +159,77 @@ const STYLE_ARP: Record<MusicStyle, Pat[]> = {
   ],
 };
 
+/* ── experimental background music — one distinct score per style ──
+ * The mode tracks stay in classic; experimental swaps to these. */
+const STYLE_TRACKS: Record<MusicStyle, TrackDef> = {
+  // lofi hip-hop: slow Rhodes phrases over dusty vinyl
+  hiphop: {
+    bpm: 86,
+    bars: 8,
+    prog: [am(45), f(41), dm(50), e(40), am(45), f(41), dm(50), e(40)],
+    drums: { toms: [bar([]), bar([]), bar([12]), bar([4, 12])], open: [bar([]), bar([14]), bar([]), bar([])] },
+    bass: [bar([]), bar([]), bar([]), bar([]), bar([]), bar([]), bar([]), bar([])],
+    lead: [
+      B(69, 0, 0, 0, 0, 0, 0, 0, 72, 0, 0, 0, 0, 0, 0, 0),
+      B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+      B(76, 0, 0, 0, 74, 0, 0, 0, 69, 0, 0, 0, 0, 0, 0, 0),
+      B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+      B(72, 0, 0, 0, 0, 0, 74, 0, 0, 0, 0, 0, 76, 0, 0, 0),
+      B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+      B(69, 0, 0, 0, 67, 0, 0, 0, 65, 0, 0, 0, 64, 0, 0, 0),
+      B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+    ],
+    gains: { pad: 0.55, sub: 0.5, bass: 0.55, drums: 0.5, hats: 0.22, arp: 0.2, lead: 0.3, perc: 0.14 },
+    mins: {},
+    amb: { wind: { lp: 420, gain: 0.04 }, crackle: { every: [3.5, 8] } },
+    initialIntensity: 0.7,
+  },
+  // jazz combo: walking changes, swung ride, conversational lines
+  jazz: {
+    bpm: 138,
+    bars: 8,
+    prog: [am(45), dm(50), e(40), am(45), f(41), dm(50), e(40), e(40)],
+    drums: { toms: [bar([]), bar([14]), bar([]), bar([6, 14])], open: [bar([]), bar([]), bar([14]), bar([])] },
+    bass: [bar([]), bar([]), bar([]), bar([]), bar([]), bar([]), bar([]), bar([])],
+    lead: [
+      B(0, 0, 0, 76, 0, 0, 74, 0, 0, 0, 72, 0, 0, 0, 69, 0),
+      B(0, 0, 0, 71, 0, 0, 72, 0, 0, 0, 76, 0, 0, 0, 0, 0),
+      B(79, 0, 0, 76, 0, 0, 74, 0, 0, 0, 71, 0, 0, 0, 69, 0),
+      B(0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 67, 0, 0, 0, 69, 0),
+      B(72, 0, 0, 74, 0, 0, 76, 0, 0, 0, 79, 0, 0, 0, 76, 0),
+      B(0, 0, 0, 74, 0, 0, 72, 0, 0, 0, 69, 0, 0, 0, 67, 0),
+      B(71, 0, 0, 72, 0, 0, 76, 0, 0, 0, 74, 0, 0, 0, 71, 0),
+      B(69, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+    ],
+    gains: { pad: 0.32, sub: 0.4, bass: 0.5, drums: 0.45, hats: 0.3, arp: 0.24, lead: 0.32, perc: 0.16 },
+    mins: {},
+    amb: {},
+    initialIntensity: 0.75,
+  },
+  // metal: driving minor riffs, relentless kit
+  metal: {
+    bpm: 164,
+    bars: 8,
+    prog: [am(45), gm(43), f(41), am(45), dm(50), gm(43), e(40), e(40)],
+    drums: { toms: [bar([14]), bar([]), bar([12, 14]), bar([6, 14])], open: [bar([14]), bar([]), bar([14]), bar([14])] },
+    bass: [bar([]), bar([]), bar([]), bar([]), bar([]), bar([]), bar([]), bar([])],
+    lead: [
+      B(69, 0, 69, 0, 72, 0, 71, 0, 69, 0, 0, 0, 67, 0, 65, 0),
+      B(69, 0, 69, 0, 74, 0, 72, 0, 69, 0, 0, 0, 0, 0, 0, 0),
+      B(77, 0, 76, 0, 74, 0, 72, 0, 71, 0, 69, 0, 67, 0, 65, 0),
+      B(69, 0, 0, 0, 69, 0, 0, 0, 72, 0, 74, 0, 76, 0, 77, 0),
+      B(74, 0, 74, 0, 77, 0, 76, 0, 74, 0, 72, 0, 71, 0, 69, 0),
+      B(67, 0, 67, 0, 71, 0, 72, 0, 74, 0, 0, 0, 0, 0, 0, 0),
+      B(76, 0, 75, 0, 72, 0, 71, 0, 69, 0, 67, 0, 65, 0, 64, 0),
+      B(69, 0, 0, 0, 69, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+    ],
+    gains: { pad: 0.2, sub: 0.5, bass: 0.6, drums: 0.7, hats: 0.28, arp: 0.3, lead: 0.36, tension: 0.2 },
+    mins: {},
+    amb: { hum: { f: 55, gain: 0.05 }, thunder: { every: [8, 16], gain: 0.35 } },
+    initialIntensity: 0.85,
+  },
+};
+
 
 /* ── MAIN MENU — “The Coming Storm” — A minor, slow, memorable ── */
 const TRACK_MENU: TrackDef = {
@@ -518,16 +589,17 @@ export class MusicEngine {
     this.paused = false;
     this.boss = false;
     this.bossPending = false;
-    this.intensity = TRACKS[m].initialIntensity;
-    this.inst = this.spawn(b.ctx, TRACKS[m], b.musicBus, t0);
-    this.spawnAmb(b.ctx, TRACKS[m], b.ambBus, t0);
+    const def = this.bedDef(m);
+    this.intensity = def.initialIntensity;
+    this.inst = this.spawn(b.ctx, def, b.musicBus, t0);
+    this.spawnAmb(b.ctx, def, b.ambBus, t0);
     this.applyLayers(b.ctx.currentTime + 0.1);
     this.phaseNextT = this.exp ? t0 + PHASE_SECONDS : -1;
     this.styleCrackleT = t0 + 0.6;
     this.ambNext = {
-      thunder: t0 + rand(...TRACKS[m].amb.thunder?.every ?? [1e9, 1e9]),
-      crackle: t0 + rand(...TRACKS[m].amb.crackle?.every ?? [1e9, 1e9]),
-      crystal: t0 + rand(...TRACKS[m].amb.crystal?.every ?? [1e9, 1e9]),
+      thunder: t0 + rand(...def.amb.thunder?.every ?? [1e9, 1e9]),
+      crackle: t0 + rand(...def.amb.crackle?.every ?? [1e9, 1e9]),
+      crystal: t0 + rand(...def.amb.crystal?.every ?? [1e9, 1e9]),
     };
   }
 
@@ -1314,7 +1386,36 @@ export class MusicEngine {
       if (!v) this.phaseNextT = -1;
       this.phase = 0;
       this.applyLayers(t, 1.2);
+      // experimental drops the mode scores for the style background (and back)
+      this.swapBed();
     }
+  }
+
+  /** The bed follows the audio system: classic = mode scores, experimental = style scores. */
+  private bedDef(m: MusicMode): TrackDef {
+    return this.exp ? STYLE_TRACKS[this.style] : TRACKS[m];
+  }
+
+  /** Crossfade the running bed to whatever the current system/style wants. */
+  private swapBed() {
+    const b = this.bus();
+    if (!this.inst || !b || !this.mode) return;
+    const def = this.bedDef(this.mode);
+    if (def === this.inst.def) return;
+    const t = b.ctx.currentTime;
+    this.inst.def = def;
+    this.inst.step = 0;
+    this.inst.bar = 0;
+    this.sweep(b.ctx, this.inst.out, t, 0.9);
+    this.applyLayers(t + 0.2, 0.8);
+    if (def.initialIntensity > this.intensity) this.intensity = def.initialIntensity;
+    this.teardownAmb();
+    this.spawnAmb(b.ctx, def, b.ambBus, t + 0.1);
+    this.ambNext = {
+      thunder: t + rand(...(def.amb.thunder?.every ?? [1e9, 1e9])),
+      crackle: t + rand(...(def.amb.crackle?.every ?? [1e9, 1e9])),
+      crystal: t + rand(...(def.amb.crystal?.every ?? [1e9, 1e9])),
+    };
   }
 
   /** Switch the musical preference — takes effect on the next step. */
@@ -1326,17 +1427,23 @@ export class MusicEngine {
       this.inst.tone.frequency.setTargetAtTime(STYLE_TONE[s], b.ctx.currentTime, 0.3);
       this.styleCrackleT = b.ctx.currentTime + 0.2;
     }
+    this.swapBed();
   }
 
   /** Musical answer to a game action — quantized onto the running beat. */
-  action(kind: 'throw' | 'slash' | 'blink' | 'hit' | 'kill' | 'combo' | 'chest' | 'boss' | 'portal' | 'death'): boolean {
+  action(kind: 'throw' | 'slash' | 'blink' | 'hit' | 'kill' | 'combo' | 'chest' | 'boss' | 'portal' | 'death' | 'pickup'): boolean {
     if (!this.exp) return false;
     const b = this.bus();
     if (!b || !this.inst || this.stopped || this.paused) return false;
     if (!this.fixed && b.ctx.state !== 'running') return false;
     const ctx = b.ctx;
     const now = ctx.currentTime;
-    const gap = kind === 'hit' ? 0.1 : kind === 'kill' ? 0.12 : kind === 'slash' || kind === 'throw' || kind === 'blink' ? 0.14 : kind === 'combo' ? 0.5 : kind === 'chest' ? 0.3 : 0.6;
+    const gap =
+      kind === 'hit' ? 0.1 :
+      kind === 'kill' || kind === 'pickup' ? 0.12 :
+      kind === 'slash' || kind === 'throw' || kind === 'blink' ? 0.14 :
+      kind === 'combo' ? 0.5 :
+      kind === 'chest' ? 0.3 : 0.6;
     if (now - (this.lastActionT[kind] ?? -9) < gap) return true; // experimental owns this sound
     this.lastActionT[kind] = now;
     const inst = this.inst;
@@ -1447,6 +1554,17 @@ export class MusicEngine {
           this.actDive(ctx, dest, t, root + 36, 0.55, 0.32);
           for (let i = 0; i < 6; i++) this.actKick(ctx, dest, t + i * 0.07, 0.4);
           this.actCrash(ctx, dest, t + 0.1, 0.3);
+        }
+        break;
+      // pickup — tiny per-style shimmer on score orbs
+      case 'pickup':
+        if (st === 'hiphop') {
+          this.actPluck(ctx, dest, t, root + 36, 0.16, 0.07);
+          this.actHat(ctx, dest, t, false, 0.14);
+        } else if (st === 'jazz') {
+          this.actRide(ctx, dest, t, 0.13);
+        } else {
+          this.actSaw(ctx, dest, t, root + 36, 0.1, 0.09, true);
         }
         break;
       // portal — sub drop + bell / harp gliss / ringing power chord
@@ -1938,6 +2056,7 @@ export class MusicEngine {
       phase: this.phase,
       phaseNextT: this.phaseNextT,
       style: this.style,
+      bed: this.inst ? (this.exp ? `style:${this.style}` : `mode:${this.mode ?? '-'}`) : 'none',
     };
   }
 
@@ -1967,7 +2086,7 @@ export class MusicEngine {
  * violin lift and plucks land on the same offline timeline.
  */
 export async function renderActionOffline(
-  kind: 'throw' | 'slash' | 'blink' | 'hit' | 'kill' | 'combo' | 'chest' | 'boss' | 'portal' | 'death',
+  kind: 'throw' | 'slash' | 'blink' | 'hit' | 'kill' | 'combo' | 'chest' | 'boss' | 'portal' | 'death' | 'pickup',
   mode: MusicMode = 'battle',
   seconds = 2,
   style?: MusicStyle,
@@ -1987,7 +2106,7 @@ export async function renderActionOffline(
 }
 
 /** Offline QA renderer — pre-schedules `seconds` of a mode for analysis. */
-export async function renderMusicOffline(mode: MusicMode, seconds: number, style?: MusicStyle): Promise<AudioBuffer> {
+export async function renderMusicOffline(mode: MusicMode, seconds: number, style?: MusicStyle, exp?: boolean): Promise<AudioBuffer> {
   const OAC: typeof OfflineAudioContext | undefined =
     typeof OfflineAudioContext !== 'undefined'
       ? OfflineAudioContext
@@ -1997,6 +2116,7 @@ export async function renderMusicOffline(mode: MusicMode, seconds: number, style
   const ctx = new OAC(2, Math.floor(44100 * seconds), 44100);
   const engine = new MusicEngine(ctx as unknown as AudioContext);
   if (style) engine.setStyle(style);
+  if (exp) engine.setExperimental(true);
   engine.start(mode);
   engine.setIntensity(mode === 'menu' || mode === 'outlands' || mode === 'word' ? 0.6 : 0.85);
   engine.renderOffline(seconds);

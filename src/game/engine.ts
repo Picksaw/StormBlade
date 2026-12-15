@@ -334,7 +334,7 @@ export interface Hud {
   bladeId?: string;
   /** Outlands minimap: world size + normalized-interest blips. */
   /** Off-screen teleport bar — kill progress while the portal is out of view. */
-  portalBar?: { kills: number; need: number; open: boolean };
+  portalBar?: { kills: number; need: number; open: boolean; boss: boolean };
   map?: {
     w: number;
     h: number;
@@ -886,6 +886,8 @@ export class Game {
   }
 
   emitHud() {
+    const portalBossAlive =
+      this.portalGuardId > 0 && this.enemies.some((e) => e.id === this.portalGuardId && e.hp > 0);
     const portalOffView =
       this.mode === 'outlands' &&
       !!this.portal &&
@@ -936,7 +938,7 @@ export class Game {
       bladeId: this.bladeId || undefined,
       portalBar:
         portalOffView && this.portal
-          ? { kills: this.portalKills, need: this.portalKillsNeed(), open: this.portalOpen }
+          ? { kills: this.portalKills, need: this.portalKillsNeed(), open: this.portalOpen, boss: portalBossAlive }
           : undefined,
       map:
         this.mode === 'outlands'
@@ -2221,7 +2223,7 @@ export class Game {
             this.charge = Math.min(100, this.charge + 2.9);
             if (this.charge >= 100) this.triggerOvercharge();
           }
-          sfx.pickup();
+          if (!music.action('pickup')) sfx.pickup();
           this.spark(s.x, s.y, 3, '#79f2ff', 160, 2);
         }
         this.shards.splice(i, 1);
@@ -6043,10 +6045,17 @@ export class Game {
           ge.hp = ge.maxHp;
         }
       }
+      const portalNear = dist(this.portal.x, this.portal.y, this.px, this.py) < 70;
       if (!this.portalOpen) {
-        if (guardAlive && dist(this.portal.x, this.portal.y, this.px, this.py) < 70 && this.chestNagT <= 0) {
+        if (portalNear && this.chestNagT <= 0) {
           this.chestNagT = 2;
           this.text(this.portal.x, this.portal.y - 60, `${this.portalKills}/${this.portalKillsNeed()}`, '#ffd166', 17);
+        }
+      } else if (guardAlive) {
+        // the gate is open, but the guardian must fall before the way is clear
+        if (portalNear && this.chestNagT <= 0) {
+          this.chestNagT = 2;
+          this.text(this.portal.x, this.portal.y - 60, this.t().guardianNag, '#ff4d6d', 16);
         }
       } else if (dist(this.portal.x, this.portal.y, this.px, this.py) < 46) {
         this.portalEnter();
@@ -6607,7 +6616,7 @@ export class Game {
         sfx.heal();
       }
     }
-    sfx.pickup();
+    if (!music.action('pickup')) sfx.pickup();
     tgHaptic(correct ? 'light' : 'rigid');
     this.shake(correct ? 0.14 : 0.28);
     if (!correct) {
@@ -7159,7 +7168,7 @@ export class Game {
         this.obstaclesDodged++;
         const scoreMult = (this.score2xT > 0 ? 2 : 1) * (this.hyperSpeedT > 0 ? 2.5 : 1.0);
         this.score += 100 * scoreMult;
-        sfx.pickup();
+        if (!music.action('pickup')) sfx.pickup();
       }
       // collision check with player
       if (this.iframes <= 0 && this.state === 'playing') {

@@ -248,6 +248,9 @@ t('filling the kill bar opens the exit; entering spins up the next map', () => {
   g.px = g.portal.x;
   g.py = g.portal.y;
   step(g, 1);
+  assert.strictEqual(g.mapTier, 1, 'the guardian gates the way in — no skipping the boss');
+  g.killEnemy(g.enemies.find((e) => e.id === g.portalGuardId));
+  step(g, 1);
   assert.strictEqual(g.mapTier, 2, 'map tier not advanced');
   assert.notStrictEqual(g.mapSkin.id, prevSkin, 'map skin must cycle');
   assert.strictEqual(g.credits, 0, 'credits must reset');
@@ -883,11 +886,15 @@ t('off-screen portal reports its kill bar on the HUD; on-screen it stays out of 
   g.camY = g.portal.y - g.viewH / 2;
   g.emitHud();
   assert.strictEqual(hud.portalBar, undefined, 'no duplicate bar while the portal is in view');
-  // opened state rides the same widget
+  // opened state rides the same widget — guarded while the boss lives
   fillKillBar(g);
   g.camX = g.portal.x - g.viewW - 80;
   g.emitHud();
   assert.ok(hud.portalBar && hud.portalBar.open, 'open state shows once the bar fills');
+  assert.strictEqual(hud.portalBar.boss, true, 'bar must warn that the guardian still guards');
+  g.killEnemy(g.enemies.find((e) => e.id === g.portalGuardId));
+  g.emitHud();
+  assert.strictEqual(hud.portalBar.boss, false, 'guard flag clears with the kill');
 });
 t('blink/slash are blocked while a choice is pending', () => {
   const g = freshOutlands();

@@ -405,23 +405,41 @@ export function HudLayer({
         >
           <div
             className={`rounded-md border px-2 py-1.5 backdrop-blur-sm ${
-              hud.portalBar.open ? 'border-emerald-300/50 bg-emerald-300/10' : 'border-amber-300/40 bg-black/50'
+              hud.portalBar.open && !hud.portalBar.boss
+                ? 'border-emerald-300/50 bg-emerald-300/10'
+                : hud.portalBar.boss
+                  ? 'border-rose-400/50 bg-rose-500/10'
+                  : 'border-amber-300/40 bg-black/50'
             }`}
           >
             <div
               className={`mb-1 flex items-center justify-between text-[9px] font-black tracking-widest ${
-                hud.portalBar.open ? 'text-emerald-200' : 'text-amber-200'
+                hud.portalBar.open && !hud.portalBar.boss
+                  ? 'text-emerald-200'
+                  : hud.portalBar.boss
+                    ? 'text-rose-200'
+                    : 'text-amber-200'
               }`}
             >
-              <span>{hud.portalBar.open ? t.portalOpen : t.tpBar}</span>
+              <span>
+                {hud.portalBar.boss ? t.portalGuard : hud.portalBar.open ? t.portalOpen : t.tpBar}
+              </span>
               <span className="tabnum">
-                {hud.portalBar.open ? '✓' : `${hud.portalBar.kills}/${hud.portalBar.need}`}
+                {hud.portalBar.open
+                  ? hud.portalBar.boss
+                    ? '!'
+                    : '✓'
+                  : `${hud.portalBar.kills}/${hud.portalBar.need}`}
               </span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${
-                  hud.portalBar.open ? 'bg-emerald-400' : 'bg-amber-300'
+                  hud.portalBar.open && !hud.portalBar.boss
+                    ? 'bg-emerald-400'
+                    : hud.portalBar.boss
+                      ? 'bg-rose-400'
+                      : 'bg-amber-300'
                 }`}
                 style={{
                   width: `${Math.min(100, (hud.portalBar.kills / Math.max(1, hud.portalBar.need)) * 100)}%`,
