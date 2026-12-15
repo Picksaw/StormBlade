@@ -72,7 +72,7 @@ export type UserSettings = {
   minimap: boolean;     // outlands minimap
   camSmooth: number;    // 0 = hard-follow camera, 1 = eased teleports
   audioSystem: 'classic' | 'experimental'; // classic = the shipped engine (default)
-  musicStyle: 'hiphop' | 'jazz' | 'metal'; // genre preference mixed over the lofi base
+  musicStyle: 'hiphop' | 'jazz' | 'metal' | 'phonk'; // genre preference mixed over the lofi base
 };
 const SETTINGS_KEY = 'stormblade.settings.v1';
 const DEFAULT_SETTINGS: UserSettings = {
@@ -103,7 +103,9 @@ function loadSettings(): UserSettings {
       camSmooth: clamp(Number(parsed.camSmooth ?? 0.5), 0, 1),
       audioSystem: parsed.audioSystem === 'experimental' ? 'experimental' : 'classic',
       musicStyle:
-        parsed.musicStyle === 'jazz' || parsed.musicStyle === 'metal' ? parsed.musicStyle : 'hiphop',
+        parsed.musicStyle === 'jazz' || parsed.musicStyle === 'metal' || parsed.musicStyle === 'phonk'
+          ? parsed.musicStyle
+          : 'hiphop',
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -583,6 +585,7 @@ export default function App() {
   // musical preference — hip-hop / jazz / metal over the shared lofi base
   useEffect(() => {
     music.setStyle(settings.musicStyle);
+    sfx.setStyle(settings.musicStyle);
   }, [settings.musicStyle]);
 
   // the main menu carries its own theme from the moment the page wakes
@@ -719,8 +722,7 @@ export default function App() {
 
     game.onMapChange = (ms) => renderer.setMap(ms);
     game.onCombo = (lvl) => {
-      sfx.combo(lvl);
-      music.action('combo');
+      if (!music.action('combo', lvl)) sfx.combo(lvl);
     };
     game.onBladeChange = () => {
       /* blade visuals read straight from game.rushBlade each frame */

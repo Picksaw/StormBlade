@@ -1964,7 +1964,7 @@ export type UserSettings = {
   minimap: boolean;
   camSmooth: number;
   audioSystem: 'classic' | 'experimental';
-  musicStyle: 'hiphop' | 'jazz' | 'metal';
+  musicStyle: 'hiphop' | 'jazz' | 'metal' | 'phonk';
 };
 
 export function SettingsScreen({
@@ -2050,7 +2050,7 @@ export function SettingsScreen({
           <div className="sb2-set-row">
             <span className="sb2-set-label">{t.setMusicStyle}</span>
             <div className="flex gap-1">
-              {(['hiphop', 'jazz', 'metal'] as const).map((k) => (
+              {(['hiphop', 'jazz', 'metal', 'phonk'] as const).map((k) => (
                 <button
                   key={k}
                   type="button"
@@ -2060,13 +2060,13 @@ export function SettingsScreen({
                     e.preventDefault();
                     onChange({ musicStyle: k });
                   }}
-                  className={`pointer-events-auto rounded-md border px-2.5 py-1 text-[11px] font-bold tracking-wide transition ${
+                  className={`pointer-events-auto rounded-md border px-2 py-1 text-[11px] font-bold tracking-wide transition ${
                     settings.musicStyle === k
                       ? 'border-cyan-300/70 bg-cyan-300/20 text-cyan-100'
                       : 'border-white/10 bg-white/[0.03] text-slate-400 hover:border-white/30'
                   }`}
                 >
-                  {k === 'hiphop' ? t.styleHipHop : k === 'jazz' ? t.styleJazz : t.styleMetal}
+                  {k === 'hiphop' ? t.styleHipHop : k === 'jazz' ? t.styleJazz : k === 'metal' ? t.styleMetal : t.stylePhonk}
                 </button>
               ))}
             </div>

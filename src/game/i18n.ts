@@ -45,6 +45,7 @@ export interface Strings {
   styleHipHop: string;
   styleJazz: string;
   styleMetal: string;
+  stylePhonk: string;
   tpBar: string;
   setShake: string;
   setReduceMotion: string;
@@ -459,6 +460,7 @@ export const STR: Record<Lang, Strings> = {
     styleHipHop: 'Hip-Hop',
     styleJazz: 'Jazz',
     styleMetal: 'Metal',
+    stylePhonk: 'Phonk',
     tpBar: 'TELEPORT',
     setShake: 'Screen Shake',
     setReduceMotion: 'Reduce Motion',
@@ -930,6 +932,7 @@ export const STR: Record<Lang, Strings> = {
     styleHipHop: 'هیپ‌هاپ',
     styleJazz: 'جاز',
     styleMetal: 'متال',
+    stylePhonk: 'فونک',
     tpBar: 'جهش',
     setShake: 'لرزش صفحه',
     setReduceMotion: 'کاهش حرکت',
