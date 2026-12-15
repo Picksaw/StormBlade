@@ -6,7 +6,7 @@
  *  rebuilt for the Stormblade identity pass. */
 
 import { SFX, renderSfxOffline } from './sfx';
-import { MusicEngine, renderMusicOffline } from './music';
+import { MusicEngine, renderMusicOffline, renderActionOffline } from './music';
 import { voiceCount, ensureBus } from './audio-core';
 
 export const sfx = new SFX();
@@ -19,6 +19,7 @@ if (typeof window !== 'undefined') {
     music,
     renderSfxOffline,
     renderMusicOffline,
+    renderActionOffline,
     voiceCount,
     getBus: ensureBus,
   };

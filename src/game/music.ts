@@ -380,11 +380,22 @@ type Live = {
   def: TrackDef;
   out: GainNode;
   layers: Record<string, GainNode>;
+  /** experimental-only: instruments that answer the player's actions */
+  act: GainNode;
   step: number;
   bar: number;
   nextT: number;
   dying: boolean;
 };
+
+/** Experimental arrangement phases — cycled every PHASE_SECONDS, crossfaded. */
+const PHASE_SECONDS = 180;
+const PHASE_MUL: Partial<Record<LayerId, number>>[] = [
+  { pad: 1.1, sub: 1, bass: 0.6, drums: 0.45, hats: 0.3, arp: 0.55, lead: 0.35, perc: 0.3, tension: 0 },
+  { pad: 1, sub: 1, bass: 1, drums: 1, hats: 1, arp: 1, lead: 1, perc: 1, tension: 1 },
+  { pad: 1.25, sub: 1, bass: 0.5, drums: 0.3, hats: 0.15, arp: 0.85, lead: 1.1, perc: 0.25, tension: 0.4 },
+  { pad: 0.9, sub: 1.1, bass: 1.15, drums: 1.2, hats: 1.15, arp: 1, lead: 1.2, perc: 1.2, tension: 1 },
+];
 
 export class MusicEngine {
   private fixed: AudioContext | null = null;
@@ -400,6 +411,10 @@ export class MusicEngine {
   private ambSources: AudioScheduledSourceNode[] = [];
   private ambNext = { thunder: 0, crackle: 0, crystal: 0 };
   private bossRiserT = -1;
+  private exp = false;
+  private phase = 0;
+  private phaseNextT = -1;
+  private lastActionT: Record<string, number> = {};
 
   constructor(offlineCtx?: AudioContext) {
     if (offlineCtx) {
@@ -436,6 +451,7 @@ export class MusicEngine {
     this.inst = this.spawn(b.ctx, TRACKS[m], b.musicBus, t0);
     this.spawnAmb(b.ctx, TRACKS[m], b.ambBus, t0);
     this.applyLayers(b.ctx.currentTime + 0.1);
+    this.phaseNextT = this.exp ? t0 + PHASE_SECONDS : -1;
     this.ambNext = {
       thunder: t0 + rand(...TRACKS[m].amb.thunder?.every ?? [1e9, 1e9]),
       crackle: t0 + rand(...TRACKS[m].amb.crackle?.every ?? [1e9, 1e9]),
@@ -506,6 +522,13 @@ export class MusicEngine {
     if (!b || !this.inst || this.stopped) return;
     this.bossRiserT = b.ctx.currentTime;
     duckMusic(0.3, on ? 0.7 : 0.3, 1.0);
+    if (on && this.exp) {
+      // electrical fanfare — the boss arrives crackling
+      const ctx = b.ctx;
+      const t0 = ctx.currentTime + 0.05;
+      const dest = this.inst.act;
+      for (let i = 0; i < 4; i++) this.actZap(ctx, dest, t0 + i * 0.13, 0.4 - i * 0.06);
+    }
   }
 
   /** Short scheduled accent on the music bus (rare, big moments). */
@@ -585,7 +608,10 @@ export class MusicEngine {
       g.connect(out);
       layers[id] = g;
     }
-    return { def, out, layers, step: 0, bar: 0, nextT: t0, dying: false };
+    const act = ctx.createGain();
+    act.gain.value = this.exp ? 0.9 : 0;
+    act.connect(out);
+    return { def, out, layers, act, step: 0, bar: 0, nextT: t0, dying: false };
   }
 
   private fadeOut(inst: Live, sec: number) {
@@ -609,6 +635,7 @@ export class MusicEngine {
   private layerMask(id: LayerId, def: TrackDef): number {
     const base = def.gains[id] ?? 0;
     if (base <= 0) return 0;
+    const ph = this.exp ? PHASE_MUL[this.phase][id] ?? 1 : 1;
     const min = def.mins[id] ?? 0;
     if (id === 'tension') {
       if (this.danger) return base;
@@ -617,21 +644,21 @@ export class MusicEngine {
     if (this.boss) {
       // boss mode: every layer speaks, heavier
       const boost = id === 'drums' || id === 'bass' || id === 'lead' ? 1.3 : 1.05;
-      return base * boost;
+      return base * boost * ph;
     }
-    if (this.intensity <= min) return min <= 0 ? base : 0;
+    if (this.intensity <= min) return min <= 0 ? base * ph : 0;
     // smooth ramp across0.15 intensity above the threshold
     const k = Math.min(1, (this.intensity - min) / 0.15);
-    return base * (0.35 + 0.65 * k);
+    return base * (0.35 + 0.65 * k) * ph;
   }
 
-  private applyLayers(t: number) {
+  private applyLayers(t: number, tc = 0.35) {
     if (!this.inst) return;
     const def = this.inst.def;
     for (const id of ALL_LAYERS) {
       const g = this.inst.layers[id];
       if (!g) continue;
-      g.gain.setTargetAtTime(this.layerMask(id, def), t, 0.35);
+      g.gain.setTargetAtTime(this.layerMask(id, def), t, tc);
     }
   }
 
@@ -657,6 +684,13 @@ export class MusicEngine {
         }
       }
       inst.nextT += spb;
+    }
+    if (this.exp && this.phaseNextT > 0 && this.phaseNextT < horizon && this.inst) {
+      const sw = Math.max(this.phaseNextT - 2.2, ctx.currentTime + 0.02);
+      this.sweep(ctx, this.inst.out, sw, 2.2);
+      this.phase = (this.phase + 1) % PHASE_MUL.length;
+      this.applyLayers(this.phaseNextT, 2.6); // ~5s dissolve into the new section
+      this.phaseNextT += PHASE_SECONDS;
     }
     this.tickAmb(ctx, horizon);
   }
@@ -1125,6 +1159,224 @@ export class MusicEngine {
     this.ambGain = null;
   }
 
+  /* ── experimental: player-driven instruments + phase clock ── */
+
+  setExperimental(v: boolean) {
+    if (v === this.exp) return;
+    this.exp = v;
+    const b = this.bus();
+    if (this.inst && b) {
+      const t = b.ctx.currentTime;
+      this.inst.act.gain.setTargetAtTime(v ? 0.9 : 0, t, 0.4);
+      if (v && this.phaseNextT < 0) this.phaseNextT = t + PHASE_SECONDS;
+      if (!v) this.phaseNextT = -1;
+      this.phase = 0;
+      this.applyLayers(t, 1.2);
+    }
+  }
+
+  /** Musical answer to a game action — quantized onto the running beat. */
+  action(kind: 'throw' | 'slash' | 'blink' | 'hit' | 'kill' | 'combo' | 'chest' | 'boss') {
+    if (!this.exp) return;
+    const b = this.bus();
+    if (!b || !this.inst || this.stopped || this.paused) return;
+    if (!this.fixed && b.ctx.state !== 'running') return;
+    const ctx = b.ctx;
+    const now = ctx.currentTime;
+    const gap = kind === 'hit' ? 0.1 : kind === 'kill' ? 0.12 : kind === 'slash' || kind === 'throw' || kind === 'blink' ? 0.14 : kind === 'combo' ? 0.5 : kind === 'chest' ? 0.3 : 0.6;
+    if (now - (this.lastActionT[kind] ?? -9) < gap) return;
+    this.lastActionT[kind] = now;
+    const inst = this.inst;
+    const spb = 60 / inst.def.bpm / 4;
+    // land on the next 16th so combat plays the track instead of fighting it
+    const t = Math.max(now + 0.02, Math.ceil((now + 0.02) / spb) * spb);
+    const dest = inst.act;
+    const root = inst.def.prog[inst.bar % inst.def.prog.length].r;
+    const minor = [0, 3, 5, 7, 10];
+    switch (kind) {
+      case 'throw': // sword airborne — violin arc + a thread of lightning
+        this.actViolin(ctx, dest, t, root + 24 + pick([0, 2, 4]), 0.42, 0.12);
+        this.actZap(ctx, dest, t, 0.18);
+        break;
+      case 'slash': // power-chord pluck
+        this.actPluck(ctx, dest, t, root + 12, 0.12, 0.2);
+        this.actPluck(ctx, dest, t + 0.006, root + 19, 0.09, 0.2);
+        break;
+      case 'blink': { // the signature: lightning strike + violin lift
+        this.actZap(ctx, dest, t, 0.42);
+        this.actGliss(ctx, dest, t, root + 24, root + 36, 0.3, 0.13);
+        break;
+      }
+      case 'hit':
+        this.actTom(ctx, dest, t, 150, 0.2);
+        break;
+      case 'kill':
+        this.actTom(ctx, dest, t, 196, 0.26);
+        this.actPluck(ctx, dest, t + 0.02, root + 36, 0.07, 0.3);
+        break;
+      case 'combo':
+        for (let i = 0; i < 4; i++) this.actPluck(ctx, dest, t + i * 0.055, root + 24 + minor[i], 0.1, 0.26);
+        break;
+      case 'chest':
+        [0, 4, 7].forEach((o, i) => this.actPluck(ctx, dest, t + i * 0.06, root + 28 + o, 0.09, 0.3));
+        break;
+      case 'boss':
+        this.actZap(ctx, dest, t, 0.5);
+        this.actZap(ctx, dest, t + 0.09, 0.3);
+        this.actPluck(ctx, dest, t + 0.03, root, 0.14, 0.34);
+        break;
+    }
+  }
+
+  /** Studio violin: detuned saw pair with vibrato, softened top. */
+  private actViolin(ctx: AudioContext, dest: GainNode, t: number, midi: number, dur: number, gain: number) {
+    const f = midiHz(midi);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.035);
+    g.gain.setValueAtTime(gain, t + dur * 0.6);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 3400;
+    const vib = ctx.createOscillator();
+    vib.type = 'sine';
+    vib.frequency.value = 5.4;
+    const vibG = ctx.createGain();
+    vibG.gain.value = 7;
+    vib.connect(vibG);
+    for (const det of [-6, 6]) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = f;
+      o.detune.value = det;
+      vibG.connect(o.detune);
+      o.connect(lp);
+      o.start(t);
+      o.stop(t + dur + 0.05);
+    }
+    vib.start(t);
+    vib.stop(t + dur + 0.05);
+    lp.connect(g);
+    g.connect(dest);
+  }
+
+  /** Rising violin glissando — the teleport lift. */
+  private actGliss(ctx: AudioContext, dest: GainNode, t: number, m0: number, m1: number, dur: number, gain: number) {
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 3800;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(midiHz(m0), t);
+    o.frequency.exponentialRampToValueAtTime(midiHz(m1), t + dur * 0.85);
+    const o2 = ctx.createOscillator();
+    o2.type = 'sawtooth';
+    o2.detune.value = 8;
+    o2.frequency.setValueAtTime(midiHz(m0), t);
+    o2.frequency.exponentialRampToValueAtTime(midiHz(m1), t + dur * 0.85);
+    o.connect(lp);
+    o2.connect(lp);
+    lp.connect(g);
+    g.connect(dest);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+    o2.start(t);
+    o2.stop(t + dur + 0.05);
+  }
+
+  /** Lightning crackle + sub thump — the Stormblade teleport sound. */
+  private actZap(ctx: AudioContext, dest: GainNode, t: number, gain = 0.4) {
+    const n = ctx.createBufferSource();
+    n.buffer = whiteNoise(ctx);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(6500, t);
+    hp.frequency.exponentialRampToValueAtTime(900, t + 0.22);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+    n.connect(hp);
+    hp.connect(g);
+    g.connect(dest);
+    n.start(t, rand(0, 0.4));
+    n.stop(t + 0.3);
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(150, t);
+    o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(gain * 0.7, t);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+    o.connect(og);
+    og.connect(dest);
+    o.start(t);
+    o.stop(t + 0.2);
+  }
+
+  /** Electric-guitar pluck: bitey attack, quick lowpass decay. */
+  private actPluck(ctx: AudioContext, dest: GainNode, t: number, midi: number, gain = 0.13, dur = 0.24) {
+    const f = midiHz(midi);
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.value = f;
+    const o2 = ctx.createOscillator();
+    o2.type = 'square';
+    o2.frequency.value = f * 2;
+    const bite = ctx.createGain();
+    bite.gain.value = 0.05;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(4200, t);
+    lp.frequency.exponentialRampToValueAtTime(700, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(lp);
+    o2.connect(bite);
+    bite.connect(lp);
+    lp.connect(g);
+    g.connect(dest);
+    o.start(t);
+    o.stop(t + dur + 0.03);
+    o2.start(t);
+    o2.stop(t + dur + 0.03);
+  }
+
+  /** Action drum — tuned tom for hits and kills. */
+  private actTom(ctx: AudioContext, dest: GainNode, t: number, f: number, gain = 0.24) {
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f, t);
+    o.frequency.exponentialRampToValueAtTime(f * 0.55, t + 0.14);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    o.connect(g);
+    g.connect(dest);
+    o.start(t);
+    o.stop(t + 0.22);
+    const n = ctx.createBufferSource();
+    n.buffer = whiteNoise(ctx);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 1800;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(gain * 0.35, t);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
+    n.connect(hp);
+    hp.connect(ng);
+    ng.connect(dest);
+    n.start(t, rand(0, 0.3));
+    n.stop(t + 0.05);
+  }
+
   /** QA/debug snapshot of scheduler state. */
   debugState() {
     return {
@@ -1139,8 +1391,53 @@ export class MusicEngine {
       paused: this.paused,
       stopped: this.stopped,
       ambSources: this.ambSources.length,
+      exp: this.exp,
+      phase: this.phase,
+      phaseNextT: this.phaseNextT,
     };
   }
+
+  /** QA: force the phase transition to fire on the next tick. */
+  debugPhase() {
+    const b = this.bus();
+    if (b) this.phaseNextT = b.ctx.currentTime + 0.05;
+  }
+
+  /** QA: silence the bed so an action render measures only the action voice. */
+  debugMuteMusic() {
+    if (this.inst) {
+      for (const id of ALL_LAYERS) {
+        const g = this.inst.layers[id];
+        g.gain.cancelScheduledValues(0);
+        g.gain.value = 0;
+      }
+      // keep the bus wide open — the action layer rides it, not the bed
+      this.inst.out.gain.cancelScheduledValues(0);
+      this.inst.out.gain.value = 1;
+    }
+  }
+}
+
+/**
+ * QA: render an experimental action response (track bed muted) — the zap,
+ * violin lift and plucks land on the same offline timeline.
+ */
+export async function renderActionOffline(
+  kind: 'throw' | 'slash' | 'blink' | 'hit' | 'kill' | 'combo' | 'chest' | 'boss',
+  mode: MusicMode = 'battle',
+  seconds = 2,
+): Promise<AudioBuffer> {
+  const OAC: typeof OfflineAudioContext | undefined =
+    typeof OfflineAudioContext !== 'undefined' ? OfflineAudioContext : undefined;
+  if (!OAC) throw new Error('no OfflineAudioContext');
+  const ctx = new OAC(2, Math.ceil(44100 * seconds), 44100);
+  const engine = new MusicEngine(ctx as unknown as AudioContext);
+  engine.start(mode);
+  engine.setExperimental(true);
+  engine.debugMuteMusic();
+  engine.action(kind);
+  engine.renderOffline(seconds);
+  return ctx.startRendering();
 }
 
 /** Offline QA renderer — pre-schedules `seconds` of a mode for analysis. */

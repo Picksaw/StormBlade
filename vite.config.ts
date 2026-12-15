@@ -51,6 +51,10 @@ export default defineConfig({
     outDir: isApp ? "dist-app" : "dist",
     emptyOutDir: true,
   },
+  // sandbox preview proxies arrive on an ephemeral *.e2b.app host
+  preview: {
+    allowedHosts: true,
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "src"),
