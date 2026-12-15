@@ -6065,7 +6065,7 @@ export class Game {
 
   /** How many beasts must fall before the exit unseals (per map tier). */
   portalKillsNeed() {
-    return 20 + 10 * (this.mapTier - 1);
+    return 50 + 10 * (this.mapTier - 1);
   }
 
   /** The exit exists from the first second: portal + its guardian, kill-gated. */

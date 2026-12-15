@@ -82,6 +82,10 @@ const ab = (r = 44): Chord => ({ r, q: [0, 4, 7] });
 const eb = (r = 39): Chord => ({ r, q: [0, 4, 7] });
 const dmm = (r = 38): Chord => ({ r, q: [0, 3, 7] }); // D minor low
 const cm = (r = 36): Chord => ({ r, q: [0, 3, 7] });
+const m7 = (r = 45): Chord => ({ r, q: [0, 3, 7, 10] }); // minor 7th
+const M7 = (r = 48): Chord => ({ r, q: [0, 4, 7, 11] }); // major 7th
+const dom7 = (r = 43): Chord => ({ r, q: [0, 4, 7, 10] }); // dominant 7th
+const pc = (r = 45): Chord => ({ r, q: [0, 7] }); // power chord (root + fifth)
 
 const fourFloor = B(0, 4, 8, 12);
 const snare24 = B(4, 12);
@@ -96,7 +100,7 @@ const bar = (hits: number[], len = 16): Pat => {
 
 /* ── musical preferences — genre kits & lines over the shared lofi base ── */
 
-const STYLE_TONE: Record<MusicStyle, number> = { hiphop: 8600, jazz: 11000, metal: 11500 };
+const STYLE_TONE: Record<MusicStyle, number> = { hiphop: 8200, jazz: 9800, metal: 13800 };
 
 /** 16-step bar with explicit values (bass offsets / arp chord indices). */
 const vbar = (pairs: [number, number][]): Pat => {
@@ -106,130 +110,246 @@ const vbar = (pairs: [number, number][]): Pat => {
 };
 
 const STYLE_DRUMS: Record<MusicStyle, { kick: Pat[]; snare: Pat[]; hats: Pat[] }> = {
-  // boom-bap: dusty kick with the classic skip, backbeat snare, open hats
+  // boom-bap: dusty skip-kick, hard backbeat with a ghost, hats with a pickup
   hiphop: {
     kick: [bar([0, 7, 10]), bar([0, 3, 10, 14])],
     snare: [bar([4, 12]), bar([4, 12, 15])],
-    hats: [bar([0, 2, 4, 6, 8, 10, 12, 14]), bar([0, 2, 4, 6, 8, 10, 12, 14, 15])],
+    hats: [bar([0, 2, 4, 6, 8, 10, 12, 14]), bar([0, 2, 4, 6, 8, 10, 12, 13, 14])],
   },
-  // feathered kick, comping snare, swung ride pattern
+  // hard bop: feathered kick, cross-stick comps, hihat pedal on 2 & 4
+  // (the ride cymbal carries the swing — see JAZZ_RIDE in the scheduler)
   jazz: {
-    kick: [bar([0, 8]), bar([0, 6, 8])],
+    kick: [bar([0]), bar([0, 8])],
     snare: [bar([4, 12]), bar([4, 10, 12])],
-    hats: [bar([0, 3, 6, 8, 11, 14]), bar([0, 3, 6, 8, 11, 13, 14])],
+    hats: [bar([4, 12]), bar([4, 12])],
   },
-  // double-kick drive, hard backbeat, machine-gun hats
+  // thrash: machine-gun double kick, cracking backbeat, 16th hats + fill
   metal: {
     kick: [bar([0, 2, 4, 6, 8, 10, 12, 14]), bar([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])],
-    snare: [bar([4, 12]), bar([4, 12])],
-    hats: [bar([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]), bar([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])],
+    snare: [bar([4, 12]), bar([4, 12, 15])],
+    hats: [bar(hats16), bar(hats16)],
+  },
+};
+
+/** Ride cymbal swings the jazz kit — spang-a-lang, busier under the boss. */
+const JAZZ_RIDE = [bar([0, 3, 6, 8, 11, 14]), bar([0, 3, 6, 8, 11, 13, 14])];
+const JAZZ_RIDE_BOSS = [bar([0, 2, 3, 6, 8, 10, 11, 14]), bar([0, 3, 6, 7, 8, 11, 14, 15])];
+
+/** Boss kits — a different, more aggressive beat per style. */
+const STYLE_BOSS_DRUMS: Record<MusicStyle, { kick: Pat[]; snare: Pat[]; hats: Pat[] }> = {
+  // half-time: the beat drops to the floor, hats leave room for the808
+  hiphop: {
+    kick: [bar([0, 6]), bar([0, 3, 10])],
+    snare: [bar([8]), bar([8, 15])],
+    hats: [bar([0, 4, 8, 12]), bar([0, 4, 8, 10, 12])],
+  },
+  // hard bop turns up: busier comps, kick answers into the turnarounds
+  jazz: {
+    kick: [bar([0, 6]), bar([0, 6, 8])],
+    snare: [bar([4, 12, 14]), bar([4, 10, 12, 15])],
+    hats: [bar([4, 12]), bar([4, 12])],
+  },
+  // blast beat — 16th double kick under a cracking snare
+  metal: {
+    kick: [bar(hats16), bar(hats16)],
+    snare: [bar([4, 12]), bar([4, 12, 13, 14, 15])],
+    hats: [bar(hats16), bar(hats16)],
   },
 };
 
 const STYLE_BASS: Record<MusicStyle, Pat[]> = {
-  // syncopated sub — root with the fifth answering
+  // syncopated sub — root, skip, fifth answering in the pocket
   hiphop: [
-    vbar([[0, 0], [7, 0], [10, 7], [14, 5]]),
-    vbar([[0, 0], [3, 0], [6, 7], [12, 5]]),
+    vbar([[0, 0], [3, 0], [6, 7], [10, 0], [14, 5]]),
+    vbar([[0, 0], [7, 0], [10, 7], [12, 5]]),
   ],
-  // walking upright — quarter notes through the chord
+  // walking upright — quarter notes with a passing tone into the next chord
   jazz: [
     vbar([[0, 0], [4, 4], [8, 7], [12, 9]]),
-    vbar([[0, 7], [4, 5], [8, 4], [12, 0]]),
+    vbar([[0, 7], [4, 5], [8, 4], [12, 2]]),
   ],
-  // palm-muted chug on the root, fifth on the turn
+  // palm-muted gallop — the metal heartbeat (1-2-3, 1-2-3, 1-2-3, 1-2-3)
   metal: [
-    vbar([[0, 0], [2, 0], [4, 0], [6, 0], [8, 0], [10, 0], [12, 0], [14, 7]]),
-    vbar([[0, 0], [2, 0], [4, 0], [6, 7], [8, 0], [10, 0], [12, 0], [14, 0]]),
+    vbar([[0, 0], [2, 0], [3, 0], [4, 0], [6, 0], [7, 0], [8, 0], [10, 0], [11, 0], [12, 0], [14, 7], [15, 7]]),
+    vbar([[0, 0], [2, 0], [3, 0], [4, 0], [6, 0], [7, 0], [8, 0], [10, 7], [11, 7], [12, 0], [14, 0], [15, 0]]),
+  ],
+};
+
+/** Boss lines: half-time808 / doubled walking / blast chug. */
+const STYLE_BOSS_BASS: Record<MusicStyle, Pat[]> = {
+  hiphop: [
+    vbar([[0, 0], [6, 0], [10, 7]]),
+    vbar([[0, 0], [3, 0], [12, 5]]),
+  ],
+  jazz: [
+    vbar([[0, 0], [4, 4], [8, 7], [12, 9]]),
+    vbar([[0, 10], [4, 7], [8, 5], [12, 4]]),
+  ],
+  metal: [
+    vbar([[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [5, 0], [6, 0], [7, 0], [8, 0], [9, 0], [10, 0], [11, 0], [12, 0], [13, 0], [14, 0], [15, 0]]),
+    vbar([[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [5, 0], [6, 0], [7, 0], [8, 7], [9, 7], [10, 0], [11, 0], [12, 0], [13, 0], [14, 0], [15, 0]]),
   ],
 };
 
 const STYLE_ARP: Record<MusicStyle, Pat[]> = {
-  // dusty stabs
+  // dusty sample flips — sparse stabs in the pocket
   hiphop: [vbar([[0, 0], [6, 2], [10, 1], [14, 2]]), vbar([[0, 1], [6, 0], [11, 2], [14, 0]])],
-  // swung chord line riding the shuffle
+  // Charleston comping — beat 1, and-of-2, pushed on 4
   jazz: [
-    vbar([[0, 0], [3, 1], [6, 2], [8, 1], [11, 0], [14, 2]]),
-    vbar([[0, 2], [3, 1], [6, 0], [8, 2], [11, 1], [14, 0]]),
+    vbar([[0, 0], [6, 1], [11, 2]]),
+    vbar([[3, 2], [8, 0], [14, 1]]),
   ],
-  // root/fifth tremolo — power-chord feel
+  // power-chord tremolo — root/fifth alternation (q = [0,7])
   metal: [
-    vbar([[0, 0], [1, 2], [2, 0], [3, 2], [4, 0], [5, 2], [6, 0], [7, 2], [8, 0], [9, 2], [10, 0], [11, 2], [12, 0], [13, 2], [14, 0], [15, 2]]),
-    vbar([[0, 0], [1, 2], [2, 0], [3, 2], [4, 0], [5, 2], [6, 0], [7, 2], [8, 0], [9, 2], [10, 0], [11, 2], [12, 0], [13, 2], [14, 0], [15, 2]]),
+    vbar([[0, 0], [1, 1], [2, 0], [3, 1], [4, 0], [5, 1], [6, 0], [7, 1], [8, 0], [9, 1], [10, 0], [11, 1], [12, 0], [13, 1], [14, 0], [15, 1]]),
+    vbar([[0, 0], [1, 1], [2, 0], [3, 1], [4, 0], [5, 1], [6, 0], [7, 1], [8, 0], [9, 1], [10, 0], [11, 1], [12, 0], [13, 1], [14, 0], [15, 0]]),
   ],
 };
+/* ── background music — one fully-realised score per style ──
+ * The mode tracks stay in classic; experimental swaps to these, and the
+ * boss variant takes over (bar-quantized) when a boss fight starts. */
 
-/* ── experimental background music — one distinct score per style ──
- * The mode tracks stay in classic; experimental swaps to these. */
 const STYLE_TRACKS: Record<MusicStyle, TrackDef> = {
-  // lofi hip-hop: slow Rhodes phrases over dusty vinyl
+  // ── HIP-HOP: lofi boom-bap — Am7–Fmaj7–Cmaj7–G7 dusty four-chord flip,
+  //    skip-kick kit, Rhodes hook that breathes between phrases
   hiphop: {
-    bpm: 86,
+    bpm: 87,
     bars: 8,
-    prog: [am(45), f(41), dm(50), e(40), am(45), f(41), dm(50), e(40)],
+    prog: [m7(45), M7(41), M7(48), dom7(43), m7(45), M7(41), M7(48), dom7(43)],
     drums: { toms: [bar([]), bar([]), bar([12]), bar([4, 12])], open: [bar([]), bar([14]), bar([]), bar([])] },
-    bass: [bar([]), bar([]), bar([]), bar([]), bar([]), bar([]), bar([]), bar([])],
+    bass: [],
     lead: [
-      B(69, 0, 0, 0, 0, 0, 0, 0, 72, 0, 0, 0, 0, 0, 0, 0),
-      B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-      B(76, 0, 0, 0, 74, 0, 0, 0, 69, 0, 0, 0, 0, 0, 0, 0),
-      B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-      B(72, 0, 0, 0, 0, 0, 74, 0, 0, 0, 0, 0, 76, 0, 0, 0),
-      B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-      B(69, 0, 0, 0, 67, 0, 0, 0, 65, 0, 0, 0, 64, 0, 0, 0),
-      B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+      B(0, 0, 0, 0, 72, 0, 0, 0, 76, 0, 0, 0, 74, 0, 72, 0),
+      B(69, 0, 0, 0, 0, 0, 0, 0, 65, 0, 67, 0, 69, 0, 0, 0),
+      B(72, 0, 0, 0, 76, 0, 0, 0, 79, 0, 0, 0, 76, 0, 0, 0),
+      B(74, 0, 72, 0, 71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+      B(0, 0, 0, 0, 69, 0, 72, 0, 76, 0, 0, 0, 74, 0, 72, 0),
+      B(69, 0, 0, 0, 0, 0, 65, 0, 67, 0, 0, 0, 69, 0, 0, 0),
+      B(72, 0, 0, 0, 0, 0, 0, 0, 76, 0, 74, 0, 72, 0, 0, 0),
+      B(71, 0, 0, 0, 69, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
     ],
-    gains: { pad: 0.55, sub: 0.5, bass: 0.55, drums: 0.5, hats: 0.22, arp: 0.2, lead: 0.3, perc: 0.14 },
+    gains: { pad: 0.5, sub: 0.4, bass: 0.55, drums: 0.52, hats: 0.24, arp: 0.22, lead: 0.3, perc: 0.15 },
     mins: {},
     amb: { wind: { lp: 420, gain: 0.04 }, crackle: { every: [3.5, 8] } },
-    initialIntensity: 0.7,
+    initialIntensity: 0.72,
   },
-  // jazz combo: walking changes, swung ride, conversational lines
+  // ── JAZZ: hard-bop swing — ii-V-I-vi with an E7 turnaround, ride
+  //    spang-a-lang, walking upright, bebop eighth-note lines with blue notes
   jazz: {
-    bpm: 138,
+    bpm: 134,
     bars: 8,
-    prog: [am(45), dm(50), e(40), am(45), f(41), dm(50), e(40), e(40)],
-    drums: { toms: [bar([]), bar([14]), bar([]), bar([6, 14])], open: [bar([]), bar([]), bar([14]), bar([])] },
-    bass: [bar([]), bar([]), bar([]), bar([]), bar([]), bar([]), bar([]), bar([])],
+    prog: [m7(50), dom7(43), M7(48), m7(45), m7(50), dom7(43), M7(48), dom7(40)],
+    drums: { toms: [bar([]), bar([]), bar([]), bar([13, 15])], open: [bar([]), bar([]), bar([]), bar([14])] },
+    bass: [],
     lead: [
-      B(0, 0, 0, 76, 0, 0, 74, 0, 0, 0, 72, 0, 0, 0, 69, 0),
-      B(0, 0, 0, 71, 0, 0, 72, 0, 0, 0, 76, 0, 0, 0, 0, 0),
-      B(79, 0, 0, 76, 0, 0, 74, 0, 0, 0, 71, 0, 0, 0, 69, 0),
-      B(0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 67, 0, 0, 0, 69, 0),
-      B(72, 0, 0, 74, 0, 0, 76, 0, 0, 0, 79, 0, 0, 0, 76, 0),
-      B(0, 0, 0, 74, 0, 0, 72, 0, 0, 0, 69, 0, 0, 0, 67, 0),
-      B(71, 0, 0, 72, 0, 0, 76, 0, 0, 0, 74, 0, 0, 0, 71, 0),
-      B(69, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+      B(69, 0, 72, 0, 74, 0, 77, 0, 81, 0, 77, 0, 74, 0, 72, 0),
+      B(71, 0, 74, 0, 77, 0, 76, 0, 74, 0, 71, 0, 69, 0, 71, 0),
+      B(72, 0, 76, 0, 79, 0, 76, 0, 74, 0, 72, 0, 71, 0, 72, 0),
+      B(69, 0, 72, 0, 76, 0, 75, 0, 72, 0, 69, 0, 67, 0, 69, 0),
+      B(74, 0, 0, 0, 0, 0, 72, 0, 69, 0, 0, 0, 0, 0, 0, 0),
+      B(71, 0, 0, 0, 0, 0, 74, 0, 77, 0, 0, 0, 0, 0, 0, 0),
+      B(76, 0, 74, 0, 72, 0, 71, 0, 72, 0, 0, 0, 0, 0, 0, 0),
+      B(76, 0, 0, 0, 80, 0, 0, 0, 83, 0, 0, 0, 0, 0, 0, 0),
     ],
-    gains: { pad: 0.32, sub: 0.4, bass: 0.5, drums: 0.45, hats: 0.3, arp: 0.24, lead: 0.32, perc: 0.16 },
+    gains: { pad: 0.3, sub: 0.3, bass: 0.55, drums: 0.4, hats: 0.34, arp: 0.3, lead: 0.34, perc: 0.16 },
     mins: {},
     amb: {},
-    initialIntensity: 0.75,
+    initialIntensity: 0.78,
   },
-  // metal: driving minor riffs, relentless kit
+  // ── METAL: thrash/Phrygian — power-chord Andalusian riff (Am–G–F–E with
+  //    a b2), galloping chug, double-kick drive, riff doubled by the lead
   metal: {
-    bpm: 164,
+    bpm: 166,
     bars: 8,
-    prog: [am(45), gm(43), f(41), am(45), dm(50), gm(43), e(40), e(40)],
-    drums: { toms: [bar([14]), bar([]), bar([12, 14]), bar([6, 14])], open: [bar([14]), bar([]), bar([14]), bar([14])] },
-    bass: [bar([]), bar([]), bar([]), bar([]), bar([]), bar([]), bar([]), bar([])],
+    prog: [pc(45), pc(43), pc(41), pc(40), pc(45), pc(46), pc(40), pc(40)],
+    drums: { toms: [bar([14]), bar([]), bar([12, 14]), bar([6, 14])], open: [bar([14]), bar([0]), bar([14]), bar([0, 14])] },
+    bass: [],
     lead: [
-      B(69, 0, 69, 0, 72, 0, 71, 0, 69, 0, 0, 0, 67, 0, 65, 0),
-      B(69, 0, 69, 0, 74, 0, 72, 0, 69, 0, 0, 0, 0, 0, 0, 0),
-      B(77, 0, 76, 0, 74, 0, 72, 0, 71, 0, 69, 0, 67, 0, 65, 0),
-      B(69, 0, 0, 0, 69, 0, 0, 0, 72, 0, 74, 0, 76, 0, 77, 0),
-      B(74, 0, 74, 0, 77, 0, 76, 0, 74, 0, 72, 0, 71, 0, 69, 0),
-      B(67, 0, 67, 0, 71, 0, 72, 0, 74, 0, 0, 0, 0, 0, 0, 0),
-      B(76, 0, 75, 0, 72, 0, 71, 0, 69, 0, 67, 0, 65, 0, 64, 0),
-      B(69, 0, 0, 0, 69, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+      B(57, 0, 57, 0, 58, 0, 57, 0, 57, 0, 57, 0, 60, 0, 57, 0),
+      B(55, 0, 55, 0, 57, 0, 55, 0, 55, 0, 55, 0, 60, 0, 55, 0),
+      B(53, 0, 53, 0, 55, 0, 53, 0, 53, 0, 53, 0, 57, 0, 53, 0),
+      B(52, 0, 52, 0, 53, 0, 52, 0, 55, 0, 57, 0, 52, 0, 0, 0),
+      B(57, 0, 57, 0, 58, 0, 57, 0, 57, 0, 57, 0, 60, 0, 62, 0),
+      B(58, 0, 58, 0, 60, 0, 58, 0, 58, 0, 58, 0, 62, 0, 58, 0),
+      B(52, 0, 52, 0, 52, 0, 52, 0, 55, 0, 57, 0, 58, 0, 57, 0),
+      B(52, 0, 52, 0, 55, 0, 56, 0, 57, 0, 0, 0, 0, 0, 0, 0),
     ],
-    gains: { pad: 0.2, sub: 0.5, bass: 0.6, drums: 0.7, hats: 0.28, arp: 0.3, lead: 0.36, tension: 0.2 },
+    gains: { pad: 0.16, sub: 0.5, bass: 0.62, drums: 0.72, hats: 0.3, arp: 0.3, lead: 0.38, tension: 0.22 },
     mins: {},
     amb: { hum: { f: 55, gain: 0.05 }, thunder: { every: [8, 16], gain: 0.35 } },
-    initialIntensity: 0.85,
+    initialIntensity: 0.86,
   },
 };
 
+/** Boss beds — the fight starts, the beat turns aggressive per style. */
+const STYLE_BOSS_TRACKS: Record<MusicStyle, TrackDef> = {
+  // half-time dark loop — the808 owns the floor
+  hiphop: {
+    bpm: 87,
+    bars: 8,
+    prog: [m7(45), M7(41), m7(50), dom7(40), m7(45), M7(41), m7(50), dom7(40)],
+    drums: { toms: [bar([]), bar([12, 14]), bar([]), bar([4, 12, 14])], open: [bar([14]), bar([]), bar([14]), bar([])] },
+    bass: [],
+    lead: [
+      B(57, 0, 0, 0, 0, 0, 60, 0, 62, 0, 0, 0, 0, 0, 0, 0),
+      B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+      B(65, 0, 0, 0, 62, 0, 0, 0, 60, 0, 0, 0, 57, 0, 0, 0),
+      B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+      B(57, 0, 60, 0, 62, 0, 0, 0, 64, 0, 0, 0, 62, 0, 60, 0),
+      B(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+      B(65, 0, 0, 0, 64, 0, 0, 0, 62, 0, 0, 0, 0, 0, 0, 0),
+      B(64, 0, 0, 0, 62, 0, 0, 0, 57, 0, 0, 0, 0, 0, 0, 0),
+    ],
+    gains: { pad: 0.42, sub: 0.62, bass: 0.6, drums: 0.6, hats: 0.2, arp: 0.18, lead: 0.3, perc: 0.18 },
+    mins: {},
+    amb: { wind: { lp: 420, gain: 0.04 }, crackle: { every: [3.5, 8] } },
+    initialIntensity: 0.9,
+  },
+  // hard bop minor vamp — faster, screaming eighth lines
+  jazz: {
+    bpm: 152,
+    bars: 8,
+    prog: [m7(45), m7(45), m7(50), dom7(43), m7(45), m7(45), dom7(40), dom7(40)],
+    drums: { toms: [bar([]), bar([]), bar([]), bar([13, 15])], open: [bar([]), bar([]), bar([14]), bar([14])] },
+    bass: [],
+    lead: [
+      B(81, 0, 84, 0, 83, 0, 81, 0, 79, 0, 81, 0, 76, 0, 74, 0),
+      B(76, 0, 74, 0, 72, 0, 69, 0, 72, 0, 74, 0, 76, 0, 79, 0),
+      B(81, 0, 0, 0, 79, 0, 77, 0, 74, 0, 0, 0, 72, 0, 74, 0),
+      B(77, 0, 79, 0, 83, 0, 79, 0, 77, 0, 74, 0, 71, 0, 74, 0),
+      B(84, 0, 0, 0, 81, 0, 0, 0, 79, 0, 0, 0, 76, 0, 0, 0),
+      B(74, 0, 76, 0, 79, 0, 81, 0, 84, 0, 0, 0, 0, 0, 0, 0),
+      B(83, 0, 80, 0, 76, 0, 80, 0, 83, 0, 0, 0, 0, 0, 0, 0),
+      B(87, 0, 86, 0, 83, 0, 80, 0, 76, 0, 0, 0, 0, 0, 0, 0),
+    ],
+    gains: { pad: 0.26, sub: 0.34, bass: 0.6, drums: 0.5, hats: 0.4, arp: 0.32, lead: 0.42, perc: 0.18 },
+    mins: {},
+    amb: {},
+    initialIntensity: 0.92,
+  },
+  // blast-beat Phrygian — the riff gets chromatic and mean
+  metal: {
+    bpm: 186,
+    bars: 8,
+    prog: [pc(45), pc(46), pc(45), pc(43), pc(45), pc(46), pc(48), pc(40)],
+    drums: { toms: [bar([12, 14]), bar([14]), bar([6, 14]), bar([4, 12, 14])], open: [bar([0]), bar([14]), bar([0]), bar([0, 14])] },
+    bass: [],
+    lead: [
+      B(57, 0, 57, 58, 57, 0, 57, 0, 60, 0, 58, 0, 57, 0, 57, 0),
+      B(58, 0, 58, 60, 58, 0, 58, 0, 62, 0, 60, 0, 58, 0, 58, 0),
+      B(57, 0, 57, 58, 57, 0, 57, 0, 60, 0, 62, 0, 60, 0, 58, 0),
+      B(55, 0, 55, 57, 55, 0, 55, 0, 58, 0, 57, 0, 55, 0, 53, 0),
+      B(57, 0, 57, 58, 57, 0, 57, 0, 60, 0, 58, 0, 57, 0, 57, 0),
+      B(58, 0, 58, 60, 58, 0, 58, 0, 62, 0, 65, 0, 62, 0, 60, 0),
+      B(60, 0, 60, 62, 60, 0, 60, 0, 65, 0, 62, 0, 60, 0, 58, 0),
+      B(52, 0, 52, 53, 52, 0, 52, 0, 55, 0, 57, 0, 58, 0, 57, 0),
+    ],
+    gains: { pad: 0.14, sub: 0.55, bass: 0.7, drums: 0.8, hats: 0.34, arp: 0.34, lead: 0.42, tension: 0.3 },
+    mins: {},
+    amb: { hum: { f: 55, gain: 0.05 }, thunder: { every: [6, 12], gain: 0.4 } },
+    initialIntensity: 0.95,
+  },
+};
 
 /* ── MAIN MENU — “The Coming Storm” — A minor, slow, memorable ── */
 const TRACK_MENU: TrackDef = {
@@ -665,13 +785,25 @@ export class MusicEngine {
     const b = this.bus();
     if (!b || !this.inst || this.stopped) return;
     this.bossRiserT = b.ctx.currentTime;
-    duckMusic(0.3, on ? 0.7 : 0.3, 1.0);
+    if (!this.fixed) duckMusic(0.3, on ? 0.7 : 0.3, 1.0);
     if (on && this.exp) {
-      // electrical fanfare — the boss arrives crackling
+      // per-style fanfare — the boss arrives inside the genre
       const ctx = b.ctx;
       const t0 = ctx.currentTime + 0.05;
       const dest = this.inst.act;
-      for (let i = 0; i < 4; i++) this.actZap(ctx, dest, t0 + i * 0.13, 0.4 - i * 0.06);
+      const root = this.inst.def.prog[this.inst.bar % this.inst.def.prog.length].r;
+      if (this.style === 'hiphop') {
+        this.actHorn(ctx, dest, t0, root + 12);
+        this.act808(ctx, dest, t0 + 0.02, 165, 40, 0.7, 0.5);
+      } else if (this.style === 'jazz') {
+        this.actStab(ctx, dest, t0, root, [0, 4, 7, 10], 0.28, 0.22);
+        this.actStab(ctx, dest, t0 + 0.16, root + 12, [0, 4, 7, 11], 0.4, 0.18);
+        this.actCrash(ctx, dest, t0, 0.22);
+      } else {
+        for (let i = 0; i < 6; i++) this.actKick(ctx, dest, t0 + i * 0.055, 0.42);
+        this.actDive(ctx, dest, t0 + 0.08, root + 36, 0.6, 0.3);
+        this.actCrash(ctx, dest, t0 + 0.12, 0.34);
+      }
     }
   }
 
@@ -829,6 +961,8 @@ export class MusicEngine {
         inst.bar = (inst.bar + 1) % inst.def.bars;
         if (this.bossPending !== this.boss) {
           this.boss = this.bossPending;
+          // the fight starts on this bar line — swap to the boss beat
+          this.swapBed();
           this.applyLayers(inst.nextT + spb);
         }
       }
@@ -857,16 +991,16 @@ export class MusicEngine {
     const L = inst.layers;
     const boss = this.boss;
 
-    // ── drums: the genre kit (hip-hop boom-bap / jazz swing / metal double-kick)
+    // ── drums: the genre kit (boom-bap / hard-bop ride / thrash double-kick)
     const st = this.style;
-    const SD = STYLE_DRUMS[st];
+    const SD = boss ? STYLE_BOSS_DRUMS[st] : STYLE_DRUMS[st];
     const sbar = inst.bar % SD.kick.length;
     const kickHit = SD.kick[sbar]?.[s];
-    if (kickHit !== undefined && kickHit >= 0) {
-      this.kick(ctx, L.drums, t, (st === 'jazz' ? 0.55 : st === 'metal' ? 1.12 : 1) * (boss ? 1.15 : 1));
-    }
+    const kVel = (st === 'jazz' ? 0.4 : st === 'metal' ? 1.25 : 1) * (boss ? 1.18 : 1);
+    if (kickHit !== undefined && kickHit >= 0) this.kick(ctx, L.drums, t, kVel);
     const snareHit = SD.snare[sbar]?.[s];
-    if (snareHit !== undefined && snareHit >= 0) this.snare(ctx, L.drums, t, boss ? 1.1 : 1);
+    const sVel = (st === 'jazz' ? 0.5 : st === 'metal' ? 1.15 : st === 'hiphop' ? 1.05 : 1) * (boss ? 1.12 : 1);
+    if (snareHit !== undefined && snareHit >= 0) this.snare(ctx, L.drums, t, sVel);
     const tomHit = def.drums.toms?.[inst.bar % def.drums.toms.length]?.[s];
     if (tomHit !== undefined && tomHit >= 0) this.tom(ctx, L.drums, t, 130 - inst.bar * 4);
     // lofi/jazz shuffle — the off-8th drags behind the grid
@@ -875,13 +1009,27 @@ export class MusicEngine {
     if (hatHit !== undefined && hatHit >= 0) this.hat(ctx, L.hats, t + swingT, false, boss && s % 2 === 1 ? 1.2 : 1);
     const openHit = def.drums.open?.[inst.bar % def.drums.open.length]?.[s];
     if (openHit !== undefined && openHit >= 0) this.hat(ctx, L.hats, t + swingT, true, 1);
-    if (boss && s % 4 === 2) this.hat(ctx, L.hats, t, false, 0.7); // boss double-time shimmer
+    if (boss && st !== 'jazz' && s % 4 === 2) this.hat(ctx, L.hats, t, false, 0.7); // boss double-time shimmer
+    // jazz: the RIDE swings the kit (spang-a-lang), hihat pedals on 2 & 4
+    if (st === 'jazz') {
+      const RD = boss ? JAZZ_RIDE_BOSS : JAZZ_RIDE;
+      const rHit = RD[sbar]?.[s];
+      if (rHit !== undefined && rHit >= 0) {
+        this.actRide(ctx, L.hats, t + swingT, (boss ? 0.4 : 0.3) * (s === 0 || s === 8 ? 1.15 : 1));
+      }
+    }
+    // metal: crash the every-fourth-bar downbeat
+    if (st === 'metal' && s === 0 && inst.bar % 4 === 0) {
+      this.actCrash(ctx, L.hats, t, boss ? 0.42 : 0.3);
+    }
 
-    // ── bass: the genre line (syncopated sub / walking upright / palm-muted chug)
-    const bOff = STYLE_BASS[st][inst.bar % STYLE_BASS[st].length]?.[s];
+    // ── bass: the genre line (syncopated sub / walking upright / palm-muted gallop)
+    const BS = boss ? STYLE_BOSS_BASS[st] : STYLE_BASS[st];
+    const bOff = BS[inst.bar % BS.length]?.[s];
     if (bOff !== undefined && bOff >= 0) {
       const bdur = (60 / def.bpm / 4) * (st === 'metal' ? 0.9 : st === 'hiphop' ? 2.4 : 1.7);
-      const bt = t + (st !== 'metal' && s % 4 === 2 ? (60 / def.bpm / 4) * 0.5 : 0);
+      const swingLag = st === 'jazz' ? 0.62 : 0.5;
+      const bt = t + (st !== 'metal' && s % 4 === 2 ? (60 / def.bpm / 4) * swingLag : 0);
       this.bassNote(ctx, L.bass, chord.r - 12 + bOff, bt, bdur, st === 'metal' || boss);
     }
 
@@ -917,26 +1065,33 @@ export class MusicEngine {
   /* ── voices ── */
 
   private kick(ctx: AudioContext, dest: GainNode, t: number, vel: number) {
+    const st = this.style;
+    // hiphop = round dusty thud · jazz = feathered pulse · metal = hard punch
+    const p0 = st === 'metal' ? 145 : st === 'hiphop' ? 155 : 160;
+    const p1 = st === 'metal' ? 40 : st === 'hiphop' ? 48 : 46;
+    const fall = st === 'metal' ? 0.07 : 0.09;
+    const dec = st === 'metal' ? 0.2 : st === 'hiphop' ? 0.26 : 0.24;
+    const clickAmt = st === 'metal' ? 0.3 : st === 'hiphop' ? 0.1 : 0.14;
     const o = ctx.createOscillator();
     o.type = 'sine';
-    o.frequency.setValueAtTime(160, t);
-    o.frequency.exponentialRampToValueAtTime(46, t + 0.09);
+    o.frequency.setValueAtTime(p0, t);
+    o.frequency.exponentialRampToValueAtTime(p1, t + fall);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(0.9 * vel, t + 0.004);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dec);
     o.connect(g);
     g.connect(dest);
     o.start(t);
-    o.stop(t + 0.26);
+    o.stop(t + dec + 0.02);
     // beater click
     const n = ctx.createBufferSource();
     n.buffer = whiteNoise(ctx);
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.value = 2500;
+    hp.frequency.value = st === 'metal' ? 3200 : 2500;
     const ng = ctx.createGain();
-    ng.gain.setValueAtTime(0.16 * vel, t);
+    ng.gain.setValueAtTime(clickAmt * vel, t);
     ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.02);
     n.connect(hp);
     hp.connect(ng);
@@ -946,27 +1101,33 @@ export class MusicEngine {
   }
 
   private snare(ctx: AudioContext, dest: GainNode, t: number, vel: number) {
+    const st = this.style;
+    // jazz = tight cross-stick tap · hiphop = dark roomy crack · metal = bright crack
+    const bpF = st === 'jazz' ? 2700 : st === 'hiphop' ? 1600 : 2300;
+    const noiseDur = st === 'jazz' ? 0.08 : st === 'hiphop' ? 0.19 : 0.15;
+    const bodyF = st === 'jazz' ? 340 : 190;
+    const bodyAmt = st === 'jazz' ? 0.1 : st === 'hiphop' ? 0.26 : 0.22;
     const n = ctx.createBufferSource();
     n.buffer = whiteNoise(ctx);
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.value = 1900;
-    bp.Q.value = 0.9;
+    bp.frequency.value = bpF;
+    bp.Q.value = st === 'metal' ? 0.7 : 0.9;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(0.5 * vel, t + 0.003);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + noiseDur);
     n.connect(bp);
     bp.connect(g);
     g.connect(dest);
     n.start(t, rand(0, 0.3));
-    n.stop(t + 0.18);
+    n.stop(t + noiseDur + 0.02);
     const o = ctx.createOscillator();
     o.type = 'triangle';
-    o.frequency.value = 190;
+    o.frequency.value = bodyF;
     const og = ctx.createGain();
-    og.gain.setValueAtTime(0.24 * vel, t);
-    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+    og.gain.setValueAtTime(bodyAmt * vel, t);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + (st === 'jazz' ? 0.06 : 0.1));
     o.connect(og);
     og.connect(dest);
     o.start(t);
@@ -1066,11 +1227,16 @@ export class MusicEngine {
   }
 
   private padChord(ctx: AudioContext, dest: GainNode, chord: Chord, t: number, dur: number) {
+    const st = this.style;
+    // jazz = warm triangle comp · hiphop = dusty low saw · metal = bright stack
+    const type = st === 'jazz' ? 'triangle' : 'sawtooth';
+    const lp0 = st === 'metal' ? 1500 : st === 'hiphop' ? 650 : 750;
+    const lpPeak = st === 'metal' ? 2600 : st === 'hiphop' ? 1050 : 1250;
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(750, t);
-    lp.frequency.linearRampToValueAtTime(1250, t + dur * 0.5);
-    lp.frequency.linearRampToValueAtTime(700, t + dur);
+    lp.frequency.setValueAtTime(lp0, t);
+    lp.frequency.linearRampToValueAtTime(lpPeak, t + dur * 0.5);
+    lp.frequency.linearRampToValueAtTime(lp0 * 0.93, t + dur);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(0.24, t + Math.min(0.5, dur * 0.35));
@@ -1082,7 +1248,7 @@ export class MusicEngine {
       const m = chord.r + 12 + semi;
       for (const det of [-7, 7]) {
         const o = ctx.createOscillator();
-        o.type = 'sawtooth';
+        o.type = type;
         o.frequency.value = midiHz(m);
         o.detune.value = det;
         o.connect(lp);
@@ -1391,9 +1557,11 @@ export class MusicEngine {
     }
   }
 
-  /** The bed follows the audio system: classic = mode scores, experimental = style scores. */
+  /** The bed follows the audio system: classic = mode scores, experimental
+   *  = style scores (and the aggressive boss variant mid-fight). */
   private bedDef(m: MusicMode): TrackDef {
-    return this.exp ? STYLE_TRACKS[this.style] : TRACKS[m];
+    if (!this.exp) return TRACKS[m];
+    return this.boss ? STYLE_BOSS_TRACKS[this.style] : STYLE_TRACKS[this.style];
   }
 
   /** Crossfade the running bed to whatever the current system/style wants. */
@@ -1448,11 +1616,14 @@ export class MusicEngine {
     this.lastActionT[kind] = now;
     const inst = this.inst;
     const spb = 60 / inst.def.bpm / 4;
-    // land on the next 16th so combat plays the track instead of fighting it
-    const t = Math.max(now + 0.02, Math.ceil((now + 0.02) / spb) * spb);
+    const st = this.style;
+    // land on the next 16th — and in the pocket with the swung hats, so the
+    // cue IS part of the beat instead of fighting the grid
+    let t = Math.max(now + 0.02, Math.ceil((now + 0.02) / spb) * spb);
+    const stepIdx = Math.round(t / spb);
+    if (st !== 'metal' && stepIdx % 4 === 2) t += spb * (st === 'jazz' ? 0.62 : 0.5);
     const dest = inst.act;
     const root = inst.def.prog[inst.bar % inst.def.prog.length].r;
-    const st = this.style;
     switch (kind) {
       // throw — hiphop: the sword lands as a DRUM; jazz: violin + ride; metal: scrape + chug
       case 'throw':
@@ -1468,15 +1639,21 @@ export class MusicEngine {
           this.actSaw(ctx, dest, t, root + 19, 0.16, 0.13, true);
         }
         break;
-      // slash — rimshot / brush / palm-muted power chord
+      // slash — the blade lands AS the beat: backbeat rimshot / brush+ride /
+      // palm-muted power chug, all quantized into the groove
       case 'slash':
-        if (st === 'hiphop') this.actSnare(ctx, dest, t, 0.34);
-        else if (st === 'jazz') {
-          this.actSnare(ctx, dest, t, 0.16);
-          this.actRide(ctx, dest, t, 0.16);
+        if (st === 'hiphop') {
+          this.actSnare(ctx, dest, t, 0.36);
+          this.actKick(ctx, dest, t, 0.3);
+          this.actHat(ctx, dest, t + 0.03, false, 0.26);
+        } else if (st === 'jazz') {
+          this.actSnare(ctx, dest, t, 0.17);
+          this.actRide(ctx, dest, t, 0.2);
         } else {
           this.actSaw(ctx, dest, t, root + 12, 0.12, 0.18, true);
           this.actSaw(ctx, dest, t, root + 19, 0.12, 0.14, true);
+          this.actKick(ctx, dest, t, 0.38);
+          this.actHat(ctx, dest, t, false, 0.22);
         }
         break;
       // blink — hiphop: the BASS answers; jazz: upright lift + violin; metal: whammy dive
@@ -1494,15 +1671,18 @@ export class MusicEngine {
           this.actZap(ctx, dest, t, 0.14);
         }
         break;
-      // hit — kick-led per kit
+      // hit — the enemy's attack: dusty thud / cross-stick tap / double-kick burst
       case 'hit':
-        if (st === 'hiphop') this.actKick(ctx, dest, t, 0.42);
-        else if (st === 'jazz') {
-          this.actKick(ctx, dest, t, 0.2);
+        if (st === 'hiphop') {
+          this.actTom(ctx, dest, t, 96, 0.3);
+          this.actKick(ctx, dest, t, 0.36);
+        } else if (st === 'jazz') {
           this.actSnare(ctx, dest, t, 0.15);
+          this.actKick(ctx, dest, t, 0.16);
         } else {
           this.actKick(ctx, dest, t, 0.5);
-          this.actHat(ctx, dest, t, false, 0.2);
+          this.actKick(ctx, dest, t + 0.05, 0.4);
+          this.actHat(ctx, dest, t, false, 0.22);
         }
         break;
       // kill — 808 drop / ride+crash / crash + power stab
@@ -1556,15 +1736,18 @@ export class MusicEngine {
           this.actCrash(ctx, dest, t + 0.1, 0.3);
         }
         break;
-      // pickup — tiny per-style shimmer on score orbs
+      // pickup — score orbs: bell+hat / ride ping / pinch harmonic over a chug
       case 'pickup':
         if (st === 'hiphop') {
           this.actPluck(ctx, dest, t, root + 36, 0.16, 0.07);
           this.actHat(ctx, dest, t, false, 0.14);
+          this.actPluck(ctx, dest, t + 0.06, root + 43, 0.12, 0.06);
         } else if (st === 'jazz') {
-          this.actRide(ctx, dest, t, 0.13);
+          this.actRide(ctx, dest, t, 0.14);
+          this.actPluck(ctx, dest, t + 0.05, root + 31, 0.1, 0.2);
         } else {
-          this.actSaw(ctx, dest, t, root + 36, 0.1, 0.09, true);
+          this.actSaw(ctx, dest, t, root + 43, 0.09, 0.1, true);
+          this.actSaw(ctx, dest, t, root, 0.08, 0.12, true);
         }
         break;
       // portal — sub drop + bell / harp gliss / ringing power chord
@@ -2056,7 +2239,11 @@ export class MusicEngine {
       phase: this.phase,
       phaseNextT: this.phaseNextT,
       style: this.style,
-      bed: this.inst ? (this.exp ? `style:${this.style}` : `mode:${this.mode ?? '-'}`) : 'none',
+      bed: this.inst
+        ? this.exp
+          ? `style:${this.style}${this.boss ? ':boss' : ''}`
+          : `mode:${this.mode ?? '-'}`
+        : 'none',
     };
   }
 
@@ -2106,7 +2293,13 @@ export async function renderActionOffline(
 }
 
 /** Offline QA renderer — pre-schedules `seconds` of a mode for analysis. */
-export async function renderMusicOffline(mode: MusicMode, seconds: number, style?: MusicStyle, exp?: boolean): Promise<AudioBuffer> {
+export async function renderMusicOffline(
+  mode: MusicMode,
+  seconds: number,
+  style?: MusicStyle,
+  exp?: boolean,
+  boss?: boolean,
+): Promise<AudioBuffer> {
   const OAC: typeof OfflineAudioContext | undefined =
     typeof OfflineAudioContext !== 'undefined'
       ? OfflineAudioContext
@@ -2118,6 +2311,7 @@ export async function renderMusicOffline(mode: MusicMode, seconds: number, style
   if (style) engine.setStyle(style);
   if (exp) engine.setExperimental(true);
   engine.start(mode);
+  if (boss) engine.setBoss(true); // flips + swaps to the boss beat on the bar line
   engine.setIntensity(mode === 'menu' || mode === 'outlands' || mode === 'word' ? 0.6 : 0.85);
   engine.renderOffline(seconds);
   return ctx.startRendering();

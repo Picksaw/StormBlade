@@ -236,6 +236,7 @@ t('filling the kill bar opens the exit; entering spins up the next map', () => {
   g.spawnPhase = 2;
   const prevSkin = g.mapSkin.id;
   const need = g.portalKillsNeed();
+  assert.strictEqual(need, 50, 'the guardian arrives at 50 kills, not 20');
   for (let i = 0; i < need; i++) {
     g.spawnEnemy('snapper', 100, 100);
     g.killEnemy(g.enemies[g.enemies.length - 1]);
