@@ -1381,7 +1381,8 @@ export class Game {
     this.applyElement(e, dmg);
     if (e.hp <= 0) this.killEnemy(e);
     else {
-      if (!music.action('hit')) sfx.hit(e.kind === 'brute' || e.kind === 'goliath' || e.kind === 'apex' || isBoss(e.kind) ? 'heavy' : undefined);
+      const hvHit = e.kind === 'brute' || e.kind === 'goliath' || e.kind === 'apex' || isBoss(e.kind);
+      if (!music.action('hit', hvHit ? 2 : 1)) sfx.hit(hvHit ? 'heavy' : undefined);
       this.shake(big ? 0.16 : 0.07);
       this.hitStop = Math.max(this.hitStop, big ? 0.035 : 0.018);
     }
