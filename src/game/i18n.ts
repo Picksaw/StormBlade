@@ -41,6 +41,11 @@ export interface Strings {
   setMusicVol: string;
   setSfxVol: string;
   setAudioExp: string;
+  setMusicStyle: string;
+  styleHipHop: string;
+  styleJazz: string;
+  styleMetal: string;
+  tpBar: string;
   setShake: string;
   setReduceMotion: string;
   setMinimap: string;
@@ -450,6 +455,11 @@ export const STR: Record<Lang, Strings> = {
     setMusicVol: 'Music Volume',
     setSfxVol: 'SFX Volume',
     setAudioExp: 'Experimental Audio',
+    setMusicStyle: 'Music Style',
+    styleHipHop: 'Hip-Hop',
+    styleJazz: 'Jazz',
+    styleMetal: 'Metal',
+    tpBar: 'TELEPORT',
     setShake: 'Screen Shake',
     setReduceMotion: 'Reduce Motion',
     setMinimap: 'Minimap',
@@ -916,6 +926,11 @@ export const STR: Record<Lang, Strings> = {
     setMusicVol: 'موسیقی',
     setSfxVol: 'صدای افکت',
     setAudioExp: 'صدای آزمایشی',
+    setMusicStyle: 'سبک موسیقی',
+    styleHipHop: 'هیپ‌هاپ',
+    styleJazz: 'جاز',
+    styleMetal: 'متال',
+    tpBar: 'جهش',
     setShake: 'لرزش صفحه',
     setReduceMotion: 'کاهش حرکت',
     setMinimap: 'نقشه کوچک',

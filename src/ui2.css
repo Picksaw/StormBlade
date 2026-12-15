@@ -830,3 +830,23 @@ html {
   width: 100%;
   min-width: 0;
 }
+
+/* ── outlands minimap: pulsing ring around the exit portal ── */
+.sb2-mm-ring {
+  position: absolute;
+  width: 17px;
+  height: 17px;
+  border: 1.5px solid;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  animation: sb2RingPulse 1.4s ease-out infinite;
+  pointer-events: none;
+}
+@keyframes sb2RingPulse {
+  0% { transform: translate(-50%, -50%) scale(0.55); opacity: 0.95; }
+  75% { transform: translate(-50%, -50%) scale(1.35); opacity: 0.15; }
+  100% { transform: translate(-50%, -50%) scale(1.4); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sb2-mm-ring { animation: none; opacity: 0.9; transform: translate(-50%, -50%) scale(1); }
+}

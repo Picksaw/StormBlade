@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BoltDivider, StormInsignia } from './Brand';
 import type { Hud } from '../game/engine';
 import { clamp, formatScore, type HighScore } from '../game/core';
@@ -356,33 +356,79 @@ export function HudLayer({
           <div className="sb2-mm-inner">
             <span className="sb2-mm-cross" aria-hidden />
             <span className="sb2-mm-sweep" aria-hidden />
-            {mm.blips.map((b, i) =>
-              b.me ? (
-                <span
-                  key={i}
-                  className="sb2-mm-me"
-                  aria-hidden
-                  style={{ left: `${(b.x / mm.w) * 100}%`, top: `${(b.y / mm.h) * 100}%` }}
-                />
-              ) : (
-                <span
-                  key={i}
-                  className={`sb2-mm-dot${b.big ? ' sb2-mm-dot-big' : ''}`}
-                  aria-hidden
-                  style={{
-                    left: `${(b.x / mm.w) * 100}%`,
-                    top: `${(b.y / mm.h) * 100}%`,
-                    width: b.big ? 10 : 6.5,
-                    height: b.big ? 10 : 6.5,
-                    background: b.c,
-                    boxShadow: `0 0 7px ${b.c}, inset 0 0 2px rgba(255,255,255,.7)`,
-                  }}
-                />
-              ),
-            )}
+            {mm.blips.map((b, i) => (
+              <Fragment key={i}>
+                {b.ring && (
+                  <span
+                    className="sb2-mm-ring"
+                    aria-hidden
+                    style={{
+                      left: `${(b.x / mm.w) * 100}%`,
+                      top: `${(b.y / mm.h) * 100}%`,
+                      borderColor: b.c,
+                    }}
+                  />
+                )}
+                {b.me ? (
+                  <span
+                    className="sb2-mm-me"
+                    aria-hidden
+                    style={{ left: `${(b.x / mm.w) * 100}%`, top: `${(b.y / mm.h) * 100}%` }}
+                  />
+                ) : (
+                  <span
+                    className={`sb2-mm-dot${b.big ? ' sb2-mm-dot-big' : ''}`}
+                    aria-hidden
+                    style={{
+                      left: `${(b.x / mm.w) * 100}%`,
+                      top: `${(b.y / mm.h) * 100}%`,
+                      width: b.big ? 10 : 6.5,
+                      height: b.big ? 10 : 6.5,
+                      background: b.c,
+                      boxShadow: `0 0 7px ${b.c}, inset 0 0 2px rgba(255,255,255,.7)`,
+                    }}
+                  />
+                )}
+              </Fragment>
+            ))}
           </div>
           <span className="sb2-mm-tick sb2-mm-tick-a" aria-hidden />
           <span className="sb2-mm-tick sb2-mm-tick-b" aria-hidden />
+        </div>
+      )}
+
+      {/* Off-screen teleport bar — kill progress while the portal is out of view */}
+      {hud.portalBar && (
+        <div
+          className="absolute right-4 top-56 w-32 sm:right-6 sm:top-64 sm:w-40"
+          aria-label="portal-bar"
+        >
+          <div
+            className={`rounded-md border px-2 py-1.5 backdrop-blur-sm ${
+              hud.portalBar.open ? 'border-emerald-300/50 bg-emerald-300/10' : 'border-amber-300/40 bg-black/50'
+            }`}
+          >
+            <div
+              className={`mb-1 flex items-center justify-between text-[9px] font-black tracking-widest ${
+                hud.portalBar.open ? 'text-emerald-200' : 'text-amber-200'
+              }`}
+            >
+              <span>{hud.portalBar.open ? t.portalOpen : t.tpBar}</span>
+              <span className="tabnum">
+                {hud.portalBar.open ? '✓' : `${hud.portalBar.kills}/${hud.portalBar.need}`}
+              </span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  hud.portalBar.open ? 'bg-emerald-400' : 'bg-amber-300'
+                }`}
+                style={{
+                  width: `${Math.min(100, (hud.portalBar.kills / Math.max(1, hud.portalBar.need)) * 100)}%`,
+                }}
+              />
+            </div>
+          </div>
         </div>
       )}
 
@@ -1900,6 +1946,7 @@ export type UserSettings = {
   minimap: boolean;
   camSmooth: number;
   audioSystem: 'classic' | 'experimental';
+  musicStyle: 'hiphop' | 'jazz' | 'metal';
 };
 
 export function SettingsScreen({
@@ -1982,6 +2029,30 @@ export function SettingsScreen({
           {slider(t.setMusicVol, settings.musicVol, 0, 1, (v) => onChange({ musicVol: v }))}
           {slider(t.setSfxVol, settings.sfxVol, 0, 1, (v) => onChange({ sfxVol: v }))}
           {toggle(t.setAudioExp, settings.audioSystem === 'experimental', (v) => onChange({ audioSystem: v ? 'experimental' : 'classic' }))}
+          <div className="sb2-set-row">
+            <span className="sb2-set-label">{t.setMusicStyle}</span>
+            <div className="flex gap-1">
+              {(['hiphop', 'jazz', 'metal'] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={settings.musicStyle === k}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    onChange({ musicStyle: k });
+                  }}
+                  className={`pointer-events-auto rounded-md border px-2.5 py-1 text-[11px] font-bold tracking-wide transition ${
+                    settings.musicStyle === k
+                      ? 'border-cyan-300/70 bg-cyan-300/20 text-cyan-100'
+                      : 'border-white/10 bg-white/[0.03] text-slate-400 hover:border-white/30'
+                  }`}
+                >
+                  {k === 'hiphop' ? t.styleHipHop : k === 'jazz' ? t.styleJazz : t.styleMetal}
+                </button>
+              ))}
+            </div>
+          </div>
           {toggle(t.setShake, settings.shake, (v) => onChange({ shake: v }))}
           {toggle(t.setReduceMotion, settings.reduceMotion, (v) => onChange({ reduceMotion: v }))}
           {toggle(t.setMinimap, settings.minimap, (v) => onChange({ minimap: v }))}

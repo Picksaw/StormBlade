@@ -99,6 +99,15 @@ const step = (g, frames) => {
 
 /* ───────────────── 1. reset contract ───────────────── */
 console.log('reset contract:');
+/** Fill the kill bar — the exit opens and its guardian boss arrives. */
+const fillKillBar = (g) => {
+  const need = g.portalKillsNeed();
+  for (let i = 0; i < need; i++) {
+    g.spawnEnemy('snapper', 100, 100);
+    g.killEnemy(g.enemies[g.enemies.length - 1]);
+  }
+};
+
 t('maxHp/hp = 100 (numeric HP bar, not hearts)', () => {
   const g = new eng.Game();
   g.resize(VIEW_W, VIEW_H);
@@ -203,16 +212,15 @@ t('every spawn-phase minute spawns a scaled mini boss', () => {
   const plainBrute = plain.enemies[plain.enemies.length - 1];
   assert.ok(heavy.maxHp > plainBrute.maxHp * 2, `mini hp ${heavy.maxHp} vs plain ${plainBrute.maxHp}`);
 });
-t('portal exists from the start with its guardian — the kill bar gates entry', () => {
+t('portal exists from the start — NO boss yet, the kill bar gates entry', () => {
   const g = freshOutlands();
   g.spawnOutlandsPortal(); // helper cleared the world — lay the exit down fresh
   step(g, 2);
   assert.ok(g.portal, 'portal missing from the start');
   assert.ok(!g.portalOpen, 'seal must start closed');
   assert.strictEqual(g.portalKills, 0, 'kill bar starts empty');
-  assert.ok(g.portalGuardId > 0, 'guardian id missing');
-  const guard = g.enemies.find((e) => e.id === g.portalGuardId);
-  assert.ok(guard && String(guard.kind).startsWith('boss_'), 'guardian must be a boss');
+  assert.strictEqual(g.portalGuardId, -1, 'no guardian at the start — survival must be possible');
+  assert.ok(!g.enemies.some((e) => String(e.kind).startsWith('boss_')), 'no boss on the field at t=0');
   g.px = g.portal.x;
   g.py = g.portal.y;
   step(g, 2);
@@ -233,6 +241,8 @@ t('filling the kill bar opens the exit; entering spins up the next map', () => {
     g.killEnemy(g.enemies[g.enemies.length - 1]);
   }
   assert.ok(g.portalOpen, 'kill bar full → portal opens');
+  const guard = g.enemies.find((e) => e.id === g.portalGuardId);
+  assert.ok(guard && String(guard.kind).startsWith('boss_'), 'boss fight starts with the open gate');
   g.spawnEnemy('snapper', 100, 100);
   g.dropChest('buff');
   g.px = g.portal.x;
@@ -246,9 +256,8 @@ t('filling the kill bar opens the exit; entering spins up the next map', () => {
   assert.ok(g.portal, 'next map gets its portal from the start');
   assert.ok(!g.portalOpen, 'next portal starts sealed');
   assert.strictEqual(g.portalKills, 0, 'kill bar restarts');
-  assert.ok(g.portalGuardId > 0, 'next guardian spawned');
-  assert.strictEqual(g.enemies.length, 1, 'only the fresh guardian remains');
-  assert.ok(String(g.enemies[0].kind).startsWith('boss_'), 'remaining enemy must be the guardian');
+  assert.strictEqual(g.portalGuardId, -1, 'next guardian waits for the kill bar');
+  assert.strictEqual(g.enemies.length, 0, 'next map starts empty — no boss waiting');
   // old-map chests are replaced by the new map's own budget (map 2: 5/4/3or5+2)
   const t1n = g.chests.filter((c) => c.kind === 'buff' && c.tier === 1).length;
   const sn = g.chests.filter((c) => c.kind === 'sword').length;
@@ -258,11 +267,17 @@ t('filling the kill bar opens the exit; entering spins up the next map', () => {
 t('guardian HP scales to the player buffs', () => {
   const bare = freshOutlands();
   bare.spawnOutlandsPortal();
+  fillKillBar(bare); // guardian arrives with the open gate
+  bare.px = bare.portal.x + 150; // near enough to scale, not on the gate
+  bare.py = bare.portal.y;
   step(bare, 2); // first approach scales the guardian
   const bareHp = bare.enemies.find((e) => e.id === bare.portalGuardId).maxHp;
   const stacked = freshOutlands();
   stacked.buffs = { atkSpd: 5, might: 4, twin: 3, venom: 5, siphon: 4 };
   stacked.spawnOutlandsPortal();
+  fillKillBar(stacked);
+  stacked.px = stacked.portal.x + 150;
+  stacked.py = stacked.portal.y;
   step(stacked, 2);
   const stackedHp = stacked.enemies.find((e) => e.id === stacked.portalGuardId).maxHp;
   assert.ok(stackedHp > bareHp, `buffed guardian ${stackedHp} must out-scale bare ${bareHp}`);
@@ -270,7 +285,7 @@ t('guardian HP scales to the player buffs', () => {
 t('map opens with its full chest budget — pre-placed, never re-spawned', () => {
   const g = freshOutlands();
   assert.ok(g.portal, 'portal exists from the start');
-  assert.ok(g.portalGuardId > 0, 'guardian accompanies it from the start');
+  assert.strictEqual(g.portalGuardId, -1, 'no guardian at the start');
   const buffs = g.chests.filter((c) => c.kind === 'buff');
   const swords = g.chests.filter((c) => c.kind === 'sword');
   const t1 = buffs.filter((c) => c.tier === 1).length;
@@ -386,6 +401,9 @@ t('boss hits live in the [30%, 55%] max-HP bracket — felt, never one-shot', ()
   const g = freshOutlands();
   g.maxHp = g.hp = 100;
   g.spawnOutlandsPortal();
+  fillKillBar(g);
+  g.px = g.portal.x + 150;
+  g.py = g.portal.y;
   step(g, 2);
   const ge = g.enemies.find((e) => e.id === g.portalGuardId);
   assert.ok(ge, 'guardian spawned');
@@ -395,6 +413,9 @@ t('boss hits live in the [30%, 55%] max-HP bracket — felt, never one-shot', ()
   h.maxHp = h.hp = 2000;
   h.buffs = { fortitude: 3, armor: 5 };
   h.spawnOutlandsPortal();
+  fillKillBar(h);
+  h.px = h.portal.x + 150;
+  h.py = h.portal.y;
   step(h, 2);
   const he = h.enemies.find((e) => e.id === h.portalGuardId);
   assert.ok(he.dmg >= 600 && he.dmg <= 1100.001, `scaled guardian dmg ${he.dmg}`);
@@ -819,6 +840,7 @@ t('HUD carries a minimap with chests, portal, bosses, player', () => {
   g.onHud = (h) => { hud = h; };
   g.dropChest('buff');
   g.spawnOutlandsPortal();
+  fillKillBar(g); // guardian on the field for the red boss blip
   step(g, 2);
   g.emitHud();
   assert.ok(hud.map, 'minimap missing');
@@ -826,7 +848,10 @@ t('HUD carries a minimap with chests, portal, bosses, player', () => {
   assert.strictEqual(hud.map.h, g.H);
   const blips = hud.map.blips;
   assert.ok(blips.some((b) => b.c === '#ffd166'), 'buff chest blip missing');
-  assert.ok(blips.some((b) => b.c === '#ff4d6d'), 'guarded portal/guardian blip missing');
+  assert.ok(blips.some((b) => b.c === '#ff4d6d'), 'guardian boss blip missing');
+  const ringed = blips.find((b) => b.ring);
+  assert.ok(ringed, 'portal must carry a minimap ring');
+  assert.ok(Math.abs(ringed.x - g.portal.x) < 1 && Math.abs(ringed.y - g.portal.y) < 1, 'ring sits on the portal');
   assert.ok(blips.some((b) => b.c === '#ffffff'), 'player blip missing');
   const player = blips.find((b) => b.c === '#ffffff');
   assert.ok(Math.abs(player.x - g.px) < 1 && Math.abs(player.y - g.py) < 1);
@@ -839,6 +864,30 @@ t('HUD carries a minimap with chests, portal, bosses, player', () => {
   b.onHud = (h) => { battleHud = h; };
   b.emitHud();
   assert.strictEqual(battleHud.map, undefined);
+});
+t('off-screen portal reports its kill bar on the HUD; on-screen it stays out of the way', () => {
+  const g = freshOutlands();
+  g.spawnOutlandsPortal();
+  let hud = null;
+  g.onHud = (h) => { hud = h; };
+  // camera pushed away from the portal → the bar must surface
+  g.camX = g.portal.x - g.viewW - 80;
+  g.camY = g.portal.y - g.viewH - 80;
+  g.emitHud();
+  assert.ok(hud.portalBar, 'off-screen portal must report its bar');
+  assert.strictEqual(hud.portalBar.kills, 0, 'bar starts empty');
+  assert.strictEqual(hud.portalBar.need, g.portalKillsNeed(), 'bar carries the tier need');
+  assert.strictEqual(hud.portalBar.open, false, 'bar shows the seal');
+  // camera back on the portal → world-space bar takes over, HUD bar rests
+  g.camX = g.portal.x - g.viewW / 2;
+  g.camY = g.portal.y - g.viewH / 2;
+  g.emitHud();
+  assert.strictEqual(hud.portalBar, undefined, 'no duplicate bar while the portal is in view');
+  // opened state rides the same widget
+  fillKillBar(g);
+  g.camX = g.portal.x - g.viewW - 80;
+  g.emitHud();
+  assert.ok(hud.portalBar && hud.portalBar.open, 'open state shows once the bar fills');
 });
 t('blink/slash are blocked while a choice is pending', () => {
   const g = freshOutlands();

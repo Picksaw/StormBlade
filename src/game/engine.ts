@@ -333,10 +333,12 @@ export interface Hud {
   chest?: { kind: 'buff' | 'sword'; options: string[]; tier?: number; now?: Record<string, number>; caps?: Record<string, number> } | null;
   bladeId?: string;
   /** Outlands minimap: world size + normalized-interest blips. */
+  /** Off-screen teleport bar — kill progress while the portal is out of view. */
+  portalBar?: { kills: number; need: number; open: boolean };
   map?: {
     w: number;
     h: number;
-    blips: { x: number; y: number; c: string; big?: boolean; me?: boolean }[];
+    blips: { x: number; y: number; c: string; big?: boolean; me?: boolean; ring?: boolean }[];
   };
 }
 
@@ -870,10 +872,10 @@ export class Game {
 
   /** Minimap blips: chests, portal (+guardian state), bosses, mini bosses, player. */
   private buildMapBlips() {
-    const blips: { x: number; y: number; c: string; big?: boolean; me?: boolean }[] = [];
+    const blips: { x: number; y: number; c: string; big?: boolean; me?: boolean; ring?: boolean }[] = [];
     blips.push({ x: this.px, y: this.py, c: '#79f2ff', big: true, me: true });
     for (const c of this.chests) blips.push({ x: c.x, y: c.y, c: c.kind === 'buff' ? '#ffd166' : '#79f2ff' });
-    if (this.portal) blips.push({ x: this.portal.x, y: this.portal.y, c: this.portalOpen ? '#7dffb2' : '#ffd166' });
+    if (this.portal) blips.push({ x: this.portal.x, y: this.portal.y, c: this.portalOpen ? '#7dffb2' : '#ffd166', ring: true });
     for (const e of this.enemies) {
       if (e.hp <= 0) continue;
       if (e.mini) blips.push({ x: e.x, y: e.y, c: '#ff8a3d' });
@@ -884,6 +886,13 @@ export class Game {
   }
 
   emitHud() {
+    const portalOffView =
+      this.mode === 'outlands' &&
+      !!this.portal &&
+      (this.portal.x < this.camX ||
+        this.portal.x > this.camX + this.viewW ||
+        this.portal.y < this.camY ||
+        this.portal.y > this.camY + this.viewH);
     this.onHud?.({
       mode: this.mode,
       score: Math.floor(this.score),
@@ -925,6 +934,10 @@ export class Game {
       buffs: { ...this.buffs },
       chest: this.chestPick,
       bladeId: this.bladeId || undefined,
+      portalBar:
+        portalOffView && this.portal
+          ? { kills: this.portalKills, need: this.portalKillsNeed(), open: this.portalOpen }
+          : undefined,
       map:
         this.mode === 'outlands'
           ? {
@@ -1366,8 +1379,7 @@ export class Game {
     this.applyElement(e, dmg);
     if (e.hp <= 0) this.killEnemy(e);
     else {
-      sfx.hit(e.kind === 'brute' || e.kind === 'goliath' || e.kind === 'apex' || isBoss(e.kind) ? 'heavy' : undefined);
-      music.action('hit');
+      if (!music.action('hit')) sfx.hit(e.kind === 'brute' || e.kind === 'goliath' || e.kind === 'apex' || isBoss(e.kind) ? 'heavy' : undefined);
       this.shake(big ? 0.16 : 0.07);
       this.hitStop = Math.max(this.hitStop, big ? 0.035 : 0.018);
     }
@@ -1399,8 +1411,9 @@ export class Game {
     this.comboTimer = 2.6;
     this.bumpStreak();
     if (this.mode === 'outlands' && this.portalGuardId === e.id && this.portal) {
-      // guardian down — the kill bar still rules the seal, but the map notices
+      // guardian down — score paid, the exit stays open
       this.portalGuardId = -1;
+      music.setBoss(false);
       this.ring(this.portal.x, this.portal.y, 100, '#ff4d66', 0.6, 4);
       this.emitHud();
     }
@@ -1424,8 +1437,7 @@ export class Game {
     this.text(e.x, e.y - e.r, `${gained}`, m > 1 ? '#ffd166' : '#bff6ff', m > 3 ? 22 : 16);
     const isBossEnemy = isBoss(e.kind);
     const isHeavy = e.kind === 'brute' || e.kind === 'goliath' || e.kind === 'apex' || isBossEnemy;
-    sfx.kill(isBossEnemy ? 'boss' : e.kind === 'apex' ? 'apex' : isHeavy ? 'heavy' : undefined);
-    music.action('kill');
+    if (!music.action('kill')) sfx.kill(isBossEnemy ? 'boss' : e.kind === 'apex' ? 'apex' : isHeavy ? 'heavy' : undefined);
     tgHaptic(isHeavy ? 'rigid' : 'light');
     this.shake(isBossEnemy ? 1.0 : e.kind === 'apex' ? 0.75 : isHeavy ? 0.55 : 0.22);
     this.hitStop = Math.max(this.hitStop, isBossEnemy ? 0.18 : e.kind === 'apex' ? 0.12 : isHeavy ? 0.09 : 0.04);
@@ -1545,7 +1557,7 @@ export class Game {
     this.chunks(this.px, this.py, 26, '#9ff', 380);
     this.spark(this.px, this.py, 40, '#bff6ff', 460, 3.4);
     this.ring(this.px, this.py, 260, '#79f2ff', 0.9, 6);
-    sfx.gameOver();
+    if (!music.action('death')) sfx.gameOver();
     tgHaptic('error');
     this.emitHud();
     // the game-over callback is delayed so the revive prompt can intercept
@@ -1671,8 +1683,7 @@ export class Game {
     // AOE blades release a shockwave the moment they leave your hand
     const aoe = this.mode === 'rush' ? 0 : this.swordPower.throwAoe ?? 0;
     if (aoe > 0) this.throwBurst(s.x, s.y, aoe);
-    sfx.throwSword();
-    music.action('throw');
+    if (!music.action('throw')) sfx.throwSword();
     tgHaptic('light');
     this.emitHud();
     if (this.hintStage === 0) {
@@ -1787,8 +1798,7 @@ export class Game {
     this.flash = 0.45;
     this.flashColor = '#c9f6ff';
     this.vignettePulse = 1;
-    sfx.blink();
-    music.action('blink');
+    if (!music.action('blink')) sfx.blink();
     tgHaptic('medium');
     this.emitHud();
     if (this.hintStage === 1) {
@@ -1829,8 +1839,7 @@ export class Game {
     this.slashHits.clear();
     this.pvx += this.aimX * 130;
     this.pvy += this.aimY * 130;
-    sfx.slash();
-    music.action('slash');
+    if (!music.action('slash')) sfx.slash();
     tgHaptic('light');
     this.shake(0.05);
   }
@@ -3263,8 +3272,7 @@ export class Game {
         e.mechT = 0.9; // brief recovery while the zone resolves
         e.cd = rand(3.2, 2.4);
         this.shake(0.4);
-        sfx.hit('heavy');
-        music.action('boss');
+        if (!music.action('boss')) sfx.hit('heavy');
       }
     } else {
       this.mechIdle(e, dt);
@@ -3735,8 +3743,7 @@ export class Game {
         e.mechPhase = 2;
         e.mechT = 0.9;
         this.shake(0.5);
-        sfx.hit('heavy');
-        music.action('boss');
+        if (!music.action('boss')) sfx.hit('heavy');
       }
       return;
     }
@@ -6012,8 +6019,7 @@ export class Game {
         };
         this.chests.splice(this.chests.indexOf(c), 1);
         this.timeScale = 0;
-        sfx.pickup();
-        music.action('chest');
+        if (!music.action('chest')) sfx.pickup();
         this.emitHud();
       } else if (this.chestNagT <= 0) {
         this.chestNagT = 2;
@@ -6065,6 +6071,14 @@ export class Game {
     this.portalOpen = false;
     this.portalGuardId = -1;
     this.portalGuardScaled = false;
+    // no guardian yet — the boss fight starts when the kill bar fills
+  }
+
+  /** Enough beasts fell — the exit rips open AND the boss fight starts. */
+  private openOutlandsPortal() {
+    if (this.portalOpen || !this.portal) return;
+    this.portalOpen = true;
+    // the guardian arrives with the open gate: fight it or step through
     const guardians: EnemyKind[] = ['boss_warden', 'boss_gargoyle', 'boss_serpent', 'boss_colossus', 'boss_sovereign'];
     const gk = guardians[(this.mapTier - 1) % guardians.length];
     this.spawnEnemy(gk, clamp(this.portal.x + rand(-80, 80), 70, this.W - 70), clamp(this.portal.y + rand(-80, 80), 70, this.H - 70));
@@ -6073,18 +6087,15 @@ export class Game {
     // boss damage vs the player: always felt (≥30% max HP), never a one-shot
     ge.dmg = clamp(ge.dmg, this.maxHp * 0.3, this.maxHp * 0.55);
     this.portalGuardId = ge.id;
-  }
-
-  /** Enough beasts fell — the exit rips open. */
-  private openOutlandsPortal() {
-    if (this.portalOpen || !this.portal) return;
-    this.portalOpen = true;
+    music.setBoss(true);
     this.waveBanner = 2.4;
     this.waveBannerText = this.t().portalOpen;
     this.ring(this.portal.x, this.portal.y, 100, '#7dffb2', 0.8, 4);
     this.motes(this.portal.x, this.portal.y, 14, '#7dffb2', 100, 6);
-    sfx.wave();
-    sfx.victory();
+    if (!music.action('portal')) {
+      sfx.wave();
+      sfx.victory();
+    }
     this.emitHud();
   }
 
@@ -6115,6 +6126,7 @@ export class Game {
     this.scorchT = 0;
     this.layoutChests();
     this.spawnOutlandsPortal();
+    music.setBoss(false);
     this.waveBanner = 2.4;
     this.waveBannerText = this.t().mapLabel.replace('{n}', String(this.mapTier));
     this.shake(0.6);
