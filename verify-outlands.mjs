@@ -334,13 +334,17 @@ t('map opens with its full chest budget — pre-placed, never re-spawned', () =>
   assert.strictEqual(swords.length, 2, 'two blade chests from the drop-in');
   // nothing trickles in over time — the budget is fixed for the whole map
   const n = g.chests.length;
+  // measured from the DROP-IN point: combat knockback shoves the player
+  // hundreds of px during the sim, and the contract is about placement
+  const dropX = g.px;
+  const dropY = g.py;
   step(g, 1000); // >10s: the old first-buff spawn window
   assert.strictEqual(g.chests.length, n, 'no timed chest spawns');
   // every chest placed away from the drop-in point
   const minFar = Math.min(g.viewW, g.viewH) * 0.6;
   for (const c of g.chests) {
-    const d = Math.hypot(c.x - g.px, c.y - g.py);
-    assert.ok(d >= minFar, `chest only ${Math.round(d)}px from spawn`);
+    const d = Math.hypot(c.x - dropX, c.y - dropY);
+    assert.ok(d >= minFar, `chest only ${Math.round(d)}px from the drop-in point`);
   }
 });
 t('buff chests price by tier: I=20, III=75, and maps cost more', () => {
@@ -1118,6 +1122,65 @@ t('every 3rd map opens the cloud arena — duel first, then the map', () => {
   const pool = g.survPool(0);
   assert.ok(pool.includes('stormfather'), 'risen god walks map 4');
   assert.ok(!pool.includes('snapper'), 'map 4 has no small fry');
+});
+
+/* ── the rage window is absolute: DoT ticks may not slip past it ── */
+t('the rage window stops DoT ticks too — poison never slips past invulnerability', () => {
+  const g = freshOutlands();
+  const god = g.spawnGod('typhon');
+  god.hp = 500;
+  god.invulnT = 0;
+  god.godRage = true;
+  const before = god.hp;
+  g.rawDamage(god, 999, true); // venom / aura / lava / thorns / smite tick
+  assert.strictEqual(god.hp, before, 'DoT tick ignored during the rage window');
+  god.godRage = false;
+  g.rawDamage(god, 50, true);
+  assert.ok(god.hp < before, 'DoT lands once the rage window closes');
+});
+
+/* ── duel-god projectiles carry the boss damage (they shipped dmg-less → always 1) ── */
+t('duel-god projectiles carry the boss damage — no more 1-damage orbs', () => {
+  const g = freshOutlands();
+  const god = g.spawnGod('typhon');
+  const p0 = g.projs.length;
+  g.godKit(god, false);
+  const added = g.projs.slice(p0);
+  assert.ok(added.length > 0, 'kit fired');
+  for (const pr of added) assert.strictEqual(pr.dmg, god.dmg, 'orb carries boss damage, not 1');
+});
+
+/* ── pool god kit: telegraphed smite, few heavy orbs, a blink — never orb spam ── */
+t('pool god kit: telegraphed smite, exactly three heavy orbs, a blink', () => {
+  const g = freshOutlands();
+  const god = g.spawnGod('typhon');
+  // cast 0 — judgment smite
+  const z0 = g.zones.length;
+  god.mechA = 0;
+  g.poolGodKit(god);
+  const zone = g.zones[g.zones.length - 1];
+  assert.strictEqual(g.zones.length, z0 + 1, 'smite zone spawned');
+  assert.ok(zone.dur > 0 && zone.kind === 'burst', 'telegraphed burst zone');
+  assert.ok(zone.dmg >= god.dmg, 'smite carries boss damage');
+  // cast 1 — heavy trident fan
+  const p0 = g.projs.length;
+  god.mechA = 1;
+  g.poolGodKit(god);
+  const orbs = g.projs.slice(p0);
+  assert.strictEqual(orbs.length, 3, 'exactly three orbs — never dozens');
+  for (const pr of orbs) {
+    assert.strictEqual(pr.dmg, god.dmg, 'orb carries boss damage');
+    assert.ok(pr.r >= 20, 'heavy orb');
+  }
+  // cast 2 — blink closes toward the player
+  g.px = g.W / 2;
+  g.py = g.H / 2;
+  god.x = g.px - 450;
+  god.y = g.py;
+  god.mechA = 2;
+  g.poolGodKit(god);
+  const gap = Math.hypot(god.x - g.px, god.y - g.py);
+  assert.ok(gap < 320 && gap > 100, `blink closes to ${Math.round(gap)}px`);
 });
 
 t('arena god: transform at 50%, invulnerable rage at 25%, then vulnerable', () => {

@@ -575,7 +575,9 @@ html {
 
 /* ── radar minimap (outlands) ─────────────────────────────────────── */
 .sb2-mm {
-  position: absolute;
+  /* in-flow inside the right-side HUD column (was absolute — it stacked on
+     top of the status chips on tall phone aspect ratios) */
+  position: relative;
   padding: 2px;
   border-radius: 10px;
   background: linear-gradient(160deg, rgba(121, 242, 255, 0.6), rgba(169, 123, 255, 0.34) 45%, rgba(121, 242, 255, 0.16));

@@ -382,9 +382,10 @@ export function HudLayer({
 
       {/* Outlands minimap — radar panel: rotating sweep, crosshair grid,
           pulsing threats, distinct player marker */}
+      <div className="absolute right-4 top-48 flex flex-col items-end gap-2 sm:right-6 sm:top-56">
       {mm && showMinimap && (
         <div
-          className="sb2-mm absolute top-32 right-4 w-32 sm:top-36 sm:right-6 sm:w-40"
+          className="sb2-mm w-32 sm:w-40"
           style={{ aspectRatio: `${mm.w} / ${mm.h}` }}
           aria-label="minimap"
         >
@@ -433,7 +434,7 @@ export function HudLayer({
       )}
 
       {/* Status column under the radar — portal progress, then storm difficulty */}
-      <div className="absolute right-4 top-56 flex w-32 flex-col gap-2 sm:right-6 sm:top-64 sm:w-40">
+      <div className="flex w-32 flex-col gap-2 sm:w-40">
         {hud.portalBar && (
           <div aria-label="portal-bar">
             <div
@@ -521,6 +522,7 @@ export function HudLayer({
             </div>
           </div>
         )}
+      </div>
       </div>
 
       <div className="flex items-start justify-between gap-4">
@@ -2122,6 +2124,9 @@ export type UserSettings = {
   shake: boolean;
   reduceMotion: boolean;
   reduceFx: boolean;
+  fxGlow: boolean;
+  fxFlash: boolean;
+  gfxPreset: string;
   minimap: boolean;
   camSmooth: number;
   audioSystem: 'classic' | 'experimental';
@@ -2145,7 +2150,7 @@ export function SettingsScreen({
 }) {
   const t = STR[lang];
   const labels = t as unknown as Record<string, string>;
-  const [panel, setPanel] = useState<'main' | 'adv'>('main');
+  const [panel, setPanel] = useState<'main' | 'adv' | 'gfx'>('main');
   // the advanced rack only unlocks with experimental audio selected AND on
   const advEnabled = settings.audioSystem === 'experimental';
   const cueOn = (c: string) => settings.cues?.[c] ?? c !== 'score';
@@ -2199,7 +2204,7 @@ export function SettingsScreen({
           <div className="flex items-center gap-3">
             <StormInsignia className="h-9 w-9 shrink-0" glow={false} />
             <div>
-              <h2 className="text-xl font-black tracking-[0.16em] text-cyan-100 glow-cyan">{panel === 'adv' ? t.advAudioTitle : t.settingsTitle}</h2>
+              <h2 className="text-xl font-black tracking-[0.16em] text-cyan-100 glow-cyan">{panel === 'adv' ? t.advAudioTitle : panel === 'gfx' ? t.gfxTitle : t.settingsTitle}</h2>
             </div>
           </div>
           <IconBtn onClick={onClose} label="close">
@@ -2210,7 +2215,7 @@ export function SettingsScreen({
         </div>
 
         <div className="mt-4">
-          {panel === 'adv' && (
+          {(panel === 'adv' || panel === 'gfx') && (
             <div className="mb-2">
               <button
                 type="button"
@@ -2250,6 +2255,45 @@ export function SettingsScreen({
                 );
               })
             : null}
+          {panel === 'gfx' && (
+            <>
+              <div className="sb2-set-row">
+                <span className="sb2-set-label">{t.gfxPreset}</span>
+                <div className="flex gap-1.5" role="group" aria-label={t.gfxPreset}>
+                  {([
+                    ['smooth', t.gfxSmooth],
+                    ['balanced', t.gfxBalanced],
+                    ['crispy', t.gfxCrispy],
+                  ] as const).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={settings.gfxPreset === id}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        if (id === 'smooth') onChange({ gfxPreset: 'smooth', reduceFx: true, fxGlow: false, fxFlash: false });
+                        else if (id === 'balanced') onChange({ gfxPreset: 'balanced', reduceFx: false, fxGlow: true, fxFlash: false });
+                        else onChange({ gfxPreset: 'crispy', reduceFx: false, fxGlow: true, fxFlash: true });
+                      }}
+                      className="pointer-events-auto rounded-md border px-2.5 py-1 text-[11px] font-bold tracking-wide transition"
+                      style={
+                        settings.gfxPreset === id
+                          ? { borderColor: '#79f2ff', color: '#79f2ff', background: 'rgba(121,242,255,0.12)' }
+                          : { borderColor: 'rgba(255,255,255,0.12)', color: '#94a3b8' }
+                      }
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {toggle(t.setFx, settings.reduceFx, (v) => onChange({ reduceFx: v, gfxPreset: 'custom' }))}
+              {toggle(t.gfxGlow, settings.fxGlow, (v) => onChange({ fxGlow: v, gfxPreset: 'custom' }))}
+              {toggle(t.gfxFlash, settings.fxFlash, (v) => onChange({ fxFlash: v, gfxPreset: 'custom' }))}
+              <p className="px-1 pb-1 pt-2 text-[11px] leading-relaxed text-slate-400">{t.gfxHint}</p>
+            </>
+          )}
           {panel === 'main' && (
             <>
           {slider(t.setUiSize, settings.uiScale, 0.85, 1.5, (v) => onChange({ uiScale: v }))}
@@ -2308,9 +2352,23 @@ export function SettingsScreen({
               {t.advAudioHint}
             </div>
           )}
+          <div className="sb2-set-row">
+            <span className="sb2-set-label">{t.setGfx}</span>
+            <button
+              type="button"
+              aria-label={t.setGfx}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                setPanel('gfx');
+              }}
+              className="pointer-events-auto rounded-md border border-cyan-300/70 bg-cyan-300/15 px-3 py-1 text-[11px] font-bold tracking-wide text-cyan-100 transition hover:bg-cyan-300/25"
+            >
+              {`${t.gfxTitle} \u203a`}
+            </button>
+          </div>
           {toggle(t.setShake, settings.shake, (v) => onChange({ shake: v }))}
           {toggle(t.setReduceMotion, settings.reduceMotion, (v) => onChange({ reduceMotion: v }))}
-          {toggle(t.setFx, settings.reduceFx, (v) => onChange({ reduceFx: v }))}
           {toggle(t.setMinimap, settings.minimap, (v) => onChange({ minimap: v }))}
             </>
           )}

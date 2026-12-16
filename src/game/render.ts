@@ -272,7 +272,14 @@ export class Renderer {
   }
 
   // ------------------------------------------------------------------ draw
+  /** Graphics panel: glow halos off → flat sprites (refreshed each frame). */
+  glowFx = true;
+  /** Graphics panel: enemy hit-flashes off (refreshed each frame). */
+  flashFx = true;
+
   draw(game: Game, input: Input, uiAlpha: number) {
+    this.glowFx = game.glowFx !== false;
+    this.flashFx = game.flashFx !== false;
     const wantNoGrid = game.mode === 'outlands';
     if (game.mapSkin.id !== this.mapSkin.id || wantNoGrid !== this.bgNoGrid) {
       this.bgNoGrid = wantNoGrid;
@@ -442,7 +449,16 @@ export class Renderer {
     for (const p of game.particles) {
       const t = clamp(p.life / p.max, 0, 1);
       if (p.kind === 1) {
-        this.blob(p.x, p.y, p.size * (0.5 + t) * 2.2, p.color, t * 0.75);
+        if (game.glowFx !== false && !game.lowFx) {
+          this.blob(p.x, p.y, p.size * (0.5 + t) * 2.2, p.color, t * 0.75);
+        } else {
+          // flat dot — the cheap path when FX are cut
+          ctx.globalAlpha = t * 0.8;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * (0.5 + t), 0, TAU);
+          ctx.fill();
+        }
       } else if (p.kind === 0) {
         ctx.globalAlpha = t;
         ctx.strokeStyle = p.color;
@@ -523,7 +539,7 @@ export class Renderer {
     // ---- screen-space overlays
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    if (game.flash > 0.01 && !game.reducedFx) {
+    if (game.flash > 0.01 && !game.reducedFx && game.flashFx !== false) {
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = clamp(game.flash, 0, 1) * 0.5;
       ctx.fillStyle = game.flashColor;
@@ -1403,9 +1419,11 @@ export class Renderer {
   private drawProjectiles(game: Game) {
     const ctx = this.ctx;
     for (const p of game.projs) {
-      ctx.globalCompositeOperation = 'lighter';
-      this.blob(p.x, p.y, p.r * 2.1 + Math.sin(p.t * 14) * 2, '#a97bff', 0.7);
-      ctx.globalCompositeOperation = 'source-over';
+      if (game.glowFx !== false && !game.lowFx) {
+        ctx.globalCompositeOperation = 'lighter';
+        this.blob(p.x, p.y, p.r * 2.1 + Math.sin(p.t * 14) * 2, '#a97bff', 0.7);
+        ctx.globalCompositeOperation = 'source-over';
+      }
       ctx.fillStyle = '#e6d9ff';
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.r * 0.55, 0, TAU);
@@ -1619,7 +1637,7 @@ export class Renderer {
     ctx.rotate(e.angle + Math.PI / 2);
     ctx.scale(spawnK * st, spawnK * sq);
 
-    const flash = e.hitFlash;
+    const flash = this.flashFx ? e.hitFlash : 0;
     const ms = this.mapSkin;
     const accent = isElite(e.kind)
       ? e.kind === 'stormfather'
@@ -1660,7 +1678,9 @@ export class Renderer {
       ctx.save();
       ctx.scale(grow, grow);
       ctx.globalCompositeOperation = 'lighter';
-      this.blob(0, -e.r * 0.2, e.r * (e.godRage ? 3.1 : 2.4), rageCol ?? accent, e.godRage ? 0.5 : 0.3);
+      if (this.glowFx) {
+        this.blob(0, -e.r * 0.2, e.r * (e.godRage ? 3.1 : 2.4), rageCol ?? accent, e.godRage ? 0.5 : 0.3);
+      }
       ctx.globalCompositeOperation = 'source-over';
       if (e.kind === 'skyhunter') {
         // winged hunter — swept wings around a pointed core

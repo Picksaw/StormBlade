@@ -740,6 +740,10 @@ export class Game {
   outlandsWon = false;
   /** Graphics setting: quartered decorative particles. */
   lowFx = false;
+  /** Graphics panel: additive glow halos (projectiles, motes, boss aura…). */
+  glowFx = true;
+  /** Graphics panel: enemy hit-flashes + the screen hurt flash. */
+  flashFx = true;
   mapProps: MapProp[] = [];
   bladeId = '';
   siphonTextT = 0;
@@ -1443,6 +1447,12 @@ export class Game {
    */
   private rawDamage(e: Enemy, dmg: number, passive = false): boolean {
     if (e.hp <= 0 || e.hidden) return false;
+    // the rage window is absolute: DoTs (poison/aura/lava/thorns/smite) may
+    // NOT slip past it — same gate the normal hit path applies
+    if (e.godRage) {
+      this.spark(e.x, e.y, 3, '#ffd166', 160, 2);
+      return false;
+    }
     if (this.protectedBoss(e)) return false;
     e.hp -= dmg;
     if (e.hp <= 0) this.killEnemy(e, passive);
@@ -6937,8 +6947,14 @@ export class Game {
     e.vy += ((dy / d) * spd - e.vy) * smooth(2.4, dt);
     e.cd -= dt;
     if (e.cd <= 0) {
-      e.cd = (f2 ? 0.8 : 1.15) * rand(1.25, 0.8);
-      this.godKit(e, f2);
+      if (e.god) {
+        e.cd = (f2 ? 0.8 : 1.15) * rand(1.25, 0.8);
+        this.godKit(e, f2);
+      } else {
+        // pool minion: its own boss-grade kit, not the duel pattern
+        e.cd = 1.5 * rand(1.25, 0.8);
+        this.poolGodKit(e);
+      }
     }
   }
 
@@ -6950,7 +6966,7 @@ export class Game {
       // Zeus-like: aimed trident bolts + (form2) a sky strike under the player
       for (const off of [-0.24, 0, 0.24]) {
         const a = aim + off;
-        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 300, vy: Math.sin(a) * 300, r: 14 * big, life: 5, t: 0 });
+        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 300, vy: Math.sin(a) * 300, r: 14 * big, life: 5, t: 0, dmg: e.dmg });
       }
       if (f2) {
         this.zones.push({ x: this.px, y: this.py, r: 95 * big, t: 0, dur: 1.0, dmg: e.dmg * 1.2, owner: e.id, kind: 'burst' });
@@ -6963,7 +6979,7 @@ export class Game {
       e.vy = Math.sin(aim) * e.speed * 3.2;
       for (let i = 0; i < 3; i++) {
         const a = aim + Math.PI + rand(0.7, -0.7);
-        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 200, vy: Math.sin(a) * 200, r: 12, life: 2.2, t: 0 });
+        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 200, vy: Math.sin(a) * 200, r: 12, life: 2.2, t: 0, dmg: e.dmg });
       }
       this.ring(e.x, e.y, 70 * big, '#7af5ff', 0.5, 4);
       if (f2) this.zones.push({ x: e.x + Math.cos(aim) * 150, y: e.y + Math.sin(aim) * 150, r: 80, t: 0, dur: 1.4, dmg: e.dmg, owner: e.id, kind: 'field' });
@@ -6974,7 +6990,7 @@ export class Game {
       for (let i = 0; i < (f2 ? 5 : 3); i++) {
         this.zones.push({ x: e.x + rand(40, -40), y: e.y + rand(40, -40), r: 46, t: 0, dur: 1.6, dmg: e.dmg * 0.8, owner: e.id, kind: 'field' });
       }
-      this.projs.push({ x: e.x, y: e.y, vx: Math.cos(aim) * 340, vy: Math.sin(aim) * 340, r: 13, life: 4, t: 0 });
+      this.projs.push({ x: e.x, y: e.y, vx: Math.cos(aim) * 340, vy: Math.sin(aim) * 340, r: 13, life: 4, t: 0, dmg: e.dmg });
       this.ring(e.x, e.y, 60 * big, '#ff9e64', 0.45, 4);
     } else if (e.kind === 'gorgon') {
       // Medusa-like spiral nova + lingering static field
@@ -6983,7 +6999,7 @@ export class Game {
       const n = f2 ? 8 : 6;
       for (let i = 0; i < n; i++) {
         const a = base + (i / n) * TAU;
-        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 230, vy: Math.sin(a) * 230, r: 13, life: 4.5, t: 0 });
+        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 230, vy: Math.sin(a) * 230, r: 13, life: 4.5, t: 0, dmg: e.dmg });
       }
       if (f2) this.zones.push({ x: this.px, y: this.py, r: 85, t: 0, dur: 1.8, dmg: e.dmg * 0.9, owner: e.id, kind: 'field' });
       this.ring(e.x, e.y, 80 * big, '#c77dff', 0.55, 4);
@@ -6996,7 +7012,7 @@ export class Game {
       this.shake(0.5);
       for (let i = 0; i < (f2 ? 5 : 3); i++) {
         const rx = clamp(this.px + rand(260, -260), 40, this.W - 40);
-        this.projs.push({ x: rx, y: -20, vx: rand(30, -30), vy: rand(300, 220), r: 16, life: 5, t: 0 });
+        this.projs.push({ x: rx, y: -20, vx: rand(30, -30), vy: rand(300, 220), r: 16, life: 5, t: 0, dmg: e.dmg });
       }
       this.zones.push({ x: e.x, y: e.y, r: R * 0.8, t: 0, dur: 1.1, dmg: e.dmg, owner: e.id, kind: 'burst' });
     }
@@ -7010,13 +7026,13 @@ export class Game {
     if (e.kind === 'stormfather') {
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * TAU + e.t;
-        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 260, vy: Math.sin(a) * 260, r: 18, life: 5, t: 0 });
+        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 260, vy: Math.sin(a) * 260, r: 18, life: 5, t: 0, dmg: e.dmg });
       }
       this.zones.push({ x: this.px, y: this.py, r: 150, t: 0, dur: 1.1, dmg: e.dmg * 1.5, owner: e.id, kind: 'burst' });
       this.ring(this.px, this.py, 150, '#ffe27a', 1.1, 4);
     } else if (e.kind === 'skyhunter') {
       for (const a of [aim, aim + Math.PI / 2, aim - Math.PI / 2, aim + Math.PI]) {
-        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 380, vy: Math.sin(a) * 380, r: 15, life: 4, t: 0 });
+        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 380, vy: Math.sin(a) * 380, r: 15, life: 4, t: 0, dmg: e.dmg });
       }
       e.vx = Math.cos(aim) * e.speed * 3.6;
       e.vy = Math.sin(aim) * e.speed * 3.6;
@@ -7032,7 +7048,7 @@ export class Game {
         const base = (e.mechA ?? 0) + round * 0.35;
         for (let i = 0; i < 8; i++) {
           const a = base + (i / 8) * TAU;
-          this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * (240 + round * 70), vy: Math.sin(a) * (240 + round * 70), r: 16, life: 5, t: 0 });
+          this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * (240 + round * 70), vy: Math.sin(a) * (240 + round * 70), r: 16, life: 5, t: 0, dmg: e.dmg });
         }
       }
       e.mechA = (e.mechA ?? 0) + 0.7;
@@ -7046,9 +7062,42 @@ export class Game {
       }
       for (let i = 0; i < 6; i++) {
         const rx = clamp(this.px + rand(300, -300), 40, this.W - 40);
-        this.projs.push({ x: rx, y: -20, vx: rand(30, -30), vy: rand(320, 240), r: 17, life: 5, t: 0 });
+        this.projs.push({ x: rx, y: -20, vx: rand(30, -30), vy: rand(320, 240), r: 17, life: 5, t: 0, dmg: e.dmg });
       }
       this.shake(0.9);
+    }
+  }
+
+  /** Kit for a fallen god walking as a map-4 pool minion — a genuine boss
+   *  presence: telegraphed smites, a few heavy orbs, and a blink. Deliberately
+   *  NOT the weavers' triple-orb volley (that's the octopus kit). */
+  private poolGodKit(e: Enemy) {
+    const cast = Math.floor(e.mechA ?? 0) % 3;
+    e.mechA = Math.floor(e.mechA ?? 0) + 1;
+    const aim = Math.atan2(this.py - e.y, this.px - e.x);
+    if (cast === 0) {
+      // Judgment smite — telegraphed burst under the player, then it lands
+      this.zones.push({ x: this.px, y: this.py, r: 115, t: 0, dur: 0.95, dmg: e.dmg * 1.6, owner: e.id, kind: 'burst' });
+      this.ring(this.px, this.py, 115, '#ffe27a', 0.7, 5);
+      this.spark(e.x, e.y, 8, '#ffe27a', 260, 2.6);
+    } else if (cast === 1) {
+      // Heavy trident fan — few, big, slow (one big projectile beats twenty small)
+      for (const off of [-0.34, 0, 0.34]) {
+        const a = aim + off;
+        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 235, vy: Math.sin(a) * 235, r: 22, life: 4.5, t: 0, dmg: e.dmg });
+      }
+      this.ring(e.x, e.y, 74, '#ffe27a', 0.5, 4);
+    } else {
+      // Blink — close the gap, keep the pressure on
+      const a = Math.random() * TAU;
+      const gap = rand(260, 190);
+      e.x = clamp(this.px + Math.cos(a) * gap, 60, this.W - 60);
+      e.y = clamp(this.py + Math.sin(a) * gap, 60, this.H - 60);
+      e.vx = 0;
+      e.vy = 0;
+      this.ring(e.x, e.y, e.r * 2.2, '#ffe27a', 0.65, 5);
+      this.ring(e.x, e.y, e.r * 1.2, '#ffffff', 0.4, 3);
+      this.spark(e.x, e.y, 12, '#ffe27a', 300, 3);
     }
   }
 

@@ -763,6 +763,27 @@ async function main() {
     await pageI.locator('button[aria-label="settings-back"]').click();
     await sleep(250);
     check('I11 Back returns to the main settings panel', await pageI.locator('button[aria-label="Experimental Audio"]').first().isVisible());
+
+    /* ---- I12–I15: the Graphics panel — presets, wired toggles, persistence ---- */
+    await pageI.locator('button[aria-label="Graphics"]').click();
+    await sleep(350);
+    check('I12 Graphics panel opens with presets', await pageI.locator('button:has-text("Smooth")').first().isVisible());
+    check('I12 Graphics panel lists Glow effects', await pageI.locator('.sb2-set-row:has-text("Glow effects")').first().isVisible());
+    await pageI.locator('button:has-text("Smooth")').first().click();
+    await sleep(300);
+    check('I13 Smooth preset engages Reduce particles', (await pageI.locator('button[aria-label="Reduce particles"]').first().getAttribute('aria-checked')) === 'true');
+    await pageI.reload({ waitUntil: 'load' });
+    await waitMenu(pageI);
+    await pageI.locator('button[aria-label="settings"]').first().click();
+    await sleep(400);
+    await pageI.locator('button[aria-label="Graphics"]').click();
+    await sleep(350);
+    check('I14 graphics preset + toggle persist across reload', (await pageI.locator('button[aria-label="Reduce particles"]').first().getAttribute('aria-checked')) === 'true');
+    check('I14 Smooth stays pressed after reload', (await pageI.locator('button[aria-pressed="true"]').first().getAttribute('aria-pressed')) === 'true');
+    await pageI.locator('button:has-text("Balanced")').first().click();
+    await sleep(300);
+    check('I15 Balanced disables hit flashes', (await pageI.locator('button[aria-label="Hit flashes"]').first().getAttribute('aria-checked')) === 'false');
+    check('I15 Balanced keeps glow', (await pageI.locator('button[aria-label="Glow effects"]').first().getAttribute('aria-checked')) === 'true');
     await ctxI.close();
 
     /* ============================================================ Z */

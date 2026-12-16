@@ -50,6 +50,15 @@ export interface Strings {
   setShake: string;
   setReduceMotion: string;
   setFx: string;
+  setGfx: string;
+  gfxTitle: string;
+  gfxPreset: string;
+  gfxSmooth: string;
+  gfxBalanced: string;
+  gfxCrispy: string;
+  gfxGlow: string;
+  gfxFlash: string;
+  gfxHint: string;
   setMinimap: string;
   setAdvAudio: string;
   advAudioTitle: string;
@@ -520,6 +529,15 @@ export const STR: Record<Lang, Strings> = {
     setShake: 'Screen Shake',
     setReduceMotion: 'Reduce motion',
     setFx: 'Reduce particles',
+  setGfx: 'Graphics',
+  gfxTitle: 'GRAPHICS',
+  gfxPreset: 'Preset',
+  gfxSmooth: 'Smooth',
+  gfxBalanced: 'Balanced',
+  gfxCrispy: 'Crispy',
+  gfxGlow: 'Glow effects',
+  gfxFlash: 'Hit flashes',
+  gfxHint: 'Smooth caps FX for the highest framerate — even on phones. Balanced keeps glows and drops flashes. Crispy is the full look.',
     setMinimap: 'Minimap',
     setAdvAudio: 'Advanced Audio',
     advAudioTitle: 'ADVANCED AUDIO',
@@ -1047,6 +1065,15 @@ export const STR: Record<Lang, Strings> = {
     setShake: 'لرزش صفحه',
     setReduceMotion: 'کاهش حرکت',
     setFx: 'کاهش ذرات',
+  setGfx: 'گرافیک',
+  gfxTitle: 'گرافیک',
+  gfxPreset: 'پیش‌تنظیم',
+  gfxSmooth: 'روان',
+  gfxBalanced: 'متعادل',
+  gfxCrispy: 'واضح',
+  gfxGlow: 'جلوه‌های درخشان',
+  gfxFlash: 'فلش برخورد',
+  gfxHint: 'حالت «روان» برای بالاترین نرخ فریم — حتی روی موبایل. «متعادل» درخشش را نگه می‌دارد و فلش‌ها را کم می‌کند. «واضح» همان نمای کامل است.',
     setMinimap: 'نقشه کوچک',
     setAdvAudio: 'صدای پیشرفته',
     advAudioTitle: 'صدای پیشرفته',
