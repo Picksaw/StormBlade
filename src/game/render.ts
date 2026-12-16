@@ -71,6 +71,71 @@ export class Renderer {
     return c;
   }
 
+  private _fire: HTMLCanvasElement | null = null;
+  /** Cached amber→ember radial sprite (lava pools + danger-zone fields). */
+  private fireSprite(): HTMLCanvasElement {
+    if (!this._fire) {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const g = c.getContext('2d')!;
+      const fg = g.createRadialGradient(64, 64, 19, 64, 64, 64);
+      fg.addColorStop(0, '#ffd166');
+      fg.addColorStop(0.55, '#ff5c38');
+      fg.addColorStop(1, 'rgba(120,20,10,0)');
+      g.fillStyle = fg;
+      g.fillRect(0, 0, 128, 128);
+      this._fire = c;
+    }
+    return this._fire;
+  }
+
+  private puffCache: Record<string, HTMLCanvasElement> = {};
+  /** Cached cloud puff sprites — one drawImage instead of two live gradients. */
+  private puffSprite(kind: 'top' | 'shade'): HTMLCanvasElement {
+    let c = this.puffCache[kind];
+    if (!c) {
+      c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const g = c.getContext('2d')!;
+      if (kind === 'top') {
+        const g1 = g.createRadialGradient(64, 48, 19, 64, 64, 64);
+        g1.addColorStop(0, 'rgba(255,255,255,1)');
+        g1.addColorStop(0.55, 'rgba(226,232,255,0.8)');
+        g1.addColorStop(1, 'rgba(140,150,200,0)');
+        g.fillStyle = g1;
+      } else {
+        const g2 = g.createRadialGradient(64, 93, 6, 64, 64, 51);
+        g2.addColorStop(0, 'rgba(88,98,150,1)');
+        g2.addColorStop(1, 'rgba(88,98,150,0)');
+        g.fillStyle = g2;
+      }
+      g.fillRect(0, 0, 128, 128);
+      this.puffCache[kind] = c;
+    }
+    return c;
+  }
+
+  private _vig: { w: number; h: number; g: CanvasGradient } | null = null;
+  /** Cached full-screen vignette (pulse applied via globalAlpha). */
+  private vignette(): CanvasGradient {
+    if (!this._vig || this._vig.w !== this.cssW || this._vig.h !== this.cssH) {
+      const g = this.ctx.createRadialGradient(
+        this.cssW / 2,
+        this.cssH / 2,
+        Math.min(this.cssW, this.cssH) * 0.28,
+        this.cssW / 2,
+        this.cssH / 2,
+        Math.max(this.cssW, this.cssH) * 0.75,
+      );
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(1, 'rgba(2,2,10,1)');
+      this._vig = { w: this.cssW, h: this.cssH, g };
+    }
+    return this._vig.g;
+  }
+
   private fade(color: string, a: number) {
     if (color.startsWith('#')) {
       const h = color.slice(1);
@@ -283,14 +348,7 @@ export class Renderer {
       this.blob(p.x, p.y, p.r * 1.25, '#ff5c38', 0.3 * k * pulse);
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 0.55 * k;
-      const lg = ctx.createRadialGradient(p.x, p.y, p.r * 0.15, p.x, p.y, p.r);
-      lg.addColorStop(0, '#ffd166');
-      lg.addColorStop(0.5, '#ff5c38');
-      lg.addColorStop(1, 'rgba(120,20,10,0)');
-      ctx.fillStyle = lg;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r, 0, TAU);
-      ctx.fill();
+      ctx.drawImage(this.fireSprite(), p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
       ctx.globalAlpha = 0.8 * k;
       ctx.strokeStyle = '#ff8a3d';
       ctx.lineWidth = 2.5;
@@ -372,10 +430,12 @@ export class Renderer {
       ctx.moveTo(b.pts[0], b.pts[1]);
       for (let i = 2; i < b.pts.length; i += 2) ctx.lineTo(b.pts[i], b.pts[i + 1]);
       ctx.stroke();
-      ctx.globalAlpha = t * 0.5;
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = Math.max(0.6, b.width * t * 0.35);
-      ctx.stroke();
+      if (!game.lowFx) {
+        ctx.globalAlpha = t * 0.5;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(0.6, b.width * t * 0.35);
+        ctx.stroke();
+      }
     }
     ctx.globalAlpha = 1;
 
@@ -477,18 +537,10 @@ export class Renderer {
     // reduced motion: static low-HP warning, no pulsing, no hurt flash
     const dangerPulse = lowHp * (game.reducedFx ? 0.6 : 0.65 + Math.sin(game.time * 6) * 0.35);
     const hurt = game.reducedFx ? 0 : game.hurtFlash;
-    const vig = ctx.createRadialGradient(
-      this.cssW / 2,
-      this.cssH / 2,
-      Math.min(this.cssW, this.cssH) * 0.28,
-      this.cssW / 2,
-      this.cssH / 2,
-      Math.max(this.cssW, this.cssH) * 0.75,
-    );
-    vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, `rgba(2,2,10,${0.72 + game.vignettePulse * 0.15})`);
-    ctx.fillStyle = vig;
+    ctx.globalAlpha = 0.72 + game.vignettePulse * 0.15;
+    ctx.fillStyle = this.vignette();
     ctx.fillRect(0, 0, this.cssW, this.cssH);
+    ctx.globalAlpha = 1;
 
     if (dangerPulse > 0 || hurt > 0) {
       const a = Math.max(dangerPulse * 0.5, hurt * 0.5);
@@ -1352,7 +1404,7 @@ export class Renderer {
     const ctx = this.ctx;
     for (const p of game.projs) {
       ctx.globalCompositeOperation = 'lighter';
-      this.blob(p.x, p.y, 22 + Math.sin(p.t * 14) * 3, '#a97bff', 0.7);
+      this.blob(p.x, p.y, p.r * 2.1 + Math.sin(p.t * 14) * 2, '#a97bff', 0.7);
       ctx.globalCompositeOperation = 'source-over';
       ctx.fillStyle = '#e6d9ff';
       ctx.beginPath();
@@ -1380,14 +1432,7 @@ export class Renderer {
         // persistent burning field
         const fade = z.t > z.dur - 1 ? clamp((z.dur - z.t), 0, 1) : 1;
         ctx.globalAlpha = 0.3 * fade;
-        const fg = ctx.createRadialGradient(z.x, z.y, z.r * 0.2, z.x, z.y, z.r);
-        fg.addColorStop(0, '#ffd166');
-        fg.addColorStop(0.6, '#ff5c38');
-        fg.addColorStop(1, 'rgba(120,20,10,0)');
-        ctx.fillStyle = fg;
-        ctx.beginPath();
-        ctx.arc(z.x, z.y, z.r, 0, TAU);
-        ctx.fill();
+        ctx.drawImage(this.fireSprite(), z.x - z.r, z.y - z.r, z.r * 2, z.r * 2);
         ctx.globalAlpha = 0.75 * fade;
         ctx.strokeStyle = '#ff8a3d';
         ctx.lineWidth = 2.5;
@@ -2955,21 +3000,11 @@ export class Renderer {
       //    wisps — realistic shading, nothing neon about it ──
       const lowFx = game.lowFx;
       const puff = (cx: number, cy: number, r: number, alpha: number) => {
-        const g1 = ctx.createRadialGradient(cx, cy - r * 0.25, r * 0.15, cx, cy, r);
-        g1.addColorStop(0, `rgba(255,255,255,${alpha})`);
-        g1.addColorStop(0.55, `rgba(226,232,255,${alpha * 0.8})`);
-        g1.addColorStop(1, 'rgba(140,150,200,0)');
-        ctx.fillStyle = g1;
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.fill();
-        const g2 = ctx.createRadialGradient(cx, cy + r * 0.45, r * 0.1, cx, cy + r * 0.45, r * 0.8);
-        g2.addColorStop(0, `rgba(88,98,150,${alpha * 0.32})`);
-        g2.addColorStop(1, 'rgba(88,98,150,0)');
-        ctx.fillStyle = g2;
-        ctx.beginPath();
-        ctx.arc(cx, cy + r * 0.45, r * 0.8, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(this.puffSprite('top'), cx - r, cy - r, r * 2, r * 2);
+        ctx.globalAlpha = alpha * 0.34;
+        ctx.drawImage(this.puffSprite('shade'), cx - r * 0.8, cy - r * 0.35, r * 1.6, r * 1.6);
+        ctx.globalAlpha = 1;
       };
 
       // god rays falling from the storm ceiling

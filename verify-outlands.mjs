@@ -742,8 +742,8 @@ t('HUD carries hp/maxHp/credits/runTime/chest', () => {
   g.emitHud();
   assert.deepStrictEqual(hud.chest, { kind: 'buff', options: ['a', 'b', 'c'] });
 });
-t('tier power curve: GOOD flat blessings pay I = 1, II = 2, III = 4 stacks', () => {
-  for (const [tier, expect] of [[1, 1], [2, 2], [3, 4]]) {
+t('stack blessings always pay exactly ONE stack — never 2× or 4× jumps', () => {
+  for (const [tier, expect] of [[1, 1], [2, 1], [3, 1]]) {
     const g = freshOutlands();
     g.chestPick = { kind: 'buff', options: ['twin'], tier };
     g.chooseChest(0);
@@ -756,20 +756,20 @@ t('tier power curve: GOOD flat blessings pay I = 1, II = 2, III = 4 stacks', () 
   c.chooseChest(0);
   assert.strictEqual(c.buffs.twin, 8, 'cap clamps the tier grant');
 });
-t('%-blessings grant fractionally: siphon = 5% / 15% / 25% by tier', () => {
-  for (const [tier, pct] of [[1, 5], [2, 15], [3, 25]]) {
+t('%-blessings grant fractionally: siphon = 5% / 10% / 5% by tier', () => {
+  for (const [tier, pct] of [[1, 5], [2, 10], [3, 5]]) {
     const g = freshOutlands();
     g.chestPick = { kind: 'buff', options: ['siphon'], tier };
     g.chooseChest(0);
     assert.strictEqual(Math.round(g.buffs.siphon * 25), pct, `tier ${tier} siphon = ${pct}%`);
   }
-  // never the old double-dip: one tier-II pick is15%, not50%
+  // never a double-dip: two tier-II picks = 20%, not a4× jump
   const g2 = freshOutlands();
   g2.chestPick = { kind: 'buff', options: ['siphon'], tier: 2 };
   g2.chooseChest(0);
   g2.chestPick = { kind: 'buff', options: ['siphon'], tier: 2 };
   g2.chooseChest(0);
-  assert.strictEqual(Math.round(g2.buffs.siphon * 25), 30, 'two tier-II picks =30%, never doubled to100%');
+  assert.strictEqual(Math.round(g2.buffs.siphon * 25), 20, 'two tier-II picks =20%, never doubled');
 });
 t('life steal:100% heals20 per blade hit and10 per other damage', () => {
   const g = freshOutlands();
@@ -1186,23 +1186,19 @@ t('chest tiers: weak-only I, no GOOD in II, two GOOD + one mid in III', () => {
   assert.strictEqual(mids.length, 1, 'tier III = one from the two-tier bench');
 });
 
-t('grants: tier I = 5% / one stack, tier III pays GOOD full + mid two-tier', () => {
-  const g1 = freshOutlands();
-  g1.chestPick = { kind: 'buff', options: ['siphon'], tier: 1, now: {}, caps: {} };
-  g1.chooseChest(0);
-  assert.strictEqual(Math.round((g1.buffs.siphon ?? 0) * 25), 5, 'T1 siphon =5%');
-  const g2 = freshOutlands();
-  g2.chestPick = { kind: 'buff', options: ['siphon'], tier: 3, now: {}, caps: {} };
-  g2.chooseChest(0);
-  assert.strictEqual(Math.round((g2.buffs.siphon ?? 0) * 25), 25, 'T3 GOOD = full25%');
-  const g3 = freshOutlands();
-  g3.chestPick = { kind: 'buff', options: ['bounty'], tier: 3, now: {}, caps: {} };
-  g3.chooseChest(0);
-  assert.strictEqual(Math.round((g3.buffs.bounty ?? 0) * 25), 15, 'T3 mid = two-tier15%');
-  const g4 = freshOutlands();
-  g4.chestPick = { kind: 'buff', options: ['twin'], tier: 1, now: {}, caps: {} };
-  g4.chooseChest(0);
-  assert.strictEqual(g4.buffs.twin, 1, 'T1 flat = one stack');
+t('grants: one blessing per chest — % buffs 5/10/5, stack buffs always one', () => {
+  for (const [tier, pct] of [[1, 5], [2, 10], [3, 5]]) {
+    const g = freshOutlands();
+    g.chestPick = { kind: 'buff', options: ['siphon'], tier, now: {}, caps: {} };
+    g.chooseChest(0);
+    assert.strictEqual(Math.round((g.buffs.siphon ?? 0) * 25), pct, `T${tier} siphon =${pct}%`);
+  }
+  for (const tier of [1, 2, 3]) {
+    const g = freshOutlands();
+    g.chestPick = { kind: 'buff', options: ['twin'], tier, now: {}, caps: {} };
+    g.chooseChest(0);
+    assert.strictEqual(g.buffs.twin, 1, `T${tier} Twin = one sword`);
+  }
 });
 
 t('god HP scales with the player build — never a one-shot', () => {
@@ -1225,6 +1221,36 @@ t('stat lines are clean and correct', () => {
   assert.strictEqual(eng.buffStatLine('siphon', 4), '100%', 'life steal at cap');
   assert.strictEqual(eng.buffStatLine('fortitude', 2), '+50 HP');
   assert.strictEqual(eng.buffStatLine('twin', 3), '+3');
+});
+
+t('outlands big units carry the 30-hit floor — pool bosses never one-shot', () => {
+  const orig = Math.random;
+  try {
+    Math.random = () => 0.999; // deterministic: no crit rolls
+    const g = freshOutlands();
+    const per = g.dmg(1);
+    g.spawnEnemy('stormfather', 240, 200);
+    const god = g.enemies[g.enemies.length - 1];
+    assert.ok(god.hp >= Math.floor(per * 30), `pool god ${god.hp} < ${per}×30 floor`);
+    g.spawnEnemy('boss_warden', 300, 240);
+    const guard = g.enemies[g.enemies.length - 1];
+    assert.ok(guard.hp >= Math.floor(per * 30), `guardian ${guard.hp} < ${per}×30 floor`);
+  } finally {
+    Math.random = orig;
+  }
+});
+
+t('hits never phase you — only the revive grants i-frames', () => {
+  const g = freshOutlands();
+  g.maxHp = g.hp = 1000;
+  g.armor = 0;
+  g.iframes = 0;
+  g.hurtPlayer(50, g.px + 200, g.py);
+  assert.ok(1000 - g.hp >= 50, 'the hit landed');
+  assert.strictEqual(g.iframes, 0, 'no i-frames after a hit — bursts can kill');
+  assert.ok(g.canRevive, 'revive still available');
+  g.revive();
+  assert.strictEqual(g.iframes, 2, 'the revive is the only phase');
 });
 
 rmSync(outDir, { recursive: true, force: true });

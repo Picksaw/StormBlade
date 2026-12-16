@@ -1110,9 +1110,9 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- particles
-  spark(x: number, y: number, n: number, color: string, speed = 260, size = 2.4, spread = TAU, dir = 0) {
+  spark(x: number, y: number, n: number, color: string, speed = 260, size = 2.4, spread = TAU, dir = 0, force = false) {
     if (this.reducedFx) n = Math.min(n, 4);
-    if (this.lowFx) n = Math.ceil(n * 0.25);
+    if (this.lowFx && !force) n = Math.ceil(n * 0.25);
     for (let i = 0; i < n; i++) {
       if (!this.canSpawn()) return;
       const a = dir + (Math.random() - 0.5) * spread;
@@ -1185,7 +1185,7 @@ export class Game {
 
   ring(x: number, y: number, maxR: number, color: string, life = 0.4, width = 4) {
     if (this.rings.length >= 96) return;
-    if (this.reducedFx && this.rings.length >= 40) return;
+    if ((this.reducedFx || this.lowFx) && this.rings.length >= (this.lowFx ? 24 : 40)) return;
     this.rings.push({ x, y, r: 0, maxR, life, max: life, color, width });
   }
 
@@ -1379,6 +1379,12 @@ export class Game {
       squash: 0,
       legPhase: Math.random() * TAU,
     };
+    // Outlands: big units (guardians + gods walking the pool) never fall to a
+    // single burst — floor at 30 full hits of the current build (arena rule).
+    if (this.mode === 'outlands' && (boss || isElite(kind))) {
+      const floor = Math.max(Math.round(this.dmg(1) * 30), 80);
+      if (e.hp < floor) { e.hp = floor; e.maxHp = floor; }
+    }
     if (boss) {
       // Mechanic is keyed to the wave (deterministic across runs);
       // appearance is seeded by run+wave (varies between runs, fixed here).
@@ -1653,7 +1659,6 @@ export class Game {
       const a = Math.atan2(this.py - e.y, this.px - e.x);
       this.pvx += Math.cos(a) * 580;
       this.pvy += Math.sin(a) * 580;
-      this.iframes = Math.max(this.iframes, 0.45);
       this.shake(0.35);
     } else {
       e.fleeT = 0.9;
@@ -1669,7 +1674,6 @@ export class Game {
     // CHRONO SHIELD: absorbs the hit and shatters
     if (this.shieldOrbT > 0) {
       this.shieldOrbT = 0;
-      this.iframes = Math.max(this.iframes, 0.9);
       this.ring(this.px, this.py, 150, '#7af5ff', 0.5, 6);
       this.ring(this.px, this.py, 80, '#ffffff', 0.35, 3);
       this.spark(this.px, this.py, 26, '#d6fbff', 380, 3.2);
@@ -1685,7 +1689,6 @@ export class Game {
     if (this.overcharge > 0 && this.swordPower.ocShield) {
       this.spark(this.px, this.py, 10, '#ffd166', 280, 2.6);
       this.ring(this.px, this.py, 62, '#ffd166', 0.3, 3);
-      this.iframes = Math.max(this.iframes, 0.25);
       sfx.catchSword();
       return;
     }
@@ -1714,7 +1717,8 @@ export class Game {
         this.rawDamage(best, dmg * 0.3 * th);
       }
     }
-    this.iframes = 0.9;
+    // No hit iframes: bursts always land (and can kill). Each source has its
+    // own cooldown (contactCd / one-shot projectiles); only revive() phases.
     this.hurtFlash = 1;
     const a = Math.atan2(this.py - fromY, this.px - fromX);
     this.pvx += Math.cos(a) * 420;
@@ -1921,7 +1925,7 @@ export class Game {
     const ty = clamp(s.y, this.pr + 6, this.H - this.pr - 6);
     const d = dist(fromX, fromY, tx, ty);
     // afterimages
-    const steps = clamp(Math.floor(d / 26), 3, this.reducedFx ? 6 : 22);
+    const steps = clamp(Math.floor(d / 26), 3, this.reducedFx || this.lowFx ? 6 : 14);
     if (this.blinkGhosts.length > 60) this.blinkGhosts.splice(0, this.blinkGhosts.length - 60);
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
@@ -6194,11 +6198,20 @@ export class Game {
       }
     }
     if (!placed) {
-      // guaranteed contract: ring fallback around the drop-in point
-      const ang = rand(0, TAU);
+      // guaranteed contract: ring fallback around the drop-in point — clamping
+      // can pull a ring spot back at the player's feet, so sample the ring and
+      // keep the furthest point that survives the world bounds
       const r = minFar * 1.15;
-      x = clamp(this.px + Math.cos(ang) * r, 140, this.W - 140);
-      y = clamp(this.py + Math.sin(ang) * r, 140, this.H - 140);
+      x = clamp(this.px + r, 140, this.W - 140);
+      y = clamp(this.py, 140, this.H - 140);
+      let bd = Math.hypot(x - this.px, y - this.py);
+      for (let i = 0; i < 24; i++) {
+        const ang = (i / 24) * TAU + rand(0.12, -0.12);
+        const fx = clamp(this.px + Math.cos(ang) * r, 140, this.W - 140);
+        const fy = clamp(this.py + Math.sin(ang) * r, 140, this.H - 140);
+        const d = Math.hypot(fx - this.px, fy - this.py);
+        if (d > bd) { bd = d; x = fx; y = fy; }
+      }
     }
     const base = kind === 'buff' ? [20, 45, 75][Math.min(2, tier - 1)] : 55 + this.swordOpens * 15;
     const cost = Math.round(base * (1 + 0.5 * (this.mapTier - 1)));
@@ -6223,13 +6236,14 @@ export class Game {
   }
 
   /** Three options to pick from: blessings (respect caps) or random blades. */
-  /** Chest grant in stacks: tier 1 = slow (exactly 5% / one stack),
-   *  tier 2 = mid pace, tier 3 pays GOOD blessings in full. */
+  /** Chest grant: %-buffs pay +5% (tiers I & III) or +10% (tier II);
+   *  stack blessings grant exactly one stack at every tier. */
   private buffGrant(id: string, tier: number): number {
+    // One chest = one blessing: %-buffs pay +5% on tiers I & III, +10% on tier II;
+    // stack blessings grant exactly one stack — never 2× or 4× jumps.
     const pv = PCT_V[id];
-    if (tier <= 1) return pv !== undefined ? 5 / pv : 1;
-    if (tier === 2) return pv !== undefined ? 0.6 : 2;
-    return buffClassOf(id) === 'good' ? (pv !== undefined ? 1 : 4) : pv !== undefined ? 0.6 : 2;
+    if (pv !== undefined) return (tier === 2 ? 10 : 5) / pv;
+    return 1;
   }
 
   private pickChestOptions(kind: 'buff' | 'sword', tier = 2): string[] {
@@ -6936,7 +6950,7 @@ export class Game {
       // Zeus-like: aimed trident bolts + (form2) a sky strike under the player
       for (const off of [-0.24, 0, 0.24]) {
         const a = aim + off;
-        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 300, vy: Math.sin(a) * 300, r: 11 * big, life: 5, t: 0 });
+        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 300, vy: Math.sin(a) * 300, r: 14 * big, life: 5, t: 0 });
       }
       if (f2) {
         this.zones.push({ x: this.px, y: this.py, r: 95 * big, t: 0, dur: 1.0, dmg: e.dmg * 1.2, owner: e.id, kind: 'burst' });
@@ -6947,9 +6961,9 @@ export class Game {
       // Hermes-like dive: burst of speed trailing sparks, shockwave landing
       e.vx = Math.cos(aim) * e.speed * 3.2;
       e.vy = Math.sin(aim) * e.speed * 3.2;
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 3; i++) {
         const a = aim + Math.PI + rand(0.7, -0.7);
-        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 200, vy: Math.sin(a) * 200, r: 8, life: 2.2, t: 0 });
+        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 200, vy: Math.sin(a) * 200, r: 12, life: 2.2, t: 0 });
       }
       this.ring(e.x, e.y, 70 * big, '#7af5ff', 0.5, 4);
       if (f2) this.zones.push({ x: e.x + Math.cos(aim) * 150, y: e.y + Math.sin(aim) * 150, r: 80, t: 0, dur: 1.4, dmg: e.dmg, owner: e.id, kind: 'field' });
@@ -6960,16 +6974,16 @@ export class Game {
       for (let i = 0; i < (f2 ? 5 : 3); i++) {
         this.zones.push({ x: e.x + rand(40, -40), y: e.y + rand(40, -40), r: 46, t: 0, dur: 1.6, dmg: e.dmg * 0.8, owner: e.id, kind: 'field' });
       }
-      this.projs.push({ x: e.x, y: e.y, vx: Math.cos(aim) * 340, vy: Math.sin(aim) * 340, r: 10, life: 4, t: 0 });
+      this.projs.push({ x: e.x, y: e.y, vx: Math.cos(aim) * 340, vy: Math.sin(aim) * 340, r: 13, life: 4, t: 0 });
       this.ring(e.x, e.y, 60 * big, '#ff9e64', 0.45, 4);
     } else if (e.kind === 'gorgon') {
       // Medusa-like spiral nova + lingering static field
       const base = (e.mechA ?? 0) + 0.6;
       e.mechA = base;
-      const n = f2 ? 14 : 10;
+      const n = f2 ? 8 : 6;
       for (let i = 0; i < n; i++) {
         const a = base + (i / n) * TAU;
-        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 230, vy: Math.sin(a) * 230, r: 9, life: 4.5, t: 0 });
+        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 230, vy: Math.sin(a) * 230, r: 13, life: 4.5, t: 0 });
       }
       if (f2) this.zones.push({ x: this.px, y: this.py, r: 85, t: 0, dur: 1.8, dmg: e.dmg * 0.9, owner: e.id, kind: 'field' });
       this.ring(e.x, e.y, 80 * big, '#c77dff', 0.55, 4);
@@ -6980,9 +6994,9 @@ export class Game {
       this.ring(e.x, e.y, R * 0.6, '#ffffff', 0.4, 4);
       if (dist(e.x, e.y, this.px, this.py) < R) this.hurtPlayer(e.dmg, e.x, e.y);
       this.shake(0.5);
-      for (let i = 0; i < (f2 ? 8 : 5); i++) {
+      for (let i = 0; i < (f2 ? 5 : 3); i++) {
         const rx = clamp(this.px + rand(260, -260), 40, this.W - 40);
-        this.projs.push({ x: rx, y: -20, vx: rand(30, -30), vy: rand(300, 220), r: 12, life: 5, t: 0 });
+        this.projs.push({ x: rx, y: -20, vx: rand(30, -30), vy: rand(300, 220), r: 16, life: 5, t: 0 });
       }
       this.zones.push({ x: e.x, y: e.y, r: R * 0.8, t: 0, dur: 1.1, dmg: e.dmg, owner: e.id, kind: 'burst' });
     }
@@ -6994,15 +7008,15 @@ export class Game {
     this.shake(0.7);
     sfx.throwSword();
     if (e.kind === 'stormfather') {
-      for (let i = 0; i < 16; i++) {
-        const a = (i / 16) * TAU + e.t;
-        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 260, vy: Math.sin(a) * 260, r: 13, life: 5, t: 0 });
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * TAU + e.t;
+        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 260, vy: Math.sin(a) * 260, r: 18, life: 5, t: 0 });
       }
       this.zones.push({ x: this.px, y: this.py, r: 150, t: 0, dur: 1.1, dmg: e.dmg * 1.5, owner: e.id, kind: 'burst' });
       this.ring(this.px, this.py, 150, '#ffe27a', 1.1, 4);
     } else if (e.kind === 'skyhunter') {
       for (const a of [aim, aim + Math.PI / 2, aim - Math.PI / 2, aim + Math.PI]) {
-        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 380, vy: Math.sin(a) * 380, r: 12, life: 4, t: 0 });
+        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 380, vy: Math.sin(a) * 380, r: 15, life: 4, t: 0 });
       }
       e.vx = Math.cos(aim) * e.speed * 3.6;
       e.vy = Math.sin(aim) * e.speed * 3.6;
@@ -7016,9 +7030,9 @@ export class Game {
     } else if (e.kind === 'gorgon') {
       for (let round = 0; round < 2; round++) {
         const base = (e.mechA ?? 0) + round * 0.35;
-        for (let i = 0; i < 14; i++) {
-          const a = base + (i / 14) * TAU;
-          this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * (240 + round * 70), vy: Math.sin(a) * (240 + round * 70), r: 11, life: 5, t: 0 });
+        for (let i = 0; i < 8; i++) {
+          const a = base + (i / 8) * TAU;
+          this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * (240 + round * 70), vy: Math.sin(a) * (240 + round * 70), r: 16, life: 5, t: 0 });
         }
       }
       e.mechA = (e.mechA ?? 0) + 0.7;
@@ -7030,9 +7044,9 @@ export class Game {
         if (st === 0 && dist(e.x, e.y, this.px, this.py) < R) this.hurtPlayer(e.dmg * 1.4, e.x, e.y);
         this.zones.push({ x: e.x, y: e.y, r: R, t: 0, dur: 0.7 + st * 0.35, dmg: e.dmg * 1.2, owner: e.id, kind: 'burst' });
       }
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < 6; i++) {
         const rx = clamp(this.px + rand(300, -300), 40, this.W - 40);
-        this.projs.push({ x: rx, y: -20, vx: rand(30, -30), vy: rand(320, 240), r: 13, life: 5, t: 0 });
+        this.projs.push({ x: rx, y: -20, vx: rand(30, -30), vy: rand(320, 240), r: 17, life: 5, t: 0 });
       }
       this.shake(0.9);
     }
@@ -7091,7 +7105,8 @@ export class Game {
         }
         this.gems.push({ x, y, t: 0, life: this.scrolling ? 999 : 16 });
         this.ring(x, y, 120, '#7af5ff', 0.5, 4);
-        this.spark(x, y, 14, '#d6fbff', 260, 2.6);
+        // pickup tells bypass particle reduction — score gems stay unmissable
+        this.spark(x, y, 14, '#d6fbff', 260, 2.6, TAU, 0, true);
         // 25–45s before the next one can even be considered
         this.gemCd = rand(45, 25);
       }
