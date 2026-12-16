@@ -329,6 +329,28 @@ export interface Strings {
   nowCrit: string;
   nowArmor: string;
   nowHp: string;
+  nowBounty: string;
+  nowThorns: string;
+  nowChain: string;
+  godImmune: string;
+  godTransform: string;
+  godRage: string;
+  godVulnerable: string;
+  arenaIntro: string;
+  arenaCleared: string;
+  godName_stormfather: string;
+  godName_skyhunter: string;
+  godName_aegis: string;
+  godName_gorgon: string;
+  godName_typhon: string;
+  outlandsVictoryTitle: string;
+  outlandsVictorySub: string;
+  victoryGems: string;
+  victoryCoins: string;
+  victoryBoxBtn: string;
+  victoryBoxReveal: string;
+  victoryBoxEmpty: string;
+  victoryContinue: string;
   nowAtkSpd: string;
   nowRift: string;
   nowThrow: string;
@@ -830,6 +852,28 @@ export const STR: Record<Lang, Strings> = {
     nowCrit: 'Crit chance: +{v}% ({n}/{c})',
     nowArmor: 'Damage reduction: {v}% ({n}/{c})',
     nowHp: 'Max health: +{v} ({n}/{c})',
+    nowBounty: 'Kill credits: +{v}% ({n}/{c})',
+    nowThorns: 'Thorns damage: +{v}% ({n}/{c})',
+    nowChain: 'Chain lightning: +{v}% ({n}/{c})',
+    godImmune: 'IMMUNE',
+    godTransform: 'THE GOD TRANSFORMS',
+    godRage: 'RAGE — NO DAMAGE LANDED',
+    godVulnerable: 'VULNERABLE',
+    arenaIntro: 'THE CLOUD ARENA — {name} AWAITS',
+    arenaCleared: 'GOD FALLEN — THE ARENA YIELDS',
+    godName_stormfather: 'Stormfather',
+    godName_skyhunter: 'Sky Hunter',
+    godName_aegis: 'Aegis Templar',
+    godName_gorgon: 'Gorgon Spark',
+    godName_typhon: 'Typhon the Wrathful',
+    outlandsVictoryTitle: 'STORM GOD ASCENDANT',
+    outlandsVictorySub: 'The Outlands are conquered — the sky kneels.',
+    victoryGems: '+{n} gems',
+    victoryCoins: '+{n} coins',
+    victoryBoxBtn: 'OPEN THE ASCENSION BOX',
+    victoryBoxReveal: '{item} — yours!',
+    victoryBoxEmpty: 'Every item already yours — +{n} gems',
+    victoryContinue: 'RETURN TO THE STORM',
     nowAtkSpd: 'Attack interval: \u2212{v}% ({n}/{c})',
     nowRift: 'Blink recharge: \u2212{v}% ({n}/{c})',
     nowThrow: 'Blade speed: +{v}% ({n}/{c})',
@@ -1334,6 +1378,28 @@ export const STR: Record<Lang, Strings> = {
     nowCrit: 'شانس ضربه: {v}٪+ ({n}/{c})',
     nowArmor: 'کاهش آسیب: {v}٪ ({n}/{c})',
     nowHp: 'سقف سلامتی: {v}+ ({n}/{c})',
+    nowBounty: 'درود کشتن: {v}٪+ ({n}/{c})',
+    nowThorns: 'آسیب خاردار: {v}٪+ ({n}/{c})',
+    nowChain: 'رعد زنجیره‌ای: {v}٪+ ({n}/{c})',
+    godImmune: 'نامیرا',
+    godTransform: 'خدای دگرگون شد',
+    godRage: 'خشم — آسیبی وارد نمی‌شود',
+    godVulnerable: 'آسیب‌پذیر',
+    arenaIntro: 'صحنه ابرها — {name} در انتظار است',
+    arenaCleared: 'خدای شکست خورد — عرصه فتح شد',
+    godName_stormfather: 'پدر طوفان',
+    godName_skyhunter: 'شکارچی آسمان',
+    godName_aegis: 'پاسدار آیگیس',
+    godName_gorgon: 'گورگون برق',
+    godName_typhon: 'تیفون خشمگین',
+    outlandsVictoryTitle: 'سلطان طوفان',
+    outlandsVictorySub: 'سرزمین‌های بیرونی فتح شد — آسمان زانو زد.',
+    victoryGems: '+{n} جواهر',
+    victoryCoins: '+{n} سکه',
+    victoryBoxBtn: 'جعبه صعود را باز کن',
+    victoryBoxReveal: '{item} — از آن تو!',
+    victoryBoxEmpty: 'همه اقلام را داری — +{n} جواهر',
+    victoryContinue: 'بازگشت به طوفان',
     nowAtkSpd: 'فاصله حمله: {v}٪− ({n}/{c})',
     nowRift: 'شارژ چشمک: {v}٪− ({n}/{c})',
     nowThrow: 'سرعت تیغه: {v}٪+ ({n}/{c})',

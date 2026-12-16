@@ -19,6 +19,7 @@ import type { Profile } from '../game/meta';
 import { challengeById, type ChallengeId, type DailyState } from '../game/daily';
 import { SHURIKEN_PATH, SHURIKEN_CENTRE } from '../game/axe-path';
 import { SFX_CUES } from '../game/sfx';
+import { sfx } from '../game/audio';
 
 /* ------------------------------------------------------------------ atoms */
 
@@ -350,6 +351,35 @@ export function HudLayer({
         hud.mode === 'word' ? ' opacity-70' : ''
       }`}
     >
+      {/* Arena god — top-center boss bar for the cloud-arena duel */}
+      {hud.godBar && (
+        <div className="absolute left-1/2 top-3 w-[min(86vw,26rem)] -translate-x-1/2" aria-label="god-bar">
+          <div
+            className={`rounded-md border px-3 py-1.5 backdrop-blur-sm ${
+              hud.godBar.rage ? 'border-rose-400/70 bg-rose-500/15' : 'border-violet-300/50 bg-black/55'
+            }`}
+          >
+            <div className="flex items-center justify-between text-[10px] font-black tracking-[0.2em] uppercase">
+              <span className={hud.godBar.rage ? 'text-rose-200' : 'text-violet-200'}>
+                {hud.godBar.name}
+                {hud.godBar.form >= 2 && <span className="ml-1.5 text-[9px] text-fuchsia-300">✦ FORM {hud.godBar.form}</span>}
+              </span>
+              <span className={`tabnum ${hud.godBar.rage ? 'animate-pulse text-rose-300' : 'text-white/70'}`}>
+                {hud.godBar.rage ? t.godRage.split(' — ')[0] : `${hud.godBar.hp}/${hud.godBar.maxHp}`}
+              </span>
+            </div>
+            <div className="mt-1 h-2 overflow-hidden rounded-full bg-white/10">
+              <div
+                className={`h-full rounded-full transition-all duration-200 ${
+                  hud.godBar.rage ? 'bg-rose-500' : 'bg-gradient-to-r from-violet-400 to-fuchsia-400'
+                }`}
+                style={{ width: `${Math.max(0, Math.min(100, (hud.godBar.hp / Math.max(1, hud.godBar.maxHp)) * 100))}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Outlands minimap — radar panel: rotating sweep, crosshair grid,
           pulsing threats, distinct player marker */}
       {mm && showMinimap && (
@@ -2005,6 +2035,75 @@ export function ApkGuideScreen({ onClose, lang }: { onClose: () => void; lang: L
 }
 
 
+/* ------------------------------------------------------ outlands victory */
+
+/** Final reward screen after the map-15 god falls: gems, coins, and one
+ *  random item from the whole collection (sword / swordsman / map). */
+export function OutlandsVictory({
+  win,
+  lang,
+  onContinue,
+}: {
+  win: { gems: number; coins: number; item: string | null };
+  lang: Lang;
+  onContinue: () => void;
+}) {
+  const t = STR[lang];
+  const [opened, setOpened] = useState(false);
+  return (
+    <div
+      className="fixed inset-0 z-[95] flex items-center justify-center overflow-y-auto bg-[#05060f]/92 p-4 backdrop-blur-md"
+      data-uiblock
+    >
+      <div className="sb2-panel sb2-enter m-auto w-full max-w-md rounded-2xl border-2 border-amber-300/50 p-6 text-center shadow-[0_40px_120px_rgba(0,0,0,0.75)]">
+        <div className="mb-1 text-[11px] font-black tracking-[0.3em] text-amber-300 uppercase">{t.modeOutlands}</div>
+        <h2 className="text-2xl font-black tracking-[0.14em] text-cyan-100 glow-cyan">{t.outlandsVictoryTitle}</h2>
+        <p className="mt-2 text-sm text-slate-300">{t.outlandsVictorySub}</p>
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+          <span className="sb2-chip !border-cyan-300/40 !bg-cyan-300/10 !text-cyan-100">
+            💎 {t.victoryGems.replace('{n}', String(win.gems))}
+          </span>
+          <span className="sb2-chip !border-amber-300/40 !bg-amber-300/10 !text-amber-200">
+            🪙 {t.victoryCoins.replace('{n}', String(win.coins))}
+          </span>
+        </div>
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            if (opened) return;
+            setOpened(true);
+            sfx.victory();
+          }}
+          className={`pointer-events-auto mt-5 w-full rounded-xl border-2 px-4 py-3.5 text-sm font-black tracking-[0.14em] uppercase transition active:scale-[0.97] ${
+            opened
+              ? 'border-emerald-300/60 bg-emerald-300/15 text-emerald-200'
+              : 'border-amber-300/60 bg-amber-300/15 text-amber-200 hover:border-amber-200'
+          }`}
+        >
+          {opened
+            ? win.item
+              ? t.victoryBoxReveal.replace('{item}', win.item)
+              : t.victoryBoxEmpty.replace('{n}', '250')
+            : t.victoryBoxBtn}
+        </button>
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            onContinue();
+          }}
+          className="pointer-events-auto mt-3 w-full rounded-xl border border-white/15 bg-white/[0.04] px-4 py-3 text-sm font-bold tracking-[0.12em] text-slate-200 transition hover:border-white/35"
+        >
+          {t.victoryContinue}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------- settings */
 
 export type UserSettings = {
@@ -2224,21 +2323,28 @@ export function SettingsScreen({
 
 /** Live totals for the numeric blessings — "how much do I already have". */
 function buffNowLine(t: Record<string, string>, id: string, n: number, c: number): string | null {
+  // fractional stacks arrive from %-blessing tiers — always print clean numbers
+  // (never 17.99999999999999) and use the current per-stack values
+  const R = (v: number) => Math.round(v);
+  const N = Math.round(n * 100) / 100;
   const f = (k: string, v: string | number) =>
-    (t[k] ?? '').replace('{v}', String(v)).replace('{n}', String(n)).replace('{c}', String(c));
+    (t[k] ?? '').replace('{v}', String(v)).replace('{n}', String(N)).replace('{c}', String(c));
   switch (id) {
-    case 'siphon': return f('nowSiphon', n * 8);
-    case 'might': return f('nowMight', n * 15);
-    case 'crit': return f('nowCrit', n * 7);
-    case 'armor': return f('nowArmor', n * 8);
-    case 'fortitude': return f('nowHp', n * 25);
-    case 'atkSpd': return f('nowAtkSpd', Math.round((1 - Math.pow(0.85, n)) * 100));
-    case 'rift': return f('nowRift', Math.round((1 - Math.pow(0.75, n)) * 100));
-    case 'throwSpeed': return f('nowThrow', n * 12);
-    case 'swiftness': return f('nowSwift', n * 8);
-    case 'reach': return f('nowReach', n * 8);
-    case 'twin': return f('nowTwin', n);
-    default: return c > 0 ? f('nowStacks', n) : null;
+    case 'siphon': return f('nowSiphon', R(n * 25)); // cap 4 = 100% lifesteal
+    case 'bounty': return f('nowBounty', R(n * 25));
+    case 'might': return f('nowMight', R(n * 15));
+    case 'crit': return f('nowCrit', R(n * 7));
+    case 'armor': return f('nowArmor', R(n * 8));
+    case 'thorns': return f('nowThorns', R(n * 30));
+    case 'chain': return f('nowChain', R(n * 30));
+    case 'fortitude': return f('nowHp', R(n * 25));
+    case 'atkSpd': return f('nowAtkSpd', R((1 - Math.pow(0.85, n)) * 100));
+    case 'rift': return f('nowRift', R((1 - Math.pow(0.75, n)) * 100));
+    case 'throwSpeed': return f('nowThrow', R(n * 12));
+    case 'swiftness': return f('nowSwift', R(n * 8));
+    case 'reach': return f('nowReach', R(n * 8));
+    case 'twin': return f('nowTwin', N);
+    default: return c > 0 ? f('nowStacks', N) : null;
   }
 }
 

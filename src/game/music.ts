@@ -698,10 +698,17 @@ export class MusicEngine {
 
   /** Cues switched off in Advanced Audio (settings). 'music' gates the bed. */
   private cueOff = new Set<string>();
+  private cueOnNow() {
+    return !this.cueOff.has('music');
+  }
   setCues(off: string[]) {
-    const wasBed = !this.cueOff.has('music');
-    this.cueOff = new Set(off);
-    const bedOn = !this.cueOff.has('music');
+    const wasBed = !this.cueOnNow();
+    const mapped = new Set(off);
+    // the score cue owns the musical pickup stings too — without this the
+    // music bus kept playing them after the switch went off
+    if (mapped.has('score')) mapped.add('pickup');
+    this.cueOff = mapped;
+    const bedOn = this.cueOnNow();
     if (wasBed !== bedOn) {
       if (!bedOn) this.teardownAmb();
       const b = this.bus();

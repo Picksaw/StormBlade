@@ -44,10 +44,24 @@ export type EnemyKind =
   | 'boss_gargoyle'
   | 'boss_serpent'
   | 'boss_colossus'
-  | 'boss_sovereign';
+  | 'boss_sovereign'
+  // Outlands storm gods — elite duelists from map 3, arena bosses every 3 maps
+  | 'stormfather'
+  | 'skyhunter'
+  | 'aegis'
+  | 'gorgon'
+  | 'typhon';
 
 export const isBoss = (k: EnemyKind) =>
   k === 'boss_warden' || k === 'boss_gargoyle' || k === 'boss_serpent' || k === 'boss_colossus' || k === 'boss_sovereign';
+
+/** The five storm gods — outlands-only elites and cloud-arena duelists. */
+export const GOD_KINDS: EnemyKind[] = ['stormfather', 'skyhunter', 'aegis', 'gorgon', 'typhon'];
+export const isElite = (k: EnemyKind) => GOD_KINDS.includes(k);
+/** Arena duel for map N (every 3rd map up to the map-15 final). */
+export const GOD_FOR_MAP: Record<number, EnemyKind> = {
+  3: 'stormfather', 6: 'skyhunter', 9: 'aegis', 12: 'gorgon', 15: 'typhon',
+};
 
 export interface Enemy {
   id: number;
@@ -104,6 +118,15 @@ export interface Enemy {
   counterT?: number;
   /** Boss has vanished (teleport) — untargetable and undrawn. */
   hidden?: boolean;
+  /** Storm-god state (outlands elites + arena duels). */
+  god?: boolean;
+  /**1 = base, 2 = transformed (≥50%), 3 = enraged (≤25%, invulnerable). */
+  godForm?: 1 | 2 | 3;
+  /** Rage window: the god takes NO damage and only unleashes massive attacks. */
+  godRage?: boolean;
+  godRageT?: number;
+  /** Transform animation 0→1 (visual growth, never a teleport-swap). */
+  godGrow?: number;
   /** Mechanic scratch counters (meaning is per-mechanic). */
   mechA: number;
   mechB: number;
@@ -369,6 +392,8 @@ export interface Hud {
   portalBar?: { kills: number; need: number; open: boolean; boss: boolean; started?: boolean };
   /** Near-portal interaction prompt — shows the teleport button while set. */
   portalPrompt?: 'start' | 'enter';
+  /** Arena god boss bar (top-center while the duel lasts). */
+  godBar?: { name: string; hp: number; maxHp: number; form: number; rage: boolean };
   map?: {
     w: number;
     h: number;
@@ -423,6 +448,12 @@ const DEFS: Record<EnemyKind, { r: number; hp: number; speed: number; score: num
   goliath: { r: 38, hp: 48, speed: 55, score: 850, dmg: 3 },
   weaver: { r: 20, hp: 14, speed: 96, score: 480, dmg: 2 },
   apex: { r: 32, hp: 85, speed: 112, score: 1400, dmg: 4 },
+  // ── storm gods: elite stat lines — more ground coverage, lethal hits ──
+  stormfather: { r: 40, hp: 64, speed: 74, score: 2400, dmg: 4 },
+  skyhunter: { r: 26, hp: 36, speed: 168, score: 2100, dmg: 3 },
+  aegis: { r: 36, hp: 52, speed: 98, score: 2300, dmg: 3 },
+  gorgon: { r: 30, hp: 44, speed: 110, score: 2200, dmg: 3 },
+  typhon: { r: 46, hp: 78, speed: 90, score: 2800, dmg: 4 },
   // Boss base HP is LOW — it gets multiplied by the player's sword damage
   // so every fight takes ~25-35 hits regardless of weapon tier.
   // Review: boss chassis speeds raised ~35% — they close and reposition
@@ -685,6 +716,14 @@ export class Game {
   portalBossStarted = false;
   /** Near-portal prompt: 'start' arms the guardian, 'enter' steps into the next map. */
   portalPrompt: 'start' | 'enter' | null = null;
+  /** Cloud-arena duel in progress (every 3rd map). */
+  arena = false;
+  /** id of the current arena god, -1 when none. */
+  godId = -1;
+  /** gods the player has beaten — they return as normal enemies next map. */
+  defeatedGods: EnemyKind[] = [];
+  /** map-15 final fallen — the outlands run is complete. */
+  outlandsWon = false;
   mapProps: MapProp[] = [];
   bladeId = '';
   siphonTextT = 0;
@@ -699,6 +738,8 @@ export class Game {
   private hudTimer = 0;
   onHud?: (h: Hud) => void;
   onGameOver?: (score: number, wave: number, kills: number) => void;
+  /** map-15 god defeated — the outlands campaign is won. */
+  onOutlandsWin?: () => void;
 
   resize(w: number, h: number) {
     const oldW = this.W;
@@ -830,6 +871,10 @@ export class Game {
     this.portalGuardScaled = false;
     this.portalBossStarted = false;
     this.portalPrompt = null;
+    this.arena = false;
+    this.godId = -1;
+    this.defeatedGods = [];
+    this.outlandsWon = false;
     this.bladeId = '';
     this.mapProps = [];
     if (this.mode === 'word') {
@@ -1007,6 +1052,7 @@ export class Game {
             }
           : undefined,
       portalPrompt: this.portalPrompt ?? undefined,
+      godBar: this.godBarState(),
       map:
         this.mode === 'outlands'
           ? {
@@ -1268,6 +1314,12 @@ export class Game {
       this.mode === 'outlands' && !boss
         ? 1 + Math.min(2, 0.02 * Object.values(this.buffs).reduce((a, b) => a + b, 0))
         : 1;
+    // Outlands aggression ramp: HP grows steeply with the map so map 4+
+    // demands real gear and real skill — no idle scaling trivialises it.
+    const hpMap =
+      this.mode === 'outlands' && !boss
+        ? 1 + (this.mapTier - 1) * 0.45 + Math.pow(Math.max(0, this.mapTier - 1), 1.6) * 0.06
+        : 1;
     const e: Enemy = {
       id: this.nextId++,
       kind,
@@ -1276,8 +1328,8 @@ export class Game {
       vx: 0,
       vy: 0,
       r: d.r,
-      hp: Math.round(d.hp * scale * stacksHp),
-      maxHp: Math.round(d.hp * scale * stacksHp),
+      hp: Math.round(d.hp * scale * stacksHp * hpMap),
+      maxHp: Math.round(d.hp * scale * stacksHp * hpMap),
       speed: d.speed * clamp(1 + (this.wave - 1) * 0.02, 1, 1.65),
       dmg:
         this.mode === 'outlands'
@@ -1406,6 +1458,12 @@ export class Game {
 
   hurtEnemy(e: Enemy, dmg: number, fromX: number, fromY: number, kb: number, big = false, sword = false) {
     if (e.hp <= 0 || e.hidden) return;
+    if (e.godRage) {
+      // the rage window: NO damage lands — only fearless dodging survives it
+      this.spark(e.x, e.y, 4, '#ffd166', 200, 2);
+      this.text(e.x, e.y - e.r - 18, this.t().godImmune, '#ffd166', 15);
+      return;
+    }
     if (this.protectedBoss(e)) {
       // a rejected attack is exactly what defensive bosses want
       if (e.mech === 'counter_stance' || e.mech === 'false_vulnerability' || e.mech === 'parry_duel') this.counterPunish(e);
@@ -1471,6 +1529,7 @@ export class Game {
 
   killEnemy(e: Enemy, passive = false) {
     e.hp = 0;
+    if (e.god) this.onGodDefeated(e);
     // Outlands: every fall feeds the exit's kill bar
     if (this.mode === 'outlands' && this.portal && !this.portalOpen) {
       this.portalKills++;
@@ -2820,6 +2879,8 @@ export class Game {
             e.t = 0;
           }
         }
+      } else if (isElite(e.kind)) {
+        this.updateGodAI(e, dt);
       } else if (isBoss(e.kind)) {
         // ── RAGE PHASE: ONE 7s pattern phase at 50% HP (rageDone guards the
         //    old bug where the condition re-fired every frame below half HP,
@@ -6052,12 +6113,20 @@ export class Game {
   // ------------------------------------------------- Outlands survival
   /** Spawn pool — small minions alone, one new type per minute, all in by minute 3. */
   private survPool(phase: number): EnemyKind[] {
-    const order: EnemyKind[] = ['snapper', 'hound', 'wisp', 'phantom', 'brute', 'weaver', 'goliath', 'apex'];
-    // each map adds the next enemy type: map 1 spawns minions only, map 2 =
-    // minions + wisp, … map 7 unlocks the apex — low tiers stay in the pool
-    // (the mini-boss cadence carries the escalation, speeding up per map)
     void phase;
-    return order.slice(0, Math.min(order.length, 1 + this.mapTier));
+    const mT = this.mapTier;
+    const smalls: EnemyKind[] = ['snapper', 'hound', ...(mT >= 2 ? (['wisp'] as EnemyKind[]) : [])];
+    const bigs: EnemyKind[] = [
+      'brute', 'phantom',
+      ...(mT >= 5 ? (['goliath'] as EnemyKind[]) : []),
+      ...(mT >= 7 ? (['weaver'] as EnemyKind[]) : []),
+      ...(mT >= 8 ? (['apex'] as EnemyKind[]) : []),
+    ];
+    const elites: EnemyKind[] = mT >= 3 ? GOD_KINDS.slice() : [];
+    const risen: EnemyKind[] = this.defeatedGods.slice();
+    // map 4+: the small miners are gone — only the big guys (and the risen gods)
+    if (mT >= 4) return [...bigs, ...elites, ...risen];
+    return [...smalls, ...(mT >= 3 ? bigs : []), ...elites, ...risen];
   }
 
   /** Mini boss: a heavy scaled up — spawned once per minute of the spawn phase. */
@@ -6160,6 +6229,7 @@ export class Game {
 
   /** Outlands director: ring spawns, per-minute ramp + mini boss, chests, portal. */
   private updateOutlands(dt: number) {
+    if (this.outlandsWon) return; // frozen behind the victory screen
     this.runT += dt;
     this.mapT += dt;
     // Storm Aura blessing: periodic electric pulse around the player
@@ -6217,7 +6287,7 @@ export class Game {
     // spawn phase resets per map — and every phase minute spawns a mini boss
     if (spawnPhase !== this.spawnPhase) {
       this.spawnPhase = spawnPhase;
-      if (spawnPhase > 0) {
+      if (spawnPhase > 0 && !this.arena) {
         this.spawnMiniBoss(spawnPhase);
         banners.push(this.t().miniBoss);
       }
@@ -6235,18 +6305,20 @@ export class Game {
     const mobs = this.enemies.filter((e) => !isBoss(e.kind)).length;
     const stormProg = Math.min(1, this.runT / 600);
     const cap = Math.round(5 + 20 * stormProg); //5 →25 concurrent mobs
-    this.survSpawnT -= dt;
-    if (this.survSpawnT <= 0 && mobs < cap) {
-      this.survSpawnT = (2.0 - 1.55 * stormProg) * rand(1.15, 0.85); //2.0s →0.45s
-      const burst = stormProg >= 0.85 ? 3 : stormProg >= 0.5 ? 2 : 1;
-      const pool = this.survPool(spawnPhase);
-      for (let bi = 0; bi < burst && mobs + bi < cap; bi++) {
-        const kind = pool[Math.floor(Math.random() * pool.length)];
-        const ang = rand(0, TAU);
-        const d0 = Math.min(this.viewW, this.viewH) * rand(0.42, 0.55);
-        const x = clamp(this.px + Math.cos(ang) * d0, 40, this.W - 40);
-        const y = clamp(this.py + Math.sin(ang) * d0, 40, this.H - 40);
-        this.spawnEnemy(kind, x, y);
+    if (!this.arena) {
+      this.survSpawnT -= dt;
+      if (this.survSpawnT <= 0 && mobs < cap) {
+        this.survSpawnT = (2.0 - 1.55 * stormProg) * rand(1.15, 0.85); //2.0s →0.45s
+        const burst = stormProg >= 0.85 ? 3 : stormProg >= 0.5 ? 2 : 1;
+        const pool = this.survPool(spawnPhase);
+        for (let bi = 0; bi < burst && mobs + bi < cap; bi++) {
+          const kind = pool[Math.floor(Math.random() * pool.length)];
+          const ang = rand(0, TAU);
+          const d0 = Math.min(this.viewW, this.viewH) * rand(0.42, 0.55);
+          const x = clamp(this.px + Math.cos(ang) * d0, 40, this.W - 40);
+          const y = clamp(this.py + Math.sin(ang) * d0, 40, this.H - 40);
+          this.spawnEnemy(kind, x, y);
+        }
       }
     }
 
@@ -6432,6 +6504,10 @@ export class Game {
    *  buffs and blades carry over. Each map is deadlier than the last. */
   private portalEnter() {
     this.mapTier++;
+    if (GOD_FOR_MAP[this.mapTier]) {
+      this.enterArena();
+      return;
+    }
     const ids = ['storm', 'circuit', 'volcano'];
     const cur = Math.max(0, ids.indexOf(this.mapSkin.id));
     const next = ids[(cur + 1) % ids.length];
@@ -6463,6 +6539,109 @@ export class Game {
     this.flashColor = '#7dffb2';
     sfx.wave();
     this.emitHud();
+  }
+
+  /** Every 3rd map opens in the cloud arena — a 1v1 against a storm god. */
+  private enterArena() {
+    const kind = GOD_FOR_MAP[this.mapTier] ?? 'stormfather';
+    const skin = MAP_SKINS.find((m) => m.id === 'clouds') ?? MAP_SKINS[0];
+    this.mapSkin = skin;
+    this.onMapChange?.(skin);
+    this.genMap();
+    this.enemies.length = 0;
+    this.projs.length = 0;
+    this.zones.length = 0;
+    this.pickups.length = 0;
+    this.chests.length = 0;
+    this.credits = 0;
+    this.mapT = 0;
+    this.spawnPhase = 0;
+    this.survSpawnT = 1.2;
+    this.px = this.W / 2;
+    this.py = this.H * 0.66;
+    this.pvx = this.pvy = 0;
+    this.scorches.length = 0;
+    this.auraT = 0;
+    this.scorchT = 0;
+    this.arena = true;
+    this.portalPrompt = null;
+    // the previous map's exit is gone — the god IS the way forward
+    this.portal = null;
+    this.portalGuardId = -1;
+    this.portalKills = 0;
+    this.portalOpen = false;
+    this.portalBossStarted = false;
+    this.spawnGod(kind);
+    music.setBoss(true);
+    music.action('boss');
+    this.waveBanner = 3;
+    this.waveBannerText = this.t().arenaIntro.replace('{name}', this.godName(kind));
+    this.flash = 0.45;
+    this.flashColor = '#b388ff';
+    this.shake(0.8);
+    sfx.bossDown();
+    this.emitHud();
+  }
+
+  private godName(kind: EnemyKind): string {
+    const labels = this.t() as unknown as Record<string, string>;
+    return labels[`godName_${kind}`] ?? kind;
+  }
+
+  private spawnGod(kind: EnemyKind): Enemy {
+    this.spawnEnemy(kind, this.W / 2, this.H * 0.3);
+    const e = this.enemies[this.enemies.length - 1];
+    e.god = true;
+    e.godForm = 1;
+    e.godGrow = 1;
+    const idx = Math.max(0, GOD_KINDS.indexOf(kind));
+    const hpMult = BOSS_HP_MULT * Math.pow(this.swordPower.dmg, BOSS_HP_EXP) * (1 + idx * 0.35);
+    const hp = Math.max(80, Math.round(DEFS[kind].hp * hpMult * 1.5));
+    e.hp = e.maxHp = hp;
+    e.r = Math.round(DEFS[kind].r * 1.5);
+    e.score = DEFS[kind].score * 3;
+    e.state = 'chase';
+    e.cd = 1.4;
+    this.godId = e.id;
+    return e;
+  }
+
+  /** God fallen: the arena opens into the map — or the campaign ends at map 15. */
+  private onGodDefeated(e: Enemy) {
+    this.godId = -1;
+    this.arena = false;
+    this.defeatedGods.push(e.kind);
+    music.setBoss(false);
+    this.text(this.px, this.py - 80, this.t().arenaCleared, '#7dffb2', 30);
+    this.ring(e.x, e.y, 320, '#7dffb2', 1, 8);
+    this.flash = 0.5;
+    this.flashColor = '#7dffb2';
+    this.shake(0.8);
+    sfx.victory();
+    if (this.mapTier >= 15) {
+      this.outlandsWon = true;
+      this.emitHud();
+      this.onOutlandsWin?.();
+      return;
+    }
+    this.layoutChests();
+    this.spawnOutlandsPortal();
+    this.waveBanner = 2.6;
+    this.waveBannerText = this.t().mapLabel.replace('{n}', String(this.mapTier));
+    this.emitHud();
+  }
+
+  private godBarState() {
+    if (this.godId < 0) return undefined;
+    const g = this.enemies.find((x) => x.id === this.godId && x.hp > 0);
+    if (!g) return undefined;
+    return {
+      name: this.godName(g.kind),
+      hp: Math.max(0, Math.ceil(g.hp)),
+      maxHp: g.maxHp,
+      form: g.godForm ?? 1,
+      rage: !!g.godRage,
+    };
   }
 
   /** Seeded map layout: monuments, spires, crystals, decals and paths. */
@@ -6621,6 +6800,180 @@ export class Game {
     this.text(this.px, this.py - 56, `${labels[`outB_${id}`] ?? id} ${gain} · ${total}`, '#ffd166', 18);
     this.ring(this.px, this.py, 70, '#ffd166', 0.5, 3);
     sfx.heal();
+  }
+
+  /** Storm-god brain: 3 phases — base, transform at 50%, invulnerable rage at 25%. */
+  private updateGodAI(e: Enemy, dt: number) {
+    const frac = e.hp / Math.max(1, e.maxHp);
+    // PHASE 2 at 50% (arena duel only): transform — grow + change design,
+    // never a teleport-swap. Map elites keep constant pressure instead.
+    if (e.god && frac <= 0.5 && (e.godForm ?? 1) === 1) {
+      e.godForm = 2;
+      e.godGrow = 0;
+      this.text(e.x, e.y - e.r - 30, this.t().godTransform, '#b388ff', 26);
+      this.ring(e.x, e.y, e.r * 2.4, '#b388ff', 0.9, 6);
+      this.ring(e.x, e.y, e.r * 1.4, '#ffffff', 0.5, 4);
+      this.flash = 0.35;
+      this.flashColor = '#b388ff';
+      this.shake(0.6);
+      sfx.overcharge();
+    }
+    if ((e.godGrow ?? 1) < 1) e.godGrow = Math.min(1, (e.godGrow ?? 0) + dt * 1.2);
+    // PHASE 3 at 25%: RAGE — the god takes no damage, only massive attacks
+    if (e.god && frac <= 0.25 && (e.godForm ?? 1) < 3) {
+      e.godForm = 3;
+      e.godRage = true;
+      e.godRageT = 12;
+      e.vx = 0;
+      e.vy = 0;
+      this.text(e.x, e.y - e.r - 34, this.t().godRage, '#ff2e55', 30);
+      this.ring(e.x, e.y, 360, '#ff2e55', 1, 8);
+      this.flash = 0.5;
+      this.flashColor = '#ff2e55';
+      this.shake(1);
+      music.setBoss(true);
+      sfx.overcharge();
+      tgHaptic('error');
+    }
+    if (e.godRage) {
+      e.godRageT = (e.godRageT ?? 0) - dt;
+      e.vx *= 1 - 5 * dt;
+      e.vy *= 1 - 5 * dt;
+      e.cd -= dt;
+      if (e.cd <= 0) {
+        e.cd = 1.05;
+        this.godMassive(e);
+      }
+      if ((e.godRageT ?? 0) <= 0) {
+        e.godRage = false;
+        this.text(e.x, e.y - e.r - 28, this.t().godVulnerable, '#7dffb2', 24);
+        this.ring(e.x, e.y, e.r * 2, '#7dffb2', 0.6, 5);
+      }
+      return;
+    }
+    // base kit — chase and cast, faster and wider once transformed
+    const dx = this.px - e.x;
+    const dy = this.py - e.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const f2 = (e.godForm ?? 1) >= 2;
+    const spd = e.speed * (f2 ? 1.15 : 1);
+    e.vx += ((dx / d) * spd - e.vx) * smooth(2.4, dt);
+    e.vy += ((dy / d) * spd - e.vy) * smooth(2.4, dt);
+    e.cd -= dt;
+    if (e.cd <= 0) {
+      e.cd = (f2 ? 0.8 : 1.15) * rand(1.25, 0.8);
+      this.godKit(e, f2);
+    }
+  }
+
+  /** Per-god signature kit — ground-covering, blink-punishing, lethal. */
+  private godKit(e: Enemy, f2: boolean) {
+    const aim = Math.atan2(this.py - e.y, this.px - e.x);
+    const big = f2 ? 1.35 : 1;
+    if (e.kind === 'stormfather') {
+      // Zeus-like: aimed trident bolts + (form2) a sky strike under the player
+      for (const off of [-0.24, 0, 0.24]) {
+        const a = aim + off;
+        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 300, vy: Math.sin(a) * 300, r: 11 * big, life: 5, t: 0 });
+      }
+      if (f2) {
+        this.zones.push({ x: this.px, y: this.py, r: 95 * big, t: 0, dur: 1.0, dmg: e.dmg * 1.2, owner: e.id, kind: 'burst' });
+        this.ring(this.px, this.py, 95 * big, '#ffe27a', 1.0, 3);
+      }
+      this.spark(e.x, e.y, 8, '#ffe27a', 260, 2.6);
+    } else if (e.kind === 'skyhunter') {
+      // Hermes-like dive: burst of speed trailing sparks, shockwave landing
+      e.vx = Math.cos(aim) * e.speed * 3.2;
+      e.vy = Math.sin(aim) * e.speed * 3.2;
+      for (let i = 0; i < 6; i++) {
+        const a = aim + Math.PI + rand(0.7, -0.7);
+        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 200, vy: Math.sin(a) * 200, r: 8, life: 2.2, t: 0 });
+      }
+      this.ring(e.x, e.y, 70 * big, '#7af5ff', 0.5, 4);
+      if (f2) this.zones.push({ x: e.x + Math.cos(aim) * 150, y: e.y + Math.sin(aim) * 150, r: 80, t: 0, dur: 1.4, dmg: e.dmg, owner: e.id, kind: 'field' });
+    } else if (e.kind === 'aegis') {
+      // Ares-like charge across the arena leaving a lightning trail
+      e.vx = Math.cos(aim) * e.speed * 2.6;
+      e.vy = Math.sin(aim) * e.speed * 2.6;
+      for (let i = 0; i < (f2 ? 5 : 3); i++) {
+        this.zones.push({ x: e.x + rand(40, -40), y: e.y + rand(40, -40), r: 46, t: 0, dur: 1.6, dmg: e.dmg * 0.8, owner: e.id, kind: 'field' });
+      }
+      this.projs.push({ x: e.x, y: e.y, vx: Math.cos(aim) * 340, vy: Math.sin(aim) * 340, r: 10, life: 4, t: 0 });
+      this.ring(e.x, e.y, 60 * big, '#ff9e64', 0.45, 4);
+    } else if (e.kind === 'gorgon') {
+      // Medusa-like spiral nova + lingering static field
+      const base = (e.mechA ?? 0) + 0.6;
+      e.mechA = base;
+      const n = f2 ? 14 : 10;
+      for (let i = 0; i < n; i++) {
+        const a = base + (i / n) * TAU;
+        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 230, vy: Math.sin(a) * 230, r: 9, life: 4.5, t: 0 });
+      }
+      if (f2) this.zones.push({ x: this.px, y: this.py, r: 85, t: 0, dur: 1.8, dmg: e.dmg * 0.9, owner: e.id, kind: 'field' });
+      this.ring(e.x, e.y, 80 * big, '#c77dff', 0.55, 4);
+    } else {
+      // Typhon-like ground slam + burning debris rain
+      const R = 150 * big;
+      this.ring(e.x, e.y, R, '#ff5c8a', 0.6, 7);
+      this.ring(e.x, e.y, R * 0.6, '#ffffff', 0.4, 4);
+      if (dist(e.x, e.y, this.px, this.py) < R) this.hurtPlayer(e.dmg, e.x, e.y);
+      this.shake(0.5);
+      for (let i = 0; i < (f2 ? 8 : 5); i++) {
+        const rx = clamp(this.px + rand(260, -260), 40, this.W - 40);
+        this.projs.push({ x: rx, y: -20, vx: rand(30, -30), vy: rand(300, 220), r: 12, life: 5, t: 0 });
+      }
+      this.zones.push({ x: e.x, y: e.y, r: R * 0.8, t: 0, dur: 1.1, dmg: e.dmg, owner: e.id, kind: 'burst' });
+    }
+  }
+
+  /** Rage window attacks — screen-wide, fearless, unblockable by damage. */
+  private godMassive(e: Enemy) {
+    const aim = Math.atan2(this.py - e.y, this.px - e.x);
+    this.shake(0.7);
+    sfx.throwSword();
+    if (e.kind === 'stormfather') {
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * TAU + e.t;
+        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 260, vy: Math.sin(a) * 260, r: 13, life: 5, t: 0 });
+      }
+      this.zones.push({ x: this.px, y: this.py, r: 150, t: 0, dur: 1.1, dmg: e.dmg * 1.5, owner: e.id, kind: 'burst' });
+      this.ring(this.px, this.py, 150, '#ffe27a', 1.1, 4);
+    } else if (e.kind === 'skyhunter') {
+      for (const a of [aim, aim + Math.PI / 2, aim - Math.PI / 2, aim + Math.PI]) {
+        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 380, vy: Math.sin(a) * 380, r: 12, life: 4, t: 0 });
+      }
+      e.vx = Math.cos(aim) * e.speed * 3.6;
+      e.vy = Math.sin(aim) * e.speed * 3.6;
+      this.ring(e.x, e.y, 120, '#7af5ff', 0.5, 5);
+    } else if (e.kind === 'aegis') {
+      e.vx = Math.cos(aim) * e.speed * 3.2;
+      e.vy = Math.sin(aim) * e.speed * 3.2;
+      this.ring(this.px, this.py, 200, '#ff9e64', 1.0, 6);
+      this.zones.push({ x: this.px, y: this.py, r: 200, t: 0, dur: 1.2, dmg: e.dmg * 1.3, owner: e.id, kind: 'burst' });
+      for (let i = 0; i < 4; i++) this.zones.push({ x: e.x + rand(90, -90), y: e.y + rand(90, -90), r: 60, t: 0, dur: 2, dmg: e.dmg, owner: e.id, kind: 'field' });
+    } else if (e.kind === 'gorgon') {
+      for (let round = 0; round < 2; round++) {
+        const base = (e.mechA ?? 0) + round * 0.35;
+        for (let i = 0; i < 14; i++) {
+          const a = base + (i / 14) * TAU;
+          this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * (240 + round * 70), vy: Math.sin(a) * (240 + round * 70), r: 11, life: 5, t: 0 });
+        }
+      }
+      e.mechA = (e.mechA ?? 0) + 0.7;
+      this.ring(e.x, e.y, 170, '#c77dff', 0.8, 6);
+    } else {
+      for (let st = 0; st < 3; st++) {
+        const R = 130 + st * 70;
+        this.ring(e.x, e.y, R, '#ff5c8a', 0.7 + st * 0.2, 6);
+        if (st === 0 && dist(e.x, e.y, this.px, this.py) < R) this.hurtPlayer(e.dmg * 1.4, e.x, e.y);
+        this.zones.push({ x: e.x, y: e.y, r: R, t: 0, dur: 0.7 + st * 0.35, dmg: e.dmg * 1.2, owner: e.id, kind: 'burst' });
+      }
+      for (let i = 0; i < 10; i++) {
+        const rx = clamp(this.px + rand(300, -300), 40, this.W - 40);
+        this.projs.push({ x: rx, y: -20, vx: rand(30, -30), vy: rand(320, 240), r: 13, life: 5, t: 0 });
+      }
+      this.shake(0.9);
+    }
   }
 
   private updateWaves(dt: number) {

@@ -1,6 +1,6 @@
 import { clamp, lerp, TAU } from './core';
 import { drawShuriken } from './axe-path';
-import { isBoss, type Enemy, type Game, type PropKind } from './engine';
+import { isBoss, isElite, type Enemy, type Game, type PropKind } from './engine';
 import type { Input } from './input';
 import { STR, type Lang } from './i18n';
 import { HERO_SKINS, MAP_SKINS, rushBladeById, SWORD_SKINS, type HeroSkin, type MapSkin, type SwordSkin } from './skins';
@@ -1544,7 +1544,17 @@ export class Renderer {
 
     const flash = e.hitFlash;
     const ms = this.mapSkin;
-    const accent = isBoss(e.kind) && e.app
+    const accent = isElite(e.kind)
+      ? e.kind === 'stormfather'
+        ? '#ffe27a'
+        : e.kind === 'skyhunter'
+          ? '#7af5ff'
+          : e.kind === 'aegis'
+            ? '#ff9e64'
+            : e.kind === 'gorgon'
+              ? '#c77dff'
+              : '#ff5c8a'
+      : isBoss(e.kind) && e.app
       ? e.app.accent
       : ms.id !== 'storm'
         ? ms.enemyAccent
@@ -1562,7 +1572,167 @@ export class Renderer {
                     ? '#ffd166'
                     : '#ff4d6d';
 
-    if (e.kind === 'wisp' || e.kind === 'weaver') {
+    if (isElite(e.kind)) {
+      // ── storm gods: towering luminous figures, crown of bolts, distinct
+      //    silhouettes — they never look like the regular roster ──
+      const f = e.godForm ?? 1;
+      const grow = 1 + 0.32 * (e.godGrow ?? (f >= 2 ? 1 : 0));
+      const rageCol = e.godRage ? '#ff2e55' : null;
+      const line = rageCol ?? accent;
+      const godFill = flash > 0.1 ? '#ffffff' : ms.enemyBody;
+      ctx.save();
+      ctx.scale(grow, grow);
+      ctx.globalCompositeOperation = 'lighter';
+      this.blob(0, -e.r * 0.2, e.r * (e.godRage ? 3.1 : 2.4), rageCol ?? accent, e.godRage ? 0.5 : 0.3);
+      ctx.globalCompositeOperation = 'source-over';
+      if (e.kind === 'skyhunter') {
+        // winged hunter — swept wings around a pointed core
+        ctx.fillStyle = godFill;
+        ctx.strokeStyle = line;
+        ctx.lineWidth = 2.6;
+        for (const sx of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(0, -e.r * 1.25);
+          ctx.quadraticCurveTo(sx * e.r * 1.7, -e.r * 0.4, sx * e.r * 1.15, e.r * 0.9);
+          ctx.quadraticCurveTo(sx * e.r * 0.5, e.r * 0.35, 0, e.r * 0.5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.moveTo(0, -e.r * 1.4);
+        ctx.lineTo(e.r * 0.5, e.r * 0.7);
+        ctx.lineTo(0, e.r * 1.05);
+        ctx.lineTo(-e.r * 0.5, e.r * 0.7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (e.kind === 'aegis') {
+        // shield champion — round hoplon, rim studs, horsehair crest
+        ctx.fillStyle = godFill;
+        ctx.strokeStyle = line;
+        ctx.lineWidth = 3.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, e.r, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, e.r * 0.62, 0, TAU);
+        ctx.stroke();
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * TAU;
+          ctx.beginPath();
+          ctx.arc(Math.cos(a) * e.r * 0.81, Math.sin(a) * e.r * 0.81, e.r * 0.08, 0, TAU);
+          ctx.fillStyle = line;
+          ctx.fill();
+        }
+        ctx.strokeStyle = line;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, -e.r);
+        ctx.quadraticCurveTo(e.r * 0.35, -e.r * 1.7, -e.r * 0.1, -e.r * 1.9);
+        ctx.stroke();
+      } else if (e.kind === 'gorgon') {
+        // serpent coils with a crowned head
+        ctx.strokeStyle = line;
+        ctx.lineWidth = Math.max(4, e.r * 0.3);
+        ctx.lineCap = 'round';
+        for (let i = 0; i < 3; i++) {
+          ctx.beginPath();
+          ctx.arc(0, e.r * 0.25, e.r * (0.85 - i * 0.22), Math.PI * 0.15, Math.PI * 0.85);
+          ctx.stroke();
+        }
+        ctx.fillStyle = godFill;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.ellipse(0, -e.r * 0.55, e.r * 0.55, e.r * 0.62, 0, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+        for (let i = 0; i < 5; i++) {
+          const a = -Math.PI / 2 + (i - 2) * 0.5;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * e.r * 0.4, -e.r * 0.95 + Math.sin(a) * 0.2 * e.r);
+          ctx.lineTo(Math.cos(a) * e.r * 0.85, -e.r * 1.45 + Math.sin(a) * 0.3 * e.r);
+          ctx.stroke();
+        }
+      } else if (e.kind === 'typhon') {
+        // horned titan — massive shoulders + curling horns
+        ctx.fillStyle = godFill;
+        ctx.strokeStyle = line;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(-e.r * 1.05, e.r * 0.9);
+        ctx.quadraticCurveTo(-e.r * 1.2, -e.r * 0.5, -e.r * 0.45, -e.r * 0.95);
+        ctx.quadraticCurveTo(0, -e.r * 1.25, e.r * 0.45, -e.r * 0.95);
+        ctx.quadraticCurveTo(e.r * 1.2, -e.r * 0.5, e.r * 1.05, e.r * 0.9);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        for (const sx of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(sx * e.r * 0.5, -e.r * 0.9);
+          ctx.quadraticCurveTo(sx * e.r * 1.3, -e.r * 1.5, sx * e.r * 0.95, -e.r * 2.1);
+          ctx.quadraticCurveTo(sx * e.r * 0.8, -e.r * 1.5, sx * e.r * 0.2, -e.r * 1.25);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+      } else {
+        // stormfather — tall robes, staff of lightning, crown of bolts
+        ctx.fillStyle = godFill;
+        ctx.strokeStyle = line;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, -e.r * 1.35);
+        ctx.quadraticCurveTo(e.r * 0.95, -e.r * 0.1, e.r * 0.6, e.r * 1.15);
+        ctx.lineTo(-e.r * 0.6, e.r * 1.15);
+        ctx.quadraticCurveTo(-e.r * 0.95, -e.r * 0.1, 0, -e.r * 1.35);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(e.r * 0.75, e.r * 1.0);
+        ctx.lineTo(e.r * 0.95, -e.r * 1.5);
+        ctx.stroke();
+        ctx.fillStyle = line;
+        ctx.beginPath();
+        ctx.arc(e.r * 0.97, -e.r * 1.62, e.r * 0.2, 0, TAU);
+        ctx.fill();
+        for (let i = 0; i < 3; i++) {
+          const x = (i - 1) * e.r * 0.4;
+          ctx.beginPath();
+          ctx.moveTo(x, -e.r * 1.1);
+          ctx.lineTo(x + (i - 1) * 4, -e.r * 1.75);
+          ctx.stroke();
+        }
+      }
+      // eyes — burn red through the rage
+      ctx.fillStyle = rageCol ?? '#ffffff';
+      for (const sx of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(sx * e.r * 0.24, -e.r * 0.5, e.r * 0.13, e.r * 0.085, 0, 0, TAU);
+        ctx.fill();
+      }
+      // transformed gods orbit bolts — four through the rage
+      if (f >= 2) {
+        const n = f >= 3 ? 4 : 2;
+        ctx.strokeStyle = line;
+        ctx.lineWidth = 2.2;
+        for (let i = 0; i < n; i++) {
+          const a = time * 2.6 + (i * TAU) / n;
+          const ox = Math.cos(a) * e.r * 1.55;
+          const oy = Math.sin(a) * e.r * 0.75 - e.r * 0.2;
+          ctx.beginPath();
+          ctx.moveTo(ox - 7, oy - 7);
+          ctx.lineTo(ox + 1, oy - 2);
+          ctx.lineTo(ox - 4, oy + 2);
+          ctx.lineTo(ox + 5, oy + 8);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    } else if (e.kind === 'wisp' || e.kind === 'weaver') {
       ctx.globalCompositeOperation = 'lighter';
       this.blob(0, 0, e.r * 2.4, ms.enemyGlow, 0.45 + (e.state === 'wind' ? 0.3 : 0));
       ctx.globalCompositeOperation = 'source-over';
@@ -2761,6 +2931,41 @@ export class Renderer {
       ctx.lineTo(W, y);
     }
     ctx.stroke();
+
+    // ---- Cloud arena: drifting neon puffs + lightning paths over the floor
+    if (ms.id === 'clouds') {
+      for (let i = 0; i < 14; i++) {
+        const hx = hash(i * 3 + 1) * W;
+        const hy = hash(i * 3 + 2) * H;
+        const hr = 60 + hash(i * 3 + 3) * 120;
+        const drift = Math.sin(t * 0.4 + i) * 8;
+        ctx.beginPath();
+        ctx.ellipse(hx + drift, hy, hr, hr * 0.55, 0, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(200,190,255,${(0.05 + hash(i) * 0.05).toFixed(3)})`;
+        ctx.fill();
+        ctx.strokeStyle = `rgba(179,136,255,${(0.1 + hash(i + 7) * 0.12).toFixed(3)})`;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+      for (let b = 0; b < 3; b++) {
+        const flick = 0.35 + 0.65 * Math.abs(Math.sin(t * (1.4 + b * 0.5) + b * 2.1));
+        let lx = hash(b + 40) * W;
+        let ly = -10;
+        ctx.beginPath();
+        ctx.moveTo(lx, ly);
+        for (let sgi = 0; sgi < 9; sgi++) {
+          lx += (hash(b * 17 + sgi) - 0.5) * 140;
+          ly += H / 9;
+          ctx.lineTo(lx, ly);
+        }
+        ctx.strokeStyle = `rgba(125,255,178,${(0.22 * flick).toFixed(3)})`;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(255,255,255,${(0.4 * flick).toFixed(3)})`;
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
+    }
 
     // ---- Flame Ground pools (blessing): ember rings that fade out
     for (const sc of game.scorches) {

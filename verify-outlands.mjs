@@ -35,7 +35,7 @@ globalThis.fetch = async () => { throw new TypeError('network down'); };
 
 const outDir = mkdtempSync(path.join(tmpdir(), 'sb-verify-outlands-'));
 await build({
-  entryPoints: ['src/game/engine.ts', 'src/game/skins.ts'],
+  entryPoints: ['src/game/engine.ts', 'src/game/skins.ts', 'src/game/audio.ts'],
   bundle: true,
   format: 'esm',
   platform: 'neutral',
@@ -45,6 +45,7 @@ await build({
 });
 const eng = await import(path.join(outDir, 'engine.mjs'));
 const skins = await import(path.join(outDir, 'skins.mjs'));
+const { music } = await import(path.join(outDir, 'audio.mjs'));
 const swordCost = (id) => skins.SWORD_SKINS.find((x) => x.id === id)?.cost ?? Infinity;
 
 let passed = 0;
@@ -171,17 +172,24 @@ t('spawns ring mobs within 10s', () => {
     assert.ok(!String(e.kind).startsWith('boss_'), 'no bosses early');
   }
 });
-t('each map adds one enemy type — map 1 spawns minions only', () => {
+t('map rules: minions until 3, the five gods from 3, nothing small from 4', () => {
   const g = freshOutlands();
   assert.deepStrictEqual(g.survPool(0), ['snapper', 'hound'], 'map 1 = minions only');
   g.mapTier = 2;
   assert.deepStrictEqual(g.survPool(0), ['snapper', 'hound', 'wisp'], 'map 2 adds wisp');
   g.mapTier = 3;
-  assert.ok(g.survPool(0).includes('phantom'), 'map 3 adds phantom');
+  const m3 = g.survPool(0);
+  assert.ok(m3.includes('stormfather') && m3.includes('typhon'), 'map 3 spawns the five gods as elites');
+  assert.ok(m3.includes('brute') && m3.includes('phantom'), 'map 3 brings the big guys');
+  assert.ok(m3.includes('snapper'), 'map 3 still has minions');
+  g.mapTier = 4;
+  const m4 = g.survPool(0);
+  assert.ok(!m4.includes('snapper') && !m4.includes('hound') && !m4.includes('wisp'), 'map 4: no small miners');
+  assert.ok(m4.includes('brute') && m4.includes('gorgon'), 'map 4: only big guys + gods');
+  g.defeatedGods = ['stormfather'];
+  assert.ok(g.survPool(0).includes('stormfather'), 'beaten gods walk the next map as normal enemies');
   g.mapTier = 7;
-  const all = g.survPool(0);
-  assert.strictEqual(all.length, 8, 'map 7 unlocks everything');
-  assert.ok(all.includes('apex') && all.includes('goliath'));
+  assert.ok(g.survPool(0).includes('goliath'), 'heavies keep unlocking with the maps');
   g.mapTier = 4;
   assert.deepStrictEqual(g.survPool(9), g.survPool(0), 'time never exceeds the map unlock');
 });
@@ -1062,6 +1070,99 @@ t('maxed blessings never appear — and an all-maxed chest becomes a supply cach
   const o2 = g2.pickChestOptions('buff');
   assert.strictEqual(o2.length, 3, `three live choices, got ${JSON.stringify(o2)}`);
   assert.ok(!o2.includes('atkSpd') && !o2.includes('crit'), 'maxed stacks excluded');
+});
+
+/* ───────────────── 12. round-9: cloud arena + storm gods ───────────────── */
+console.log('cloud arena + storm gods:');
+t('outlands HP ramps aggressively with the map', () => {
+  const a = freshOutlands();
+  a.mapTier = 1;
+  a.spawnEnemy('brute', 100, 100);
+  const hp1 = a.enemies[0].maxHp;
+  const b = freshOutlands();
+  b.mapTier = 5;
+  b.spawnEnemy('brute', 100, 100);
+  const hp5 = b.enemies[0].maxHp;
+  assert.ok(hp5 >= hp1 * 2.5, `map5 brute hp ${hp5} must dwarf map1 ${hp1}`);
+});
+
+t('every 3rd map opens the cloud arena — duel first, then the map', () => {
+  const g = freshOutlands();
+  g.mapTier = 2;
+  g.px = 500;
+  g.py = 400;
+  fillKillBar(g); // arms + guardian on map 2
+  g.killEnemy(g.enemies.find((e) => e.id === g.portalGuardId));
+  step(g, 1);
+  assert.strictEqual(g.portalPrompt, 'enter', 'guardian down → enter prompt');
+  assert.ok(g.tryPortalInteract(), 'step through');
+  assert.strictEqual(g.mapTier, 3, 'arrived on map 3');
+  assert.ok(g.arena, 'cloud arena engaged');
+  assert.strictEqual(g.mapSkin.id, 'clouds', 'neon sky skin');
+  const god = g.enemies.find((e) => e.god);
+  assert.ok(god, 'a storm god awaits');
+  assert.strictEqual(god.kind, 'stormfather', 'map 3 = Stormfather');
+  assert.strictEqual(g.chests.length, 0, 'no chests until the god falls');
+  assert.ok(!g.portal, 'no exit until the god falls');
+  const before = g.enemies.length;
+  step(g, 120); // 2s of duel
+  assert.strictEqual(g.enemies.length, before, 'no horde spawns during the duel');
+  g.killEnemy(g.enemies.find((e) => e.god));
+  assert.ok(!g.arena, 'arena released');
+  assert.ok(g.chests.length > 0, 'chests laid out for the map');
+  assert.ok(g.portal, 'the exit appears after the duel');
+  assert.deepStrictEqual(g.defeatedGods, ['stormfather'], 'the fallen god is remembered');
+  g.mapTier = 4;
+  const pool = g.survPool(0);
+  assert.ok(pool.includes('stormfather'), 'risen god walks map 4');
+  assert.ok(!pool.includes('snapper'), 'map 4 has no small fry');
+});
+
+t('arena god: transform at 50%, invulnerable rage at 25%, then vulnerable', () => {
+  const g = freshOutlands();
+  const god = g.spawnGod('typhon');
+  assert.strictEqual(god.god, true, 'duel god flagged');
+  assert.strictEqual(god.godForm ?? 1, 1, 'base form at full health');
+  step(g, 2);
+  assert.strictEqual(god.godForm ?? 1, 1, 'still base above half');
+  god.hp = Math.floor(god.maxHp * 0.5) - 1;
+  step(g, 2);
+  assert.strictEqual(god.godForm, 2, 'transformed at 50%');
+  assert.ok((god.godGrow ?? 1) <= 1, 'growth animates — no teleport-swap');
+  god.hp = Math.floor(god.maxHp * 0.25) - 1;
+  step(g, 2);
+  assert.strictEqual(god.godRage, true, 'rage opens at 25%');
+  assert.strictEqual(god.godForm, 3, 'third phase flagged');
+  const hp = god.hp;
+  g.hurtEnemy(god, 99999, g.px, g.py, 0, false, true);
+  assert.strictEqual(god.hp, hp, 'NO damage lands during the rage');
+  god.godRageT = 0.01;
+  step(g, 2);
+  assert.strictEqual(god.godRage, false, 'rage expires after its window');
+  g.hurtEnemy(god, 50, g.px, g.py, 0, false, true);
+  assert.ok(god.hp < hp, 'damage lands once the rage breaks');
+});
+
+t('map15 god falls → the campaign ends and the world freezes', () => {
+  const g = freshOutlands();
+  let won = 0;
+  g.onOutlandsWin = () => { won++; };
+  g.mapTier = 15;
+  const god = g.spawnGod('typhon');
+  g.killEnemy(god);
+  assert.strictEqual(won, 1, 'victory hook fired once');
+  assert.strictEqual(g.outlandsWon, true, 'campaign marked won');
+  assert.strictEqual(g.defeatedGods.filter((k) => k === 'typhon').length, 1, 'single remembrance');
+  const t0 = g.runT;
+  step(g, 60);
+  assert.strictEqual(g.runT, t0, 'the world freezes behind the victory screen');
+});
+
+t('score cue mutes the music-bus pickup sting', () => {
+  music.setCues(['score']);
+  assert.strictEqual(music.action('pickup'), true, 'muted: action reports played, no sfx fallback');
+  music.setCues([]);
+  assert.strictEqual(music.action('pickup'), false, 'classic mode falls back to the sfx twin');
 });
 
 rmSync(outDir, { recursive: true, force: true });

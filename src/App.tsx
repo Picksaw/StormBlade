@@ -5,7 +5,7 @@ import { Input } from './game/input';
 import { music, sfx } from './game/audio';
 import { clamp, loadScores, mergeBoards, persistScores, saveScore, type HighScore } from './game/core';
 import { isTelegram, tgBackButton, tgInit, tgLoadScores, tgSaveScores, tgUserName } from './game/telegram';
-import { altGemCostOf, coinCostOf, gemPriceOf, heroById, mapById, swordById, swordPowerOf } from './game/skins';
+import { altGemCostOf, coinCostOf, gemPriceOf, heroById, mapById, swordById, swordPowerOf, HERO_SKINS, SWORD_SKINS, MAP_SKINS } from './game/skins';
 import {
   coinsForScore,
   fetchGlobalScores,
@@ -32,6 +32,7 @@ import {
   HudLayer,
   PauseScreen,
   SettingsScreen,
+  OutlandsVictory,
 } from './components/Ui';
 import { GuideScreen, StartScreen } from './components/Menu';
 import {
@@ -186,6 +187,7 @@ export default function App() {
     return s;
   });
   const [showSettings, setShowSettings] = useState(false);
+  const [outlandsWin, setOutlandsWin] = useState<{ gems: number; coins: number; item: string | null } | null>(null);
   const applyVolRef = useRef<() => void>(() => {});
   const settingsRef = useRef<UserSettings>(settings);
   const [isTouch, setIsTouch] = useState(false);
@@ -742,6 +744,27 @@ export default function App() {
     game.onBladeChange = () => {
       /* blade visuals read straight from game.rushBlade each frame */
     };
+    // Outlands campaign conquered (map-15 god fallen) — pay out and celebrate
+    game.onOutlandsWin = () => {
+      const GEMS = 75;
+      const COINS = 3000;
+      const p = profileRef.current;
+      // the ascension box: one random unowned item from the whole collection
+      const candidates: { kind: 'hero' | 'sword' | 'map'; id: string; label: string }[] = [];
+      for (const h of HERO_SKINS) if (!p.ownedHeroes.includes(h.id)) candidates.push({ kind: 'hero', id: h.id, label: h.name });
+      for (const b of SWORD_SKINS) if (!p.ownedSwords.includes(b.id)) candidates.push({ kind: 'sword', id: b.id, label: b.name });
+      for (const m of MAP_SKINS) if (!p.ownedMaps.includes(m.id)) candidates.push({ kind: 'map', id: m.id, label: m.name });
+      const reward = candidates.length ? candidates[Math.floor(Math.random() * candidates.length)] : null;
+      updateProfile((prev) => ({
+        ...prev,
+        coins: prev.coins + COINS,
+        gems: (prev.gems || 0) + GEMS + (reward ? 0 : 250),
+        ownedHeroes: reward?.kind === 'hero' ? [...prev.ownedHeroes, reward.id] : prev.ownedHeroes,
+        ownedSwords: reward?.kind === 'sword' ? [...prev.ownedSwords, reward.id] : prev.ownedSwords,
+        ownedMaps: reward?.kind === 'map' ? [...prev.ownedMaps, reward.id] : prev.ownedMaps,
+      }));
+      setOutlandsWin({ gems: GEMS + (reward ? 0 : 250), coins: COINS, item: reward?.label ?? null });
+    };
     game.onHud = (h) => {
       setHud(h);
       // Outlands chest blades override the equipped skin for the run only
@@ -1205,6 +1228,18 @@ export default function App() {
             </div>
           )}
         </>
+      )}
+
+      {/* Outlands victory — the campaign's final reward screen */}
+      {outlandsWin && (
+        <OutlandsVictory
+          win={outlandsWin}
+          lang={lang}
+          onContinue={() => {
+            setOutlandsWin(null);
+            goMenu();
+          }}
+        />
       )}
 
       {/* Settings — reachable from the menu gear and the pause menu */}

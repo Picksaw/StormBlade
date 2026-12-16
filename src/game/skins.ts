@@ -275,6 +275,30 @@ export interface MapSkin {
 
 export const MAP_SKINS: MapSkin[] = [
   {
+    // the storm gods' realm — never sold, entered only from the portal
+    id: 'clouds',
+    name: 'Cloud Arena',
+    cost: 0,
+    tag: 'NEON SKY',
+    bg0: '#0a0618',
+    floorCenter: '#241a4e',
+    floorMid: '#160f38',
+    floorEdge: '#0b0722',
+    grid: 'rgba(179,136,255,0.16)',
+    gridHot: 'rgba(125,255,178,0.26)',
+    cracks: 'rgba(255,126,214,0.16)',
+    rings: 'rgba(179,136,255,0.14)',
+    borderOuter: 'rgba(179,136,255,0.75)',
+    borderInner: 'rgba(125,255,178,0.35)',
+    enemyAccent: '#ff7ed6',
+    enemyBody: '#170b2a',
+    enemyEye: '#ffe27a',
+    enemyGlow: '#b388ff',
+    ringColor: '#ff7ed6',
+    chunkColor: '#241547',
+    sparkColor: '#7dffb2',
+  },
+  {
     id: 'storm',
     name: 'Storm Arena',
     cost: 0,
