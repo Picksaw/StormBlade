@@ -696,6 +696,22 @@ export class MusicEngine {
     applyLevels();
   }
 
+  /** Cues switched off in Advanced Audio (settings). 'music' gates the bed. */
+  private cueOff = new Set<string>();
+  setCues(off: string[]) {
+    const wasBed = !this.cueOff.has('music');
+    this.cueOff = new Set(off);
+    const bedOn = !this.cueOff.has('music');
+    if (wasBed !== bedOn) {
+      if (!bedOn) this.teardownAmb();
+      const b = this.bus();
+      if (b && this.inst) {
+        this.applyLayers(b.ctx.currentTime);
+        if (bedOn) this.styleCrackleT = b.ctx.currentTime + 0.3;
+      }
+    }
+  }
+
   setIntensity(k: number) {
     const v = Math.max(0, Math.min(1, k));
     if (Math.abs(v - this.intensity) < 0.02) return;
@@ -878,7 +894,8 @@ export class MusicEngine {
     for (const id of ALL_LAYERS) {
       const g = this.inst.layers[id];
       if (!g) continue;
-      g.gain.setTargetAtTime(this.layerMask(id, def), t, tc);
+      const bed = this.cueOff.has('music') ? 0 : 1;
+      g.gain.setTargetAtTime(this.layerMask(id, def) * bed, t, tc);
     }
   }
 
@@ -915,13 +932,13 @@ export class MusicEngine {
       this.phaseNextT += PHASE_SECONDS;
     }
     // vinyl dust — the lofi glue under every preference
-    if (this.styleCrackleT > 0 && this.styleCrackleT < horizon && this.inst) {
+    if (!this.cueOff.has('music') && this.styleCrackleT > 0 && this.styleCrackleT < horizon && this.inst) {
       const ct = Math.max(this.styleCrackleT, ctx.currentTime + 0.01);
       this.vinylTick(ctx, this.inst.out, ct);
       this.styleCrackleT =
         ct + (this.style === 'metal' ? rand(0.9, 2.2) : this.style === 'phonk' ? rand(0.5, 1.4) : rand(0.35, 1.1));
     }
-    this.tickAmb(ctx, horizon);
+    if (!this.cueOff.has('music')) this.tickAmb(ctx, horizon); else this.teardownAmb();
   }
 
   private scheduleStep(ctx: AudioContext, inst: Live, t: number) {
@@ -1899,6 +1916,7 @@ export class MusicEngine {
     kind: 'throw' | 'slash' | 'blink' | 'hit' | 'kill' | 'combo' | 'chest' | 'boss' | 'portal' | 'death' | 'pickup',
     level?: number,
   ): boolean {
+    if (this.cueOff.has(kind)) return true; // muted: nothing plays, no fallback
     if (!this.exp) return false;
     const b = this.bus();
     if (!b || !this.inst || this.stopped || this.paused) return false;

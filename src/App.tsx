@@ -73,6 +73,8 @@ export type UserSettings = {
   camSmooth: number;    // 0 = hard-follow camera, 1 = eased teleports
   audioSystem: 'classic' | 'experimental'; // classic = the shipped engine (default)
   musicStyle: 'hiphop' | 'jazz' | 'metal' | 'phonk'; // genre preference mixed over the lofi base
+  /** Advanced Audio: per-cue switches — absent cue = on (score ships off). */
+  cues?: Record<string, boolean>;
 };
 const SETTINGS_KEY = 'stormblade.settings.v1';
 const DEFAULT_SETTINGS: UserSettings = {
@@ -86,6 +88,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   camSmooth: 0.5,
   audioSystem: 'classic',
   musicStyle: 'hiphop',
+  cues: { score: false },
 };
 function loadSettings(): UserSettings {
   try {
@@ -106,6 +109,7 @@ function loadSettings(): UserSettings {
         parsed.musicStyle === 'jazz' || parsed.musicStyle === 'metal' || parsed.musicStyle === 'phonk'
           ? parsed.musicStyle
           : 'hiphop',
+      cues: { score: false, ...(parsed.cues && typeof parsed.cues === 'object' ? parsed.cues : {}) },
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -588,6 +592,17 @@ export default function App() {
     sfx.setStyle(settings.musicStyle);
   }, [settings.musicStyle]);
 
+  // Advanced Audio cue switches — a muted cue silences both the musical sting
+  // and its classic sfx twin (score ships off, everything else on)
+  useEffect(() => {
+    const cues = settings.cues ?? { score: false };
+    const off = Object.entries(cues)
+      .filter(([, on]) => !on)
+      .map(([k]) => k);
+    sfx.setCues(off);
+    music.setCues(off);
+  }, [settings.cues]);
+
   // the main menu carries its own theme from the moment the page wakes
   useEffect(() => {
     music.start('menu');
@@ -880,6 +895,8 @@ export default function App() {
           const sec = input.consumeSecondary();
           if (pri) game.blink();
           if (sec) game.slash();
+          if (input.consumePortal()) game.tryPortalInteract();
+          input.setPortalVisible(!!game.portalPrompt);
           acc += dt * game.timeScale;
           let iter = 0;
           while (acc >= STEP && iter < 5) {
@@ -972,6 +989,10 @@ export default function App() {
         }
       }
       if (k === 'm') toggleMute();
+      if (k === 'e' && phaseRef.current === 'playing') {
+        e.preventDefault();
+        gameRef.current?.tryPortalInteract();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

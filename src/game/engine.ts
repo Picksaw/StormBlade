@@ -366,7 +366,9 @@ export interface Hud {
   bladeId?: string;
   /** Outlands minimap: world size + normalized-interest blips. */
   /** Off-screen teleport bar — kill progress while the portal is out of view. */
-  portalBar?: { kills: number; need: number; open: boolean; boss: boolean };
+  portalBar?: { kills: number; need: number; open: boolean; boss: boolean; started?: boolean };
+  /** Near-portal interaction prompt — shows the teleport button while set. */
+  portalPrompt?: 'start' | 'enter';
   map?: {
     w: number;
     h: number;
@@ -386,10 +388,18 @@ interface Chest {
 
 /** Stack ceilings per blessing — shared by the picker and the applier. */
 const BUFF_CAPS: Record<string, number> = {
-  atkSpd: 10, twin: 8, venom: 10, siphon: 8, rift: 8, swiftness: 8, might: 8, fortitude: 6,
+  atkSpd: 10, twin: 8, venom: 10, siphon: 4, rift: 8, swiftness: 8, might: 8, fortitude: 6,
   aura: 8, flameGround: 8, armor: 10, throwSpeed: 8, returnThrow: 8, thorns: 8,
   crit: 8, chain: 8, bounty: 8, reach: 8,
 };
+
+/** Blessings measured in percent: one full stack = PCT_V% of the effect. */
+const PCT_V: Record<string, number> = {
+  bounty: 25, crit: 7, might: 15, armor: 8, swiftness: 8, thorns: 30, chain: 30, siphon: 25,
+};
+const PCT_BUFFS = new Set(Object.keys(PCT_V));
+/** Chest tier grant for %-blessings — one fractional stack: I = 20%, II = 60%, III = 100%. */
+const PCT_GRANT = [0.2, 0.6, 1];
 
 /** Decorative + structural map features generated per run/map tier. */
 export type PropKind = 'obelisk' | 'arch' | 'column' | 'spire' | 'crystal' | 'antenna' | 'sign' | 'crater' | 'debris';
@@ -671,6 +681,10 @@ export class Game {
   portalKills = 0;
   portalOpen = false;
   portalGuardScaled = false;
+  /** The guardian fight was armed by the player (never auto-spawned). */
+  portalBossStarted = false;
+  /** Near-portal prompt: 'start' arms the guardian, 'enter' steps into the next map. */
+  portalPrompt: 'start' | 'enter' | null = null;
   mapProps: MapProp[] = [];
   bladeId = '';
   siphonTextT = 0;
@@ -814,6 +828,8 @@ export class Game {
     this.portalKills = 0;
     this.portalOpen = false;
     this.portalGuardScaled = false;
+    this.portalBossStarted = false;
+    this.portalPrompt = null;
     this.bladeId = '';
     this.mapProps = [];
     if (this.mode === 'word') {
@@ -982,8 +998,15 @@ export class Game {
       bladeId: this.bladeId || undefined,
       portalBar:
         portalOffView && this.portal
-          ? { kills: this.portalKills, need: this.portalKillsNeed(), open: this.portalOpen, boss: portalBossAlive }
+          ? {
+              kills: this.portalKills,
+              need: this.portalKillsNeed(),
+              open: this.portalOpen,
+              boss: portalBossAlive,
+              started: this.portalBossStarted,
+            }
           : undefined,
+      portalPrompt: this.portalPrompt ?? undefined,
       map:
         this.mode === 'outlands'
           ? {
@@ -1341,11 +1364,11 @@ export class Game {
    * Sole HP-reduction path for side effects (DoT ticks, smite, aura, lava…).
    * Respects protected sequences and performs the kill check itself.
    */
-  private rawDamage(e: Enemy, dmg: number): boolean {
+  private rawDamage(e: Enemy, dmg: number, passive = false): boolean {
     if (e.hp <= 0 || e.hidden) return false;
     if (this.protectedBoss(e)) return false;
     e.hp -= dmg;
-    if (e.hp <= 0) this.killEnemy(e);
+    if (e.hp <= 0) this.killEnemy(e, passive);
     return true;
   }
 
@@ -1381,7 +1404,7 @@ export class Game {
     }
   }
 
-  hurtEnemy(e: Enemy, dmg: number, fromX: number, fromY: number, kb: number, big = false) {
+  hurtEnemy(e: Enemy, dmg: number, fromX: number, fromY: number, kb: number, big = false, sword = false) {
     if (e.hp <= 0 || e.hidden) return;
     if (this.protectedBoss(e)) {
       // a rejected attack is exactly what defensive bosses want
@@ -1416,10 +1439,11 @@ export class Game {
       }
     }
     if (this.mode === 'outlands' && final > 0) {
-      // Siphon blessing: steal a real slice of every hit, with feedback
+      // Life steal: flat per hit —100% (=4 stacks) heals20 per BLADE hit,
+      //10 per any other damage (half the steal away from the sword)
       const siph = this.buffs.siphon ?? 0;
       if (siph > 0) {
-        const heal = final * 0.08 * siph;
+        const heal = (sword ? 5 : 2.5) * siph;
         this.hp = Math.min(this.maxHp, this.hp + heal);
         this.motes(e.x, e.y, 2, '#7dffb2', 60, 5);
         if (heal >= 1 && this.siphonTextT <= 0) {
@@ -1445,7 +1469,7 @@ export class Game {
     }
   }
 
-  killEnemy(e: Enemy) {
+  killEnemy(e: Enemy, passive = false) {
     e.hp = 0;
     // Outlands: every fall feeds the exit's kill bar
     if (this.mode === 'outlands' && this.portal && !this.portalOpen) {
@@ -1480,7 +1504,10 @@ export class Game {
     if (this.mode === 'outlands') {
       // Outlands bounty: credits open the chests (scales with map tier)
       const base = isBoss(e.kind) ? 60 : e.kind === 'brute' || e.kind === 'goliath' || e.kind === 'apex' ? 7 : 3;
-      const bounty = Math.round(base * (1 + 0.25 * (this.mapTier - 1)) * (1 + 0.25 * (this.buffs.bounty ?? 0)));
+      // active kills fund the chests; aura/scorch kills only trickle (no AFK wallet)
+      const bounty = Math.round(
+        base * (1 + 0.1 * (this.mapTier - 1)) * (1 + 0.25 * (this.buffs.bounty ?? 0)) * (passive ? 0.25 : 1),
+      );
       this.credits += bounty;
       this.text(e.x, e.y - e.r - 18, `+${bounty}`, '#ffd166', 14);
       const siph = this.buffs.siphon ?? 0;
@@ -2282,7 +2309,7 @@ export class Game {
           diff = Math.abs(diff);
           if (diff < 1.15) {
             this.slashHits.add(e.id);
-            this.hurtEnemy(e, this.dmg(2 + (this.overcharge > 0 ? 1 : 0)), this.px, this.py, 300);
+            this.hurtEnemy(e, this.dmg(2 + (this.overcharge > 0 ? 1 : 0)), this.px, this.py, 300, false, true);
             this.spark(e.x, e.y, 5, '#ffffff', 260, 2.4);
           }
         }
@@ -2390,7 +2417,7 @@ export class Game {
           s.hits.add(e.id);
           // throwing the sword THROUGH an open counter window = double damage
           const counter = isBoss(e.kind) && (e.counterT ?? 0) > 0;
-          this.hurtEnemy(e, this.dmg((3 + (this.overcharge > 0 ? 2 : 0)) * (counter ? 2 : 1)), px, py, 170, true);
+          this.hurtEnemy(e, this.dmg((3 + (this.overcharge > 0 ? 2 : 0)) * (counter ? 2 : 1)), px, py, 170, true, true);
           if (counter) {
             e.counterT = 0;
             e.mechT = 0; // teleport handler wraps up into the retreat
@@ -2444,7 +2471,7 @@ export class Game {
         if (e.hp <= 0 || s.hits.has(e.id)) continue;
         if (segDist(e.x, e.y, px, py, s.x, s.y) < e.r + 16) {
           s.hits.add(e.id);
-          this.hurtEnemy(e, this.dmg(2 + (this.overcharge > 0 ? 1 : 0)), px, py, 150);
+          this.hurtEnemy(e, this.dmg(2 + (this.overcharge > 0 ? 1 : 0)), px, py, 150, false, true);
         }
       }
       if (d < this.pr + 14) {
@@ -2474,7 +2501,7 @@ export class Game {
         if (e.hp <= 0 || s.hits.has(e.id)) continue;
         if (segDist(e.x, e.y, px, py, s.x, s.y) < e.r + 16) {
           s.hits.add(e.id);
-          this.hurtEnemy(e, this.dmg(2 + (this.overcharge > 0 ? 1 : 0)), px, py, 140, false);
+          this.hurtEnemy(e, this.dmg(2 + (this.overcharge > 0 ? 1 : 0)), px, py, 140, false, true);
         }
       }
       let stop = false;
@@ -6024,10 +6051,13 @@ export class Game {
 
   // ------------------------------------------------- Outlands survival
   /** Spawn pool — small minions alone, one new type per minute, all in by minute 3. */
-  private survPool(minute: number): EnemyKind[] {
+  private survPool(phase: number): EnemyKind[] {
     const order: EnemyKind[] = ['snapper', 'hound', 'wisp', 'phantom', 'brute', 'weaver', 'goliath', 'apex'];
-    if (minute >= 3) return [...order];
-    return order.slice(0, minute + 1);
+    // each map adds the next enemy type: map 1 spawns minions only, map 2 =
+    // minions + wisp, … map 7 unlocks the apex — low tiers stay in the pool
+    // (the mini-boss cadence carries the escalation, speeding up per map)
+    void phase;
+    return order.slice(0, Math.min(order.length, 1 + this.mapTier));
   }
 
   /** Mini boss: a heavy scaled up — spawned once per minute of the spawn phase. */
@@ -6082,7 +6112,7 @@ export class Game {
       x = clamp(this.px + Math.cos(ang) * r, 140, this.W - 140);
       y = clamp(this.py + Math.sin(ang) * r, 140, this.H - 140);
     }
-    const base = kind === 'buff' ? [15, 35, 65][Math.min(2, tier - 1)] : 50 + this.swordOpens * 15;
+    const base = kind === 'buff' ? [20, 45, 75][Math.min(2, tier - 1)] : 55 + this.swordOpens * 15;
     const cost = Math.round(base * (1 + 0.5 * (this.mapTier - 1)));
     this.chests.push({ x, y, kind, cost, tier });
     this.ring(x, y, 46, kind === 'buff' ? '#ffd166' : '#79f2ff', 0.5, 3);
@@ -6141,7 +6171,7 @@ export class Game {
         this.ring(this.px, this.py, 110, '#9be9ff', 0.45, 3);
         for (const e of this.enemies) {
           if (e.hp <= 0 || e.hidden) continue;
-          if (Math.hypot(e.x - this.px, e.y - this.py) < 110 + e.r) this.rawDamage(e, 2.2 * aura);
+          if (Math.hypot(e.x - this.px, e.y - this.py) < 110 + e.r) this.rawDamage(e, 2.2 * aura, true);
         }
       }
     }
@@ -6162,12 +6192,15 @@ export class Game {
       if (flame > 0) {
         for (const e of this.enemies) {
           if (e.hp <= 0 || e.hidden) continue;
-          if (Math.hypot(e.x - sc.x, e.y - sc.y) < 64 + e.r) this.rawDamage(e, 5.5 * flame * dt);
+          if (Math.hypot(e.x - sc.x, e.y - sc.y) < 64 + e.r) this.rawDamage(e, 5.5 * flame * dt, true);
         }
       }
     }
     const totalMinute = Math.floor(this.runT / 60);
-    const spawnPhase = Math.floor(this.mapT / 60);
+    // each map reaches its mini bosses faster — map 1 every 3:00, map 2 every
+    // 1:30, halving down to a 30s floor (phases also drive the danger ramp)
+    const phaseLen = Math.max(30, 180 / Math.pow(2, this.mapTier - 1));
+    const spawnPhase = Math.floor(this.mapT / phaseLen);
     const banners: string[] = [];
     const nextWave = totalMinute + 1;
     if (nextWave !== this.wave) {
@@ -6258,7 +6291,7 @@ export class Game {
 
     // exit portal — on the map from the first second, gated by the kill bar
     if (this.portal) {
-      const guardAlive = this.portalGuardId > 0 && this.enemies.some((e) => e.id === this.portalGuardId && e.hp > 0);
+      const guardAlive = this.portalGuardAlive();
       // the guardian only scales the first time the player comes near it,
       // so it always faces THIS player's sword power + blessings + map tier
       if (guardAlive && !this.portalGuardScaled && dist(this.portal.x, this.portal.y, this.px, this.py) < Math.max(this.viewW, this.viewH) * 0.85) {
@@ -6271,21 +6304,40 @@ export class Game {
           ge.hp = ge.maxHp;
         }
       }
-      const portalNear = dist(this.portal.x, this.portal.y, this.px, this.py) < 70;
+      const promptBefore = this.portalPrompt;
+      const portalNear = dist(this.portal.x, this.portal.y, this.px, this.py) < 90;
       if (!this.portalOpen) {
+        this.portalPrompt = null;
         if (portalNear && this.chestNagT <= 0) {
           this.chestNagT = 2;
           this.text(this.portal.x, this.portal.y - 60, `${this.portalKills}/${this.portalKillsNeed()}`, '#ffd166', 17);
         }
       } else if (guardAlive) {
         // the gate is open, but the guardian must fall before the way is clear
+        this.portalPrompt = null;
         if (portalNear && this.chestNagT <= 0) {
           this.chestNagT = 2;
           this.text(this.portal.x, this.portal.y - 60, this.t().guardianNag, '#ff4d6d', 16);
         }
-      } else if (dist(this.portal.x, this.portal.y, this.px, this.py) < 46) {
-        this.portalEnter();
+      } else if (portalNear) {
+        // ready — the button/E starts the fight or steps through; never by walking in
+        this.portalPrompt = this.portalBossStarted ? 'enter' : 'start';
+        if (this.chestNagT <= 0) {
+          this.chestNagT = 2;
+          this.text(
+            this.portal.x,
+            this.portal.y - 60,
+            this.portalBossStarted ? this.t().portalEnterHint : this.t().portalStartHint,
+            '#7dffb2',
+            16,
+          );
+        }
+      } else {
+        this.portalPrompt = null;
       }
+      if (promptBefore !== this.portalPrompt) this.emitHud();
+    } else {
+      this.portalPrompt = null;
     }
   }
 
@@ -6313,14 +6365,53 @@ export class Game {
     this.portalOpen = false;
     this.portalGuardId = -1;
     this.portalGuardScaled = false;
-    // no guardian yet — the boss fight starts when the kill bar fills
+    this.portalBossStarted = false;
+    this.portalPrompt = null;
+    // no guardian yet — the player starts that fight from the button
   }
 
-  /** Enough beasts fell — the exit rips open AND the boss fight starts. */
+  /** Enough beasts fell — the exit rips open. The guardian fight is the
+   *  player's call: tryPortalInteract() arms it while standing on the gate. */
   private openOutlandsPortal() {
     if (this.portalOpen || !this.portal) return;
     this.portalOpen = true;
-    // the guardian arrives with the open gate: fight it or step through
+    this.portalBossStarted = false;
+    this.portalPrompt = null;
+    this.waveBanner = 2.4;
+    this.waveBannerText = this.t().portalOpen;
+    this.ring(this.portal.x, this.portal.y, 100, '#7dffb2', 0.8, 4);
+    this.motes(this.portal.x, this.portal.y, 14, '#7dffb2', 100, 6);
+    if (!music.action('portal')) {
+      sfx.wave();
+      sfx.victory();
+    }
+    this.emitHud();
+  }
+
+  private portalGuardAlive() {
+    return this.portalGuardId > 0 && this.enemies.some((e) => e.id === this.portalGuardId && e.hp > 0);
+  }
+
+  /** E key / the teleport button: arm the guardian, or step through after it falls. */
+  tryPortalInteract(): boolean {
+    if (this.mode !== 'outlands' || !this.portal || !this.portalOpen) return false;
+    if (this.chestPick) return false;
+    if (dist(this.portal.x, this.portal.y, this.px, this.py) >= 90) return false;
+    if (!this.portalBossStarted) {
+      this.startPortalBoss();
+      return true;
+    }
+    if (!this.portalGuardAlive()) {
+      this.portalEnter();
+      return true;
+    }
+    return false;
+  }
+
+  /** The player pressed the button — the guardian lands on the open gate. */
+  private startPortalBoss() {
+    if (this.portalBossStarted || !this.portal) return;
+    this.portalBossStarted = true;
     const guardians: EnemyKind[] = ['boss_warden', 'boss_gargoyle', 'boss_serpent', 'boss_colossus', 'boss_sovereign'];
     const gk = guardians[(this.mapTier - 1) % guardians.length];
     this.spawnEnemy(gk, clamp(this.portal.x + rand(-80, 80), 70, this.W - 70), clamp(this.portal.y + rand(-80, 80), 70, this.H - 70));
@@ -6331,13 +6422,9 @@ export class Game {
     this.portalGuardId = ge.id;
     music.setBoss(true);
     this.waveBanner = 2.4;
-    this.waveBannerText = this.t().portalOpen;
-    this.ring(this.portal.x, this.portal.y, 100, '#7dffb2', 0.8, 4);
-    this.motes(this.portal.x, this.portal.y, 14, '#7dffb2', 100, 6);
-    if (!music.action('portal')) {
-      sfx.wave();
-      sfx.victory();
-    }
+    this.waveBannerText = this.t().portalGuard;
+    this.ring(this.portal.x, this.portal.y, 100, '#ff4d66', 0.8, 4);
+    if (!music.action('boss')) sfx.bossDown();
     this.emitHud();
   }
 
@@ -6495,8 +6582,11 @@ export class Game {
     const id = this.chestPick.options[i];
     if (id === undefined) return;
     if (this.chestPick.kind === 'buff') {
-      // power curve per tier: I = 1×, II = 2×, III = 4× the base grant
-      this.applyOutBuff(id, [1, 2, 4][Math.min(2, Math.max(0, (this.chestPick.tier ?? 1) - 1))]);
+      // power curve per tier: plain blessings I = 1×, II = 2×, III = 4× stacks;
+      // %-blessings take ONE fractional stack instead — tier I = 20% of the
+      // blessing, II = 60%, III = full (prospect:5% / 15% / 25%, never doubled)
+      const ti = Math.min(2, Math.max(0, (this.chestPick.tier ?? 1) - 1));
+      this.applyOutBuff(id, PCT_BUFFS.has(id) ? PCT_GRANT[ti] : [1, 2, 4][ti]);
     } else {
       this.swordPower = swordPowerOf(id) ?? DEFAULT_POWER;
       this.bladeId = id;
@@ -6525,7 +6615,10 @@ export class Game {
       this.sw.maxDist = this.baseReach() * (this.swordPower.reach ?? 1) * this.reachMul();
     }
     const labels = this.t() as unknown as Record<string, string>;
-    this.text(this.px, this.py - 56, `${labels[`outB_${id}`] ?? id} +${granted} · ${this.buffs[id]}/${cap}`, '#ffd166', 18);
+    const pv = PCT_V[id];
+    const gain = pv ? `+${Math.round(granted * pv)}%` : `+${granted}`;
+    const total = pv ? `${Math.round((this.buffs[id] ?? 0) * pv)}%` : `${this.buffs[id]}/${cap}`;
+    this.text(this.px, this.py - 56, `${labels[`outB_${id}`] ?? id} ${gain} · ${total}`, '#ffd166', 18);
     this.ring(this.px, this.py, 70, '#ffd166', 0.5, 3);
     sfx.heal();
   }

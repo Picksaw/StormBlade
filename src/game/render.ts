@@ -784,7 +784,8 @@ export class Renderer {
     const ms = this.mapSkin;
     const t = this.t();
     const cx = game.W / 2;
-    const cy = game.H / 2;
+    // lift the word above the HUD's reach on short screens
+    const cy = game.H * 0.44;
 
     /* ---- the target word in the middle of the arena ---- */
     if (game.wordTarget) {
@@ -796,6 +797,29 @@ export class Renderer {
       const totalW = chars.length * gap;
       const startX = cx - totalW / 2 + gap / 2;
       const slotX = (i: number) => (rtl ? startX + (chars.length - 1 - i) * gap : startX + i * gap);
+
+      // backing card — the word never sits naked under the interface
+      const cardW = totalW + 44;
+      const cardTop = cy - size * 1.06;
+      const cardH = size * 1.06 + size * 0.78 + 62;
+      const cardR = 16;
+      const cardL = cx - cardW / 2;
+      ctx.fillStyle = 'rgba(5,8,20,0.82)';
+      ctx.strokeStyle = this.fade(ms.borderOuter, 0.55);
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(cardL + cardR, cardTop);
+      ctx.lineTo(cardL + cardW - cardR, cardTop);
+      ctx.quadraticCurveTo(cardL + cardW, cardTop, cardL + cardW, cardTop + cardR);
+      ctx.lineTo(cardL + cardW, cardTop + cardH - cardR);
+      ctx.quadraticCurveTo(cardL + cardW, cardTop + cardH, cardL + cardW - cardR, cardTop + cardH);
+      ctx.lineTo(cardL + cardR, cardTop + cardH);
+      ctx.quadraticCurveTo(cardL, cardTop + cardH, cardL, cardTop + cardH - cardR);
+      ctx.lineTo(cardL, cardTop + cardR);
+      ctx.quadraticCurveTo(cardL, cardTop, cardL + cardR, cardTop);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
 
       ctx.globalCompositeOperation = 'lighter';
       this.blob(cx, cy, totalW * 0.75, ms.borderOuter, 0.14);
@@ -3431,8 +3455,9 @@ export class Renderer {
 
     const swordOut = game.sw.state !== 'held';
     for (const b of input.buttons) {
+      if (!b.visible) continue;
       const isBlink = b.id === 'blink';
-      const col = isBlink ? (swordOut ? '#ffd166' : '#79f2ff') : '#a97bff';
+      const col = b.id === 'portal' ? '#7dffb2' : isBlink ? (swordOut ? '#ffd166' : '#79f2ff') : '#a97bff';
       const press = b.pressed ? 1 : 0;
       ctx.globalCompositeOperation = 'lighter';
       this.blob(b.x, b.y, b.r * (1.6 + press * 0.4), col, 0.22 + press * 0.28);
@@ -3455,13 +3480,34 @@ export class Renderer {
         ctx.globalAlpha = alpha;
       }
       ctx.fillStyle = this.fade(col, 1);
-      const t = this.t();
-      ctx.font = `800 ${isBlink ? 13 : 11}px ${CANVAS_FONT}`;
-      ctx.fillText(
-        isBlink ? (swordOut ? t.btnBlink : t.btnThrow) : swordOut ? t.btnRecall : t.btnSlash,
-        b.x,
-        b.y + b.r * 0.02,
-      );
+      if (b.id === 'portal') {
+        // teleport glyph: orbit ring with an in-ward arrow
+        ctx.strokeStyle = this.fade(col, 1);
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r * 0.34, 0, TAU);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r * 0.6, -Math.PI * 0.35, Math.PI * 1.15);
+        ctx.stroke();
+        const ea = Math.PI * 1.15;
+        const ex = b.x + Math.cos(ea) * b.r * 0.6;
+        const ey = b.y + Math.sin(ea) * b.r * 0.6;
+        ctx.beginPath();
+        ctx.moveTo(ex + 5, ey + 4);
+        ctx.lineTo(ex - 5, ey - 1);
+        ctx.lineTo(ex + 1, ey - 7);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        const t = this.t();
+        ctx.font = `800 ${isBlink ? 13 : 11}px ${CANVAS_FONT}`;
+        ctx.fillText(
+          isBlink ? (swordOut ? t.btnBlink : t.btnThrow) : swordOut ? t.btnRecall : t.btnSlash,
+          b.x,
+          b.y + b.r * 0.02,
+        );
+      }
     }
     ctx.restore();
   }

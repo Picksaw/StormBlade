@@ -4,7 +4,7 @@ export type Stick = { active: boolean; id: number; ox: number; oy: number; x: nu
 
 const newStick = (): Stick => ({ active: false, id: -1, ox: 0, oy: 0, x: 0, y: 0, dx: 0, dy: 0, mag: 0 });
 
-export type TouchButton = { id: string; x: number; y: number; r: number; pressed: boolean; pid: number };
+export type TouchButton = { id: string; x: number; y: number; r: number; pressed: boolean; pid: number; visible: boolean };
 
 export class Input {
   keys = new Set<string>();
@@ -27,9 +27,29 @@ export class Input {
   move = newStick();
   aim = newStick();
   buttons: TouchButton[] = [
-    { id: 'blink', x: 0, y: 0, r: 46, pressed: false, pid: -1 },
-    { id: 'slash', x: 0, y: 0, r: 38, pressed: false, pid: -1 },
+    { id: 'blink', x: 0, y: 0, r: 46, pressed: false, pid: -1, visible: true },
+    { id: 'slash', x: 0, y: 0, r: 38, pressed: false, pid: -1, visible: true },
+    // portal interaction — hidden until the player stands on an ready exit
+    { id: 'portal', x: 0, y: 0, r: 34, pressed: false, pid: -1, visible: false },
   ];
+  private portalQueued = false;
+
+  consumePortal() {
+    const v = this.portalQueued;
+    this.portalQueued = false;
+    return v;
+  }
+
+  setPortalVisible(v: boolean) {
+    const b = this.buttons[2];
+    if (b && b.visible !== v) {
+      b.visible = v;
+      if (!v) {
+        b.pid = -1;
+        b.pressed = false;
+      }
+    }
+  }
 
   onPause?: () => void;
   onAnyInput?: () => void;
@@ -74,6 +94,10 @@ export class Input {
     b0.y = h - pad * 0.95;
     b1.x = w - pad * 0.85 - b0.r * 1.55;
     b1.y = h - pad * 0.95 - b0.r * 1.35;
+    const b2 = this.buttons[2];
+    b2.r = clamp(w * 0.06, 26, 38);
+    b2.x = b1.x - b1.r * 1.5;
+    b2.y = b1.y - b1.r * 1.5;
   }
 
   private onContext = (e: Event) => e.preventDefault();
@@ -138,12 +162,15 @@ export class Input {
     this.isTouch = true;
     // touch buttons first
     for (const b of this.buttons) {
+      if (!b.visible) continue;
       if (b.pid === -1 && Math.hypot(p.x - b.x, p.y - b.y) < b.r * 1.35) {
         b.pid = e.pointerId;
         b.pressed = true;
         if (b.id === 'blink') {
           this.primaryQueued = true;
           this.primaryHeld = true;
+        } else if (b.id === 'portal') {
+          this.portalQueued = true;
         } else {
           this.secondaryQueued = true;
           this.secondaryHeld = true;
@@ -216,7 +243,7 @@ export class Input {
         b.pid = -1;
         b.pressed = false;
         if (b.id === 'blink') this.primaryHeld = false;
-        else this.secondaryHeld = false;
+        else if (b.id !== 'portal') this.secondaryHeld = false;
       }
     }
     for (const stick of [this.move, this.aim]) {

@@ -18,6 +18,7 @@ import {
 import type { Profile } from '../game/meta';
 import { challengeById, type ChallengeId, type DailyState } from '../game/daily';
 import { SHURIKEN_PATH, SHURIKEN_CENTRE } from '../game/axe-path';
+import { SFX_CUES } from '../game/sfx';
 
 /* ------------------------------------------------------------------ atoms */
 
@@ -344,7 +345,11 @@ export function HudLayer({
   ].filter((b) => b.val > 0);
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-10 select-none p-4 sm:p-6">
+    <div
+      className={`pointer-events-none absolute inset-0 z-10 select-none p-4 sm:p-6${
+        hud.mode === 'word' ? ' opacity-70' : ''
+      }`}
+    >
       {/* Outlands minimap — radar panel: rotating sweep, crosshair grid,
           pulsing threats, distinct player marker */}
       {mm && showMinimap && (
@@ -397,93 +402,105 @@ export function HudLayer({
         </div>
       )}
 
-      {/* Storm difficulty — Outlands: storm1 → STORM GOD at10 minutes */}
-      {hud.mode === 'outlands' && hud.storm !== undefined && (
-        <div className="absolute right-4 top-40 w-32 sm:right-6 sm:top-48 sm:w-40" aria-label="storm-level">
-          <div
-            className={`rounded-md border px-2 py-1.5 backdrop-blur-sm ${
-              hud.storm >= 10 ? 'border-rose-400/60 bg-rose-500/15' : 'border-sky-300/40 bg-black/50'
-            }`}
-          >
+      {/* Status column under the radar — portal progress, then storm difficulty */}
+      <div className="absolute right-4 top-56 flex w-32 flex-col gap-2 sm:right-6 sm:top-64 sm:w-40">
+        {hud.portalBar && (
+          <div aria-label="portal-bar">
             <div
-              className={`flex items-center justify-between text-[9px] font-black tracking-widest ${
-                hud.storm >= 10 ? 'text-rose-200' : 'text-sky-200'
-              }`}
-            >
-              <span>{hud.storm >= 10 ? t.stormGod : t.stormLvl.replace('{n}', String(hud.storm))}</span>
-              <span className="tabnum">{hud.storm >= 10 ? 'MAX' : `${hud.storm}/10`}</span>
-            </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
-              <div
-                className={`h-full rounded-full transition-all duration-500 ${
-                  hud.storm >= 10 ? 'bg-rose-400' : 'bg-sky-300'
-                }`}
-                style={{ width: `${Math.min(100, ((hud.runTime ?? 0) / 600) * 100)}%` }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Off-screen teleport bar — kill progress while the portal is out of view */}
-      {hud.portalBar && (
-        <div
-          className="absolute right-4 top-56 w-32 sm:right-6 sm:top-64 sm:w-40"
-          aria-label="portal-bar"
-        >
-          <div
-            className={`rounded-md border px-2 py-1.5 backdrop-blur-sm ${
-              hud.portalBar.open && !hud.portalBar.boss
-                ? 'border-emerald-300/50 bg-emerald-300/10'
-                : hud.portalBar.boss
-                  ? 'border-rose-400/50 bg-rose-500/10'
-                  : 'border-amber-300/40 bg-black/50'
-            }`}
-          >
-            <div
-              className={`mb-1 flex items-center justify-between text-[9px] font-black tracking-widest ${
+              className={`rounded-md border px-2 py-1.5 backdrop-blur-sm ${
                 hud.portalBar.open && !hud.portalBar.boss
-                  ? 'text-emerald-200'
+                  ? 'border-emerald-300/50 bg-emerald-300/10'
                   : hud.portalBar.boss
-                    ? 'text-rose-200'
-                    : 'text-amber-200'
+                    ? 'border-rose-400/50 bg-rose-500/10'
+                    : 'border-amber-300/40 bg-black/50'
               }`}
             >
-              <span>
-                {hud.portalBar.boss ? t.portalGuard : hud.portalBar.open ? t.portalOpen : t.tpBar}
-              </span>
-              <span className="tabnum">
-                {hud.portalBar.open
-                  ? hud.portalBar.boss
-                    ? '!'
-                    : '✓'
-                  : `${hud.portalBar.kills}/${hud.portalBar.need}`}
-              </span>
-            </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
               <div
-                className={`h-full rounded-full transition-all duration-300 ${
+                className={`mb-1 flex items-center justify-between text-[9px] font-black tracking-widest ${
                   hud.portalBar.open && !hud.portalBar.boss
-                    ? 'bg-emerald-400'
+                    ? 'text-emerald-200'
                     : hud.portalBar.boss
-                      ? 'bg-rose-400'
-                      : 'bg-amber-300'
+                      ? 'text-rose-200'
+                      : 'text-amber-200'
                 }`}
-                style={{
-                  width: `${Math.min(100, (hud.portalBar.kills / Math.max(1, hud.portalBar.need)) * 100)}%`,
-                }}
-              />
+              >
+                <span>
+                  {hud.portalBar.boss
+                    ? t.portalGuard
+                    : hud.portalBar.open
+                      ? hud.portalBar.started
+                        ? t.tpEnter
+                        : t.tpReady
+                      : t.tpBar}
+                </span>
+                <span className="tabnum">
+                  {hud.portalBar.open
+                    ? hud.portalBar.boss
+                      ? '!'
+                      : hud.portalBar.started
+                        ? '\u21b5'
+                        : '\u2713'
+                    : `${hud.portalBar.kills}/${hud.portalBar.need}`}
+                </span>
+              </div>
+              <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    hud.portalBar.open && !hud.portalBar.boss
+                      ? 'bg-emerald-400'
+                      : hud.portalBar.boss
+                        ? 'bg-rose-400'
+                        : 'bg-amber-300'
+                  }`}
+                  style={{
+                    width: `${Math.min(100, (hud.portalBar.kills / Math.max(1, hud.portalBar.need)) * 100)}%`,
+                  }}
+                />
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+        {hud.mode === 'outlands' && hud.storm !== undefined && (
+          <div aria-label="storm-level">
+            <div
+              className={`rounded-md border px-2 py-1.5 backdrop-blur-sm ${
+                hud.storm >= 10 ? 'border-rose-400/60 bg-rose-500/15' : 'border-sky-300/40 bg-black/50'
+              }`}
+            >
+              <div
+                className={`flex items-center justify-between text-[9px] font-black tracking-widest ${
+                  hud.storm >= 10 ? 'text-rose-200' : 'text-sky-200'
+                }`}
+              >
+                <span className="flex items-center gap-1">
+                  <svg viewBox="0 0 24 24" className="h-3 w-3" fill="currentColor" aria-hidden>
+                    <path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z" />
+                  </svg>
+                  {hud.storm >= 10 ? t.stormGod : t.stormLvl.replace('{n}', String(hud.storm))}
+                </span>
+                <span className="tabnum">{hud.storm >= 10 ? 'MAX' : `${hud.storm}/10`}</span>
+              </div>
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/10">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${
+                    hud.storm >= 10 ? 'bg-rose-400' : 'bg-sky-300'
+                  }`}
+                  style={{ width: `${Math.min(100, ((hud.runTime ?? 0) / 600) * 100)}%` }}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
 
       <div className="flex items-start justify-between gap-4">
         {/* ── player state: score, health, charge, buffs ── */}
         <div className="min-w-0">
           <div className="flex items-end gap-2.5">
             <div
-              className="tabnum text-5xl leading-none font-black text-cyan-100 glow-cyan sm:text-7xl"
+              className={`tabnum leading-none font-black text-cyan-100 glow-cyan ${
+                hud.mode === 'word' ? 'text-2xl' : 'text-5xl sm:text-7xl'
+              }`}
               style={{ filter: 'drop-shadow(0 3px 18px rgba(121,242,255,0.28))' }}
             >
               {formatScore(shown)}
@@ -498,7 +515,9 @@ export function HudLayer({
             )}
           </div>
 
-          {/* health — one big, impossible-to-miss vitals plate (both modes) */}
+          {/* health — hidden during Lexicon (no damage: words only) */}
+          {hud.mode !== 'word' && (
+          <>
           <div
             key={Math.ceil(hud.hp)}
             className={`sb2-vital sb2-vital-hp sb2-hit mt-2.5 w-56 sm:w-72 ${hpLow ? 'sb2-vital-low' : ''}`}
@@ -525,6 +544,8 @@ export function HudLayer({
               </span>
             </div>
           )}
+          </>
+          )}
           {/* low-HP edge glow — peripheral warning for fast combat */}
           {hpLow && (
             <div
@@ -549,7 +570,9 @@ export function HudLayer({
             </div>
           )}
 
-          {/* storm charge */}
+          {/* storm charge — combat meter, hidden during Lexicon */}
+          {hud.mode !== 'word' && (
+          <>
           <div className="sb2-bar mt-2.5 h-2.5 w-40 sm:w-56">
             <i
               className={oc ? 'bg-gradient-to-r from-amber-200 to-orange-400' : 'bg-gradient-to-r from-cyan-300 to-violet-400'}
@@ -559,6 +582,8 @@ export function HudLayer({
           <div className={`mt-1 text-[9.5px] font-black tracking-[0.26em] uppercase ${oc ? 'text-amber-300' : 'text-cyan-200/55'}`}>
             {oc ? t.overcharged : t.stormCharge}
           </div>
+          </>
+          )}
 
           {/* LEXICON: word countdown + solved/failed tally */}
           {hud.mode === 'word' && (
@@ -604,7 +629,7 @@ export function HudLayer({
           )}
 
           {/* active blessings — glanceable chips instead of a bar stack */}
-          {buffs.length > 0 && (
+          {buffs.length > 0 && hud.mode !== 'word' && (
             <div className="mt-2.5 flex max-w-[15rem] flex-wrap gap-1.5 sm:max-w-[20rem]">
               {buffs.map((b, idx) => (
                 <span
@@ -1993,6 +2018,8 @@ export type UserSettings = {
   camSmooth: number;
   audioSystem: 'classic' | 'experimental';
   musicStyle: 'hiphop' | 'jazz' | 'metal' | 'phonk';
+  /** Advanced Audio per-cue switches — absent cue = on (score ships off). */
+  cues?: Record<string, boolean>;
 };
 
 export function SettingsScreen({
@@ -2009,6 +2036,12 @@ export function SettingsScreen({
   lang: Lang;
 }) {
   const t = STR[lang];
+  const labels = t as unknown as Record<string, string>;
+  const [panel, setPanel] = useState<'main' | 'adv'>('main');
+  // the advanced rack only unlocks with experimental audio selected AND on
+  const advEnabled = settings.audioSystem === 'experimental';
+  const cueOn = (c: string) => settings.cues?.[c] ?? c !== 'score';
+  const setCue = (c: string, on: boolean) => onChange({ cues: { ...(settings.cues ?? {}), [c]: on } });
   const slider = (label: string, value: number, min: number, max: number, set: (v: number) => void) => (
     <div className="sb2-set-row">
       <span className="sb2-set-label">{label}</span>
@@ -2053,12 +2086,12 @@ export function SettingsScreen({
       className="overlay-scroll fixed inset-0 z-[85] flex items-center justify-center overflow-y-auto bg-[#05060f]/88 p-4 backdrop-blur-md"
       data-uiblock
     >
-      <div className="sb2-panel sb2-enter w-full max-w-md rounded-2xl p-5 shadow-[0_40px_120px_rgba(0,0,0,0.7)] sm:p-6">
+      <div className="sb2-panel sb2-enter m-auto w-full max-w-md rounded-2xl p-5 shadow-[0_40px_120px_rgba(0,0,0,0.7)] sm:p-6">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <StormInsignia className="h-9 w-9 shrink-0" glow={false} />
             <div>
-              <h2 className="text-xl font-black tracking-[0.16em] text-cyan-100 glow-cyan">{t.settingsTitle}</h2>
+              <h2 className="text-xl font-black tracking-[0.16em] text-cyan-100 glow-cyan">{panel === 'adv' ? t.advAudioTitle : t.settingsTitle}</h2>
             </div>
           </div>
           <IconBtn onClick={onClose} label="close">
@@ -2069,6 +2102,48 @@ export function SettingsScreen({
         </div>
 
         <div className="mt-4">
+          {panel === 'adv' && (
+            <div className="mb-2">
+              <button
+                type="button"
+                aria-label="settings-back"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  setPanel('main');
+                }}
+                className="pointer-events-auto rounded-md border border-white/10 bg-white/[0.03] px-3 py-1 text-[11px] font-bold tracking-wide text-slate-300 transition hover:border-white/30"
+              >
+                ‹ {t.advAudioBack}
+              </button>
+            </div>
+          )}
+          {panel === 'adv'
+            ? SFX_CUES.map((c) => {
+                const key = `cue${c.charAt(0).toUpperCase()}${c.slice(1)}`;
+                const name = labels[key] ?? c;
+                const on = cueOn(c);
+                return (
+                  <div key={c} className="sb2-set-row">
+                    <span className="sb2-set-label">{name}</span>
+                    <button
+                      role="switch"
+                      aria-checked={on}
+                      aria-label={name}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        setCue(c, !on);
+                      }}
+                      className="sb2-toggle pointer-events-auto"
+                      data-on={on}
+                    />
+                  </div>
+                );
+              })
+            : null}
+          {panel === 'main' && (
+            <>
           {slider(t.setUiSize, settings.uiScale, 0.85, 1.5, (v) => onChange({ uiScale: v }))}
           {slider(t.setCamSmooth, settings.camSmooth, 0, 1, (v) => onChange({ camSmooth: v }))}
           {slider(t.setMasterVol, settings.masterVol, 0, 1, (v) => onChange({ masterVol: v }))}
@@ -2099,9 +2174,37 @@ export function SettingsScreen({
               ))}
             </div>
           </div>
+          <div className="sb2-set-row">
+            <span className="sb2-set-label">{t.setAdvAudio}</span>
+            <button
+              type="button"
+              disabled={!advEnabled}
+              aria-disabled={!advEnabled}
+              aria-label={t.setAdvAudio}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                if (advEnabled) setPanel('adv');
+              }}
+              className={`pointer-events-auto rounded-md border px-3 py-1 text-[11px] font-bold tracking-wide transition ${
+                advEnabled
+                  ? 'border-cyan-300/70 bg-cyan-300/15 text-cyan-100 hover:bg-cyan-300/25'
+                  : 'cursor-not-allowed border-white/8 bg-white-[0.02] text-slate-500/70 grayscale'
+              }`}
+            >
+              {advEnabled ? `${t.advAudioTitle} \u203a` : t.setAdvAudio}
+            </button>
+          </div>
+          {!advEnabled && (
+            <div className="-mt-0.5 mb-1 px-1 text-[9.5px] font-semibold tracking-wide text-slate-500">
+              {t.advAudioHint}
+            </div>
+          )}
           {toggle(t.setShake, settings.shake, (v) => onChange({ shake: v }))}
           {toggle(t.setReduceMotion, settings.reduceMotion, (v) => onChange({ reduceMotion: v }))}
           {toggle(t.setMinimap, settings.minimap, (v) => onChange({ minimap: v }))}
+            </>
+          )}
         </div>
 
         <div className="mt-5 grid grid-cols-2 gap-2.5">

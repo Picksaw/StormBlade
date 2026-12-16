@@ -106,6 +106,10 @@ const fillKillBar = (g) => {
     g.spawnEnemy('snapper', 100, 100);
     g.killEnemy(g.enemies[g.enemies.length - 1]);
   }
+  // the guardian never auto-spawns — the player arms it from the gate
+  g.px = g.portal.x;
+  g.py = g.portal.y;
+  g.tryPortalInteract();
 };
 
 t('maxHp/hp = 100 (numeric HP bar, not hearts)', () => {
@@ -167,21 +171,25 @@ t('spawns ring mobs within 10s', () => {
     assert.ok(!String(e.kind).startsWith('boss_'), 'no bosses early');
   }
 });
-t('spawn cycle ends at minute 3 — all 8 types allowed after', () => {
+t('each map adds one enemy type — map 1 spawns minions only', () => {
   const g = freshOutlands();
-  assert.deepStrictEqual(g.survPool(0), ['snapper']);
-  assert.deepStrictEqual(g.survPool(1), ['snapper', 'hound']);
-  assert.deepStrictEqual(g.survPool(2), ['snapper', 'hound', 'wisp']);
-  const all = g.survPool(3);
-  assert.strictEqual(all.length, 8, 'everything unlocks at minute 3');
-  assert.ok(all.includes('apex') && all.includes('goliath') && all.includes('phantom'));
-  assert.deepStrictEqual(g.survPool(12), all, 'pool stays full');
+  assert.deepStrictEqual(g.survPool(0), ['snapper', 'hound'], 'map 1 = minions only');
+  g.mapTier = 2;
+  assert.deepStrictEqual(g.survPool(0), ['snapper', 'hound', 'wisp'], 'map 2 adds wisp');
+  g.mapTier = 3;
+  assert.ok(g.survPool(0).includes('phantom'), 'map 3 adds phantom');
+  g.mapTier = 7;
+  const all = g.survPool(0);
+  assert.strictEqual(all.length, 8, 'map 7 unlocks everything');
+  assert.ok(all.includes('apex') && all.includes('goliath'));
+  g.mapTier = 4;
+  assert.deepStrictEqual(g.survPool(9), g.survPool(0), 'time never exceeds the map unlock');
 });
 t('spawn counts stay low for FPS: cap 5 at phase 0', () => {
   const g = freshOutlands();
   step(g, 600); // 10s, still spawn phase 0
   assert.ok(g.enemies.length <= 5, `cap exceeded: ${g.enemies.length}`);
-  assert.ok(g.enemies.every((e) => e.kind === 'snapper'), 'only snappers in phase 0');
+  assert.ok(g.enemies.every((e) => e.kind === 'snapper' || e.kind === 'hound'), 'map 1 phase 0 = minions only');
 });
 
 /* ───────────────── 4. minute ramp ───────────────── */
@@ -196,14 +204,19 @@ t('wave follows the minute and banners the hour', () => {
 });
 
 console.log('mini bosses + guardian:');
-t('every spawn-phase minute spawns a scaled mini boss', () => {
+t('map 1 spawns its first mini boss at 3:00 (halves each map)', () => {
   const g = freshOutlands();
-  g.mapT = 59.9;
+  g.mapT = 179.9; // phase length on map 1 = 180s
   step(g, 12);
   assert.strictEqual(g.spawnPhase, 1);
   const heavy = g.enemies.find((e) => e.kind === 'brute');
   assert.ok(heavy, 'phase-1 mini boss (brute) missing');
   assert.strictEqual(heavy.mini, true, 'mini boss must be flagged for the minimap');
+  const m2 = freshOutlands();
+  m2.mapT = 89.9; // map 2 halves the wait: 90s
+  m2.mapTier = 2;
+  step(m2, 12);
+  assert.strictEqual(m2.spawnPhase, 1, 'map 2 reaches phase 1 at 1:30');
   const plain = new eng.Game();
   plain.resize(VIEW_W, VIEW_H);
   plain.mode = 'outlands';
@@ -227,7 +240,7 @@ t('portal exists from the start — NO boss yet, the kill bar gates entry', () =
   assert.strictEqual(g.mapTier, 1, 'must not enter before the kill bar fills');
   assert.ok(g.portal, 'portal must stay');
 });
-t('filling the kill bar opens the exit; entering spins up the next map', () => {
+t('kill bar arms the exit; the button starts the guardian; E enters the next map', () => {
   const g = freshOutlands();
   g.spawnOutlandsPortal();
   step(g, 2);
@@ -236,22 +249,33 @@ t('filling the kill bar opens the exit; entering spins up the next map', () => {
   g.spawnPhase = 2;
   const prevSkin = g.mapSkin.id;
   const need = g.portalKillsNeed();
-  assert.strictEqual(need, 50, 'the guardian arrives at 50 kills, not 20');
+  assert.strictEqual(need, 50, 'the guardian is armed at 50 kills, not 20');
   for (let i = 0; i < need; i++) {
     g.spawnEnemy('snapper', 100, 100);
     g.killEnemy(g.enemies[g.enemies.length - 1]);
   }
   assert.ok(g.portalOpen, 'kill bar full → portal opens');
-  const guard = g.enemies.find((e) => e.id === g.portalGuardId);
-  assert.ok(guard && String(guard.kind).startsWith('boss_'), 'boss fight starts with the open gate');
-  g.spawnEnemy('snapper', 100, 100);
-  g.dropChest('buff');
+  assert.ok(!g.portalBossStarted, 'boss must NOT auto-spawn — the fight is the player\'s call');
+  assert.ok(!g.enemies.some((e) => String(e.kind).startsWith('boss_')), 'no guardian on the field yet');
+  // walking into the gate must do nothing
   g.px = g.portal.x;
   g.py = g.portal.y;
+  g.spawnEnemy('snapper', 100, 100);
+  g.dropChest('buff');
   step(g, 1);
-  assert.strictEqual(g.mapTier, 1, 'the guardian gates the way in — no skipping the boss');
+  assert.strictEqual(g.mapTier, 1, 'walking in must not enter the next map');
+  assert.strictEqual(g.portalPrompt, 'start', 'near the gate the start prompt shows');
+  assert.ok(g.tryPortalInteract(), 'the button/E arms the guardian');
+  assert.ok(g.portalBossStarted, 'fight started by the player');
+  const guard = g.enemies.find((e) => e.id === g.portalGuardId);
+  assert.ok(guard && String(guard.kind).startsWith('boss_'), 'guardian landed on the open gate');
+  assert.ok(!g.tryPortalInteract(), 'no double-start, no skipping a living guardian');
+  step(g, 1);
+  assert.strictEqual(g.mapTier, 1, 'the guardian gates the way in');
   g.killEnemy(g.enemies.find((e) => e.id === g.portalGuardId));
   step(g, 1);
+  assert.strictEqual(g.portalPrompt, 'enter', 'guardian down → the enter prompt shows');
+  assert.ok(g.tryPortalInteract(), 'the button/E steps through');
   assert.strictEqual(g.mapTier, 2, 'map tier not advanced');
   assert.notStrictEqual(g.mapSkin.id, prevSkin, 'map skin must cycle');
   assert.strictEqual(g.credits, 0, 'credits must reset');
@@ -310,19 +334,49 @@ t('map opens with its full chest budget — pre-placed, never re-spawned', () =>
     assert.ok(d >= minFar, `chest only ${Math.round(d)}px from spawn`);
   }
 });
-t('buff chests price by tier: I=15, III=65, and maps cost more', () => {
+t('buff chests price by tier: I=20, III=75, and maps cost more', () => {
   const g = freshOutlands();
   g.dropChest('buff', 1);
   assert.strictEqual(g.chests[0].tier, 1);
-  assert.strictEqual(g.chests[0].cost, 15);
+  assert.strictEqual(g.chests[0].cost, 20);
   g.dropChest('buff', 3);
   const t3 = g.chests[g.chests.length - 1];
   assert.strictEqual(t3.tier, 3);
-  assert.strictEqual(t3.cost, 65, `tier3 cost ${t3.cost}`);
+  assert.strictEqual(t3.cost, 75, `tier3 cost ${t3.cost}`);
   g.mapTier = 2;
   g.dropChest('buff', 1);
   const map2 = g.chests[g.chests.length - 1];
-  assert.strictEqual(map2.cost, 23, `map2 tier1 cost ${map2.cost}`);
+  assert.strictEqual(map2.cost, 30, `map2 tier1 cost ${map2.cost}`);
+});
+t('chest math: a tier I chest costs ~7 direct kills on map 1 — more on every map', () => {
+  const bountyAt = (tier) => {
+    const g = freshOutlands();
+    g.mapTier = tier;
+    g.spawnEnemy('snapper', 100, 100);
+    g.killEnemy(g.enemies[g.enemies.length - 1]);
+    return g.credits;
+  };
+  const priceAt = (tier) => {
+    const g = freshOutlands();
+    g.mapTier = tier;
+    g.dropChest('buff', 1);
+    return g.chests[g.chests.length - 1].cost;
+  };
+  const k1 = Math.ceil(priceAt(1) / bountyAt(1));
+  const k2 = Math.ceil(priceAt(2) / bountyAt(2));
+  const k4 = Math.ceil(priceAt(4) / bountyAt(4));
+  assert.ok(k1 >= 6 && k1 <= 8, `map1 tier I = ${k1} direct kills`);
+  assert.ok(k2 > k1, `map2 must demand more kills (${k2} > ${k1})`);
+  assert.ok(k4 > k2, `map4 must demand more kills (${k4} > ${k2})`);
+});
+t('passive kills (aura/scorch credit flag) pay a quarter bounty', () => {
+  const g = freshOutlands();
+  g.spawnEnemy('snapper', 100, 100);
+  g.killEnemy(g.enemies[g.enemies.length - 1], true);
+  assert.strictEqual(g.credits, 1, 'passive kill = round(3 × 0.25)');
+  g.spawnEnemy('snapper', 100, 100);
+  g.killEnemy(g.enemies[g.enemies.length - 1]);
+  assert.strictEqual(g.credits, 4, 'a direct kill still pays full');
 });
 
 /* ───────────────── 5b. map dressing ───────────────── */
@@ -379,7 +433,7 @@ t('bounty scales with map tier', () => {
   g.mapTier = 3;
   g.spawnEnemy('snapper', 100, 100);
   g.killEnemy(g.enemies[g.enemies.length - 1]);
-  assert.strictEqual(g.credits, 5); // 3 * 1.5 rounded
+  assert.strictEqual(g.credits, 4); // 3 * 1.2 rounded — prices outpace this
 });
 t('each map and each phase hits harder — the danger ramp', () => {
   const m1 = freshOutlands();
@@ -679,19 +733,48 @@ t('HUD carries hp/maxHp/credits/runTime/chest', () => {
   g.emitHud();
   assert.deepStrictEqual(hud.chest, { kind: 'buff', options: ['a', 'b', 'c'] });
 });
-t('tier power curve: I = 1x, II = 2x, III = 4x the base grant', () => {
+t('tier power curve: I = 1x, II = 2x, III = 4x the base grant (plain blessings)', () => {
   for (const [tier, expect] of [[1, 1], [2, 2], [3, 4]]) {
     const g = freshOutlands();
-    g.chestPick = { kind: 'buff', options: ['might'], tier };
+    g.chestPick = { kind: 'buff', options: ['venom'], tier };
     g.chooseChest(0);
-    assert.strictEqual(g.buffs.might, expect, `tier ${tier} Might stacks`);
+    assert.strictEqual(g.buffs.venom, expect, `tier ${tier} Venom stacks`);
   }
   // cap still holds: tier III on an already-stocked buff clamps
   const c = freshOutlands();
-  c.buffs.might = 7; // one below the raised cap8
-  c.chestPick = { kind: 'buff', options: ['might'], tier: 3 };
+  c.buffs.venom = 9;
+  c.chestPick = { kind: 'buff', options: ['venom'], tier: 3 };
   c.chooseChest(0);
-  assert.strictEqual(c.buffs.might, 8, 'cap clamps the tier grant');
+  assert.strictEqual(c.buffs.venom, 10, 'cap clamps the tier grant');
+});
+t('%-blessings grant fractionally: prospect = 5% / 15% / 25% by tier', () => {
+  for (const [tier, pct] of [[1, 5], [2, 15], [3, 25]]) {
+    const g = freshOutlands();
+    g.chestPick = { kind: 'buff', options: ['bounty'], tier };
+    g.chooseChest(0);
+    assert.strictEqual(Math.round(g.buffs.bounty * 25), pct, `tier ${tier} prospect = ${pct}%`);
+  }
+  // never the old double-dip: one tier-II pick is15%, not50%
+  const g2 = freshOutlands();
+  g2.chestPick = { kind: 'buff', options: ['bounty'], tier: 2 };
+  g2.chooseChest(0);
+  g2.chestPick = { kind: 'buff', options: ['bounty'], tier: 2 };
+  g2.chooseChest(0);
+  assert.strictEqual(Math.round(g2.buffs.bounty * 25), 30, 'two tier-II picks =30%, never doubled to100%');
+});
+t('life steal:100% heals20 per blade hit and10 per other damage', () => {
+  const g = freshOutlands();
+  g.buffs.siphon = 4; // cap =100%
+  g.maxHp = 100;
+  g.spawnEnemy('hound', g.px + 40, g.py);
+  const e = g.enemies[g.enemies.length - 1];
+  e.hp = e.maxHp = 1000;
+  g.hp = 1;
+  g.hurtEnemy(e, 10, g.px, g.py, 0, false, true); // sword hit
+  assert.strictEqual(Math.round(g.hp), 21, `sword hit must heal20 (got ${g.hp})`);
+  g.hp = 1;
+  g.hurtEnemy(e, 10, g.px, g.py, 0); // any other damage
+  assert.strictEqual(Math.round(g.hp), 11, `other damage heals half —10 (got ${g.hp})`);
 });
 t('Twin Edge adds one sword per stack — up to 8 extras', () => {
   const g = freshOutlands();
@@ -889,14 +972,16 @@ t('off-screen portal reports its kill bar on the HUD; on-screen it stays out of 
   g.emitHud();
   assert.strictEqual(hud.portalBar, undefined, 'no duplicate bar while the portal is in view');
   // opened state rides the same widget — guarded while the boss lives
-  fillKillBar(g);
+  fillKillBar(g); // arms + spawns the guardian via the interact
   g.camX = g.portal.x - g.viewW - 80;
   g.emitHud();
   assert.ok(hud.portalBar && hud.portalBar.open, 'open state shows once the bar fills');
+  assert.strictEqual(hud.portalBar.started, true, 'bar knows the fight was armed');
   assert.strictEqual(hud.portalBar.boss, true, 'bar must warn that the guardian still guards');
   g.killEnemy(g.enemies.find((e) => e.id === g.portalGuardId));
   g.emitHud();
   assert.strictEqual(hud.portalBar.boss, false, 'guard flag clears with the kill');
+  assert.strictEqual(hud.portalBar.started, true, 'still marked as started — ENTER state');
 });
 t('blink/slash are blocked while a choice is pending', () => {
   const g = freshOutlands();

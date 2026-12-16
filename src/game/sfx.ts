@@ -23,7 +23,26 @@ type Ctx = AudioContext;
 
 type UiVariant = 'select' | 'hover' | 'back' | 'open' | 'claim' | 'deny';
 
+/** Every user-mutable audio cue — settings › Advanced Audio toggles these. */
+export type SfxCue =
+  | 'music' | 'throw' | 'slash' | 'return' | 'hit' | 'kill' | 'teleport'
+  | 'score' | 'combo' | 'chest' | 'boss' | 'portal' | 'wave' | 'hurt'
+  | 'heal' | 'charge' | 'ui' | 'death';
+export const SFX_CUES: SfxCue[] = [
+  'music', 'throw', 'slash', 'return', 'hit', 'kill', 'teleport', 'score',
+  'combo', 'chest', 'boss', 'portal', 'wave', 'hurt', 'heal', 'charge', 'ui', 'death',
+];
+
 export class SFX {
+  /** Cues switched off in Advanced Audio. Default: none (all audible). */
+  private off = new Set<string>();
+  setCues(off: string[]) {
+    this.off = new Set(off);
+  }
+  private on(c: string) {
+    return !this.off.has(c);
+  }
+
   ctx: Ctx | null = null;
   /** sfx bus input — kept public for compatibility */
   master: GainNode | null = null;
@@ -644,6 +663,7 @@ export class SFX {
   /* ───────────────────────────── the sounds ──────────────────────────── */
 
   throwSword() {
+    if (!this.on('throw')) return;
     if (this.throttle('throw', 45)) return;
     const r = this.ready();
     if (!r) return;
@@ -671,6 +691,7 @@ export class SFX {
   }
 
   slash() {
+    if (!this.on('slash')) return;
     if (this.throttle('slash', 60)) return;
     const r = this.ready();
     if (!r) return;
@@ -704,6 +725,7 @@ export class SFX {
 
   /** Enemy/body impact. Pass a kind for class personality. */
   hit(kind?: string) {
+    if (!this.on('hit')) return;
     if (this.throttle('hit', 55)) return;
     const r = this.ready();
     if (!r) return;
@@ -739,6 +761,7 @@ export class SFX {
 
   /** Enemy destruction. kind optional for personalities. */
   kill(kind?: string) {
+    if (!this.on('kill')) return;
     if (this.throttle('kill', 70)) return;
     const r = this.ready();
     if (!r) return;
@@ -774,6 +797,7 @@ export class SFX {
 
   /** Blink / teleport — phase out, travel, land. */
   blink() {
+    if (!this.on('teleport')) return;
     if (this.throttle('blink', 90)) return;
     const r = this.ready();
     if (!r) return;
@@ -805,6 +829,7 @@ export class SFX {
   }
 
   recall() {
+    if (!this.on('return')) return;
     if (this.throttle('recall', 70)) return;
     const r = this.ready();
     if (!r) return;
@@ -829,6 +854,7 @@ export class SFX {
   }
 
   catchSword() {
+    if (!this.on('return')) return;
     if (this.throttle('catch', 60)) return;
     const r = this.ready();
     if (!r) return;
@@ -855,6 +881,7 @@ export class SFX {
   }
 
   hurt() {
+    if (!this.on('hurt')) return;
     if (this.throttle('hurt', 120)) return;
     const r = this.ready();
     if (!r) return;
@@ -884,6 +911,7 @@ export class SFX {
 
   /** Coin/orb pickup — bright, rewarding, per genre. */
   pickup() {
+    if (!this.on('score')) return;
     if (this.throttle('pickup', 60)) return;
     const r = this.ready();
     if (!r) return;
@@ -910,6 +938,7 @@ export class SFX {
   }
 
   heal() {
+    if (!this.on('heal')) return;
     if (this.throttle('heal', 90)) return;
     const r = this.ready();
     if (!r) return;
@@ -938,6 +967,7 @@ export class SFX {
 
   /** Wave / event swell — riser into impact. */
   wave() {
+    if (!this.on('wave')) return;
     if (this.throttle('wave', 160)) return;
     const r = this.ready();
     if (!r) return;
@@ -973,6 +1003,7 @@ export class SFX {
 
   /** Power activation / overcharge. */
   overcharge() {
+    if (!this.on('charge')) return;
     if (this.throttle('over', 80)) return;
     const r = this.ready();
     if (!r) return;
@@ -1005,6 +1036,7 @@ export class SFX {
 
   /** Defeat sequence — per genre. */
   gameOver() {
+    if (!this.on('death')) return;
     const r = this.ready();
     if (!r) return;
     duckMusic(0.5, 0.8, 1.6);
@@ -1041,6 +1073,7 @@ export class SFX {
 
   /** UI ticks — genre-coloured, still crisp. */
   ui(v: UiVariant = 'select') {
+    if (!this.on('ui')) return;
     const key = 'ui:' + v;
     const gap = v === 'hover' ? 90 : 55;
     if (this.throttle(key, gap)) return;
@@ -1138,6 +1171,7 @@ export class SFX {
 
   /** Crystal / gem pickup — cascade, per genre. */
   gem() {
+    if (!this.on('score')) return;
     if (this.throttle('gem', 70)) return;
     const r = this.ready();
     if (!r) return;
@@ -1165,6 +1199,7 @@ export class SFX {
 
   /** Escalating combo sting — the ladder grows with the level. */
   combo(level = 3) {
+    if (!this.on('combo')) return;
     const r = this.ready();
     if (!r) return;
     const lvl = Number.isFinite(level) ? Math.max(1, Math.min(8, level)) : 3;
@@ -1213,6 +1248,7 @@ export class SFX {
 
   /** Boss defeat payoff — per genre, dramatic. */
   bossDown() {
+    if (!this.on('boss')) return;
     const r = this.ready();
     if (!r) return;
     duckMusic(0.42, 0.7, 1.5);
@@ -1256,6 +1292,7 @@ export class SFX {
 
   /** Victory sting — rising, bright, unmistakable, per genre. */
   victory() {
+    if (!this.on('portal')) return;
     const r = this.ready();
     if (!r) return;
     duckMusic(0.4, 0.6, 1.3);

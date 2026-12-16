@@ -725,6 +725,46 @@ async function main() {
     check('H4 toggling back to English works', (await pageH.locator('div[dir="rtl"]').count()) === 0);
     await ctxH.close();
 
+    /* ============================================================ I */
+    console.log('\n── Phase I: Advanced Audio settings ──');
+    const ctxI = await browser.newContext();
+    const pageI = await ctxI.newPage();
+    track(pageI, 'I');
+    await pageI.goto(GAME, { waitUntil: 'load' });
+    await waitMenu(pageI);
+    await pageI.locator('button[aria-label="settings"]').first().click();
+    await sleep(400);
+    const advBtn = pageI.locator('button[aria-label="Advanced Audio"]').first();
+    const expSwitch = pageI.locator('button[aria-label="Experimental Audio"]').first();
+    check('I1 Advanced Audio is disabled until experimental audio is selected', await advBtn.isDisabled().catch(() => true));
+    check('I2 experimental audio starts off', (await expSwitch.getAttribute('aria-checked')) === 'false');
+    await expSwitch.click();
+    await sleep(250);
+    check('I3 Advanced Audio enables once experimental is on', !(await advBtn.isDisabled()));
+    await advBtn.click();
+    await sleep(350);
+    const cueCount = await pageI.locator('.sb2-set-row [role="switch"]').count();
+    check('I4 cue panel lists every audio cue (18)', cueCount === 18, `got ${cueCount}`);
+    check('I5 Score cue ships OFF', (await pageI.locator('button[aria-label="Score & pickups"]').first().getAttribute('aria-checked')) === 'false');
+    check('I6 Enemy hit cue ships ON', (await pageI.locator('button[aria-label="Enemy hit"]').first().getAttribute('aria-checked')) === 'true');
+    check('I7 Background music cue ships ON', (await pageI.locator('button[aria-label="Background music"]').first().getAttribute('aria-checked')) === 'true');
+    await pageI.locator('button[aria-label="Score & pickups"]').first().click();
+    await sleep(250);
+    check('I8 clicking the Score switch turns it ON', (await pageI.locator('button[aria-label="Score & pickups"]').first().getAttribute('aria-checked')) === 'true');
+    // persistence: reload → settings come back exactly as left
+    await pageI.reload({ waitUntil: 'load' });
+    await waitMenu(pageI);
+    await pageI.locator('button[aria-label="settings"]').first().click();
+    await sleep(400);
+    check('I9 experimental choice persists across reload', (await pageI.locator('button[aria-label="Experimental Audio"]').first().getAttribute('aria-checked')) === 'true');
+    await pageI.locator('button[aria-label="Advanced Audio"]').first().click();
+    await sleep(350);
+    check('I10 Score cue toggle persists across reload', (await pageI.locator('button[aria-label="Score & pickups"]').first().getAttribute('aria-checked')) === 'true');
+    await pageI.locator('button[aria-label="settings-back"]').click();
+    await sleep(250);
+    check('I11 Back returns to the main settings panel', await pageI.locator('button[aria-label="Experimental Audio"]').first().isVisible());
+    await ctxI.close();
+
     /* ============================================================ Z */
     console.log('\n── Phase Z: global error audit ──');
     check('Z1 no uncaught JS exceptions in any phase', pageErrors.length === 0, pageErrors.slice(0, 5).join(' | ') || 'none');

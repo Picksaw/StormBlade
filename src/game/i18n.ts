@@ -50,6 +50,28 @@ export interface Strings {
   setShake: string;
   setReduceMotion: string;
   setMinimap: string;
+  setAdvAudio: string;
+  advAudioTitle: string;
+  advAudioBack: string;
+  advAudioHint: string;
+  cueMusic: string;
+  cueThrow: string;
+  cueSlash: string;
+  cueReturn: string;
+  cueHit: string;
+  cueKill: string;
+  cueTeleport: string;
+  cueScore: string;
+  cueCombo: string;
+  cueChest: string;
+  cueBoss: string;
+  cuePortal: string;
+  cueWave: string;
+  cueHurt: string;
+  cueHeal: string;
+  cueCharge: string;
+  cueUi: string;
+  cueDeath: string;
   setReset: string;
   setClose: string;
   youFell: string;
@@ -323,6 +345,10 @@ export interface Strings {
   stormGod: string;
   portalGuard: string;
   guardianNag: string;
+  portalStartHint: string;
+  portalEnterHint: string;
+  tpReady: string;
+  tpEnter: string;
   miniBoss: string;
   mapLabel: string;
   wordSolved: string;
@@ -471,6 +497,28 @@ export const STR: Record<Lang, Strings> = {
     setShake: 'Screen Shake',
     setReduceMotion: 'Reduce Motion',
     setMinimap: 'Minimap',
+    setAdvAudio: 'Advanced Audio',
+    advAudioTitle: 'ADVANCED AUDIO',
+    advAudioBack: 'Back',
+    advAudioHint: 'Available when Experimental Audio is on',
+    cueMusic: 'Background music',
+    cueThrow: 'Sword throw',
+    cueSlash: 'Slash',
+    cueReturn: 'Sword return',
+    cueHit: 'Enemy hit',
+    cueKill: 'Enemy kill',
+    cueTeleport: 'Teleport',
+    cueScore: 'Score & pickups',
+    cueCombo: 'Combo',
+    cueChest: 'Chest & banners',
+    cueBoss: 'Boss & mini boss',
+    cuePortal: 'Portal & victory',
+    cueWave: 'Wave horn',
+    cueHurt: 'Player hurt',
+    cueHeal: 'Heal & blessings',
+    cueCharge: 'Overcharge',
+    cueUi: 'UI clicks',
+    cueDeath: 'Game over',
     setReset: 'Reset Defaults',
     setClose: 'Close',
     youFell: 'YOU FELL',
@@ -798,6 +846,10 @@ export const STR: Record<Lang, Strings> = {
     stormGod: 'STORM GOD',
     portalGuard: 'PORTAL GUARDED!',
     guardianNag: 'DEFEAT THE GUARDIAN!',
+    portalStartHint: 'PRESS E — START THE GUARDIAN',
+    portalEnterHint: 'PRESS E — ENTER THE PORTAL',
+    tpReady: 'READY',
+    tpEnter: 'ENTER',
     miniBoss: 'MINI BOSS',
     mapLabel: 'MAP {n}',
     wordStrategy:
@@ -949,6 +1001,28 @@ export const STR: Record<Lang, Strings> = {
     setShake: 'لرزش صفحه',
     setReduceMotion: 'کاهش حرکت',
     setMinimap: 'نقشه کوچک',
+    setAdvAudio: 'صدای پیشرفته',
+    advAudioTitle: 'صدای پیشرفته',
+    advAudioBack: 'بازگشت',
+    advAudioHint: 'وقتی صدای آزمایشی روشن است در دسترس است',
+    cueMusic: 'موسیقی پس‌زمینه',
+    cueThrow: 'پرتاب شمشیر',
+    cueSlash: 'برش',
+    cueReturn: 'بازگشت شمشیر',
+    cueHit: 'برخورد دشمن',
+    cueKill: 'کشتن دشمن',
+    cueTeleport: 'جهش',
+    cueScore: 'امتیاز و جمع‌آوری',
+    cueCombo: 'کمبو',
+    cueChest: 'صندوق و اعلان‌ها',
+    cueBoss: 'باس و باس کوچک',
+    cuePortal: 'درگاه و پیروزی',
+    cueWave: 'شاخ موج',
+    cueHurt: 'آسیب بازیکن',
+    cueHeal: 'درمان و برکت',
+    cueCharge: 'شارژ اضافه',
+    cueUi: 'کلیک رابط',
+    cueDeath: 'پایان بازی',
     setReset: 'بازنشانی پیش‌فرض',
     setClose: 'بستن',
     youFell: 'سقوط کردی',
@@ -1276,6 +1350,10 @@ export const STR: Record<Lang, Strings> = {
     stormGod: 'خدای طوفان',
     portalGuard: 'درگاه نگهبان دارد!',
     guardianNag: 'نگهبان را شکست بده!',
+    portalStartHint: 'E را بزن — نگهبان را آغاز کن',
+    portalEnterHint: 'E را بزن — وارد درگاه شو',
+    tpReady: 'آماده',
+    tpEnter: 'ورود',
     miniBoss: 'نیمه‌غول',
     mapLabel: 'نقشه {n}',
     wordStrategy:
