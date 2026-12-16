@@ -70,6 +70,7 @@ export type UserSettings = {
   sfxVol: number;       // sound-effects bus gain multiplier
   shake: boolean;       // engine screen shake
   reduceMotion: boolean; // DOM animations off + thinned game FX
+  reduceFx: boolean; // quartered decorative particles (graphics option)
   minimap: boolean;     // outlands minimap
   camSmooth: number;    // 0 = hard-follow camera, 1 = eased teleports
   audioSystem: 'classic' | 'experimental'; // classic = the shipped engine (default)
@@ -85,6 +86,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   sfxVol: 1,
   shake: true,
   reduceMotion: false,
+  reduceFx: false,
   minimap: true,
   camSmooth: 0.5,
   audioSystem: 'classic',
@@ -103,6 +105,7 @@ function loadSettings(): UserSettings {
       sfxVol: clamp(Number(parsed.sfxVol ?? 1), 0, 1),
       shake: parsed.shake !== false,
       reduceMotion: parsed.reduceMotion === true,
+      reduceFx: parsed.reduceFx === true,
       minimap: parsed.minimap !== false,
       camSmooth: clamp(Number(parsed.camSmooth ?? 0.5), 0, 1),
       audioSystem: parsed.audioSystem === 'experimental' ? 'experimental' : 'classic',
@@ -212,6 +215,9 @@ export default function App() {
   const [netOnline, setNetOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false);
 
   if (!gameRef.current) gameRef.current = new Game();
+  // QA handle (same spirit as __sbAudio): lets the live smoke drive the sim directly
+  (window as unknown as { __sbGame?: Game; __sbInput?: Input }).__sbGame = gameRef.current;
+  (window as unknown as { __sbInput?: Input | null }).__sbInput = inputRef.current;
   if (!inputRef.current) inputRef.current = new Input();
 
   const setPhase = useCallback((p: GameState) => {
@@ -619,9 +625,10 @@ export default function App() {
     if (gameRef.current) {
       gameRef.current.shakeEnabled = settings.shake;
       gameRef.current.reducedFx = settings.reduceMotion;
+      gameRef.current.lowFx = settings.reduceFx;
       gameRef.current.camSmooth = settings.camSmooth;
     }
-  }, [settings.uiScale, settings.reduceMotion, settings.shake, settings.camSmooth]);
+  }, [settings.uiScale, settings.reduceMotion, settings.reduceFx, settings.shake, settings.camSmooth]);
 
   const updateSettings = useCallback((patch: Partial<UserSettings>) => {
     setSettings((prev) => {

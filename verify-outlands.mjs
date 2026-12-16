@@ -172,22 +172,23 @@ t('spawns ring mobs within 10s', () => {
     assert.ok(!String(e.kind).startsWith('boss_'), 'no bosses early');
   }
 });
-t('map rules: minions until 3, the five gods from 3, nothing small from 4', () => {
+t('map rules: minions until 3, ONLY defeated gods join the pool', () => {
   const g = freshOutlands();
   assert.deepStrictEqual(g.survPool(0), ['snapper', 'hound'], 'map 1 = minions only');
   g.mapTier = 2;
   assert.deepStrictEqual(g.survPool(0), ['snapper', 'hound', 'wisp'], 'map 2 adds wisp');
   g.mapTier = 3;
   const m3 = g.survPool(0);
-  assert.ok(m3.includes('stormfather') && m3.includes('typhon'), 'map 3 spawns the five gods as elites');
+  assert.ok(!m3.some((k) => ['stormfather', 'skyhunter', 'aegis', 'gorgon', 'typhon'].includes(k)), 'undefeated gods NEVER spawn as minions');
   assert.ok(m3.includes('brute') && m3.includes('phantom'), 'map 3 brings the big guys');
   assert.ok(m3.includes('snapper'), 'map 3 still has minions');
   g.mapTier = 4;
   const m4 = g.survPool(0);
   assert.ok(!m4.includes('snapper') && !m4.includes('hound') && !m4.includes('wisp'), 'map 4: no small miners');
-  assert.ok(m4.includes('brute') && m4.includes('gorgon'), 'map 4: only big guys + gods');
+  assert.ok(!m4.includes('typhon'), 'still no gods until they fall');
   g.defeatedGods = ['stormfather'];
-  assert.ok(g.survPool(0).includes('stormfather'), 'beaten gods walk the next map as normal enemies');
+  assert.ok(g.survPool(0).includes('stormfather'), 'a beaten god walks the next map');
+  assert.ok(!g.survPool(0).includes('typhon'), 'the others wait their duel');
   g.mapTier = 7;
   assert.ok(g.survPool(0).includes('goliath'), 'heavies keep unlocking with the maps');
   g.mapTier = 4;
@@ -522,7 +523,7 @@ t('proximity opens a chest, freezes the sim, spends credits', () => {
 });
 t('blessing choice applies and unfreezes', () => {
   const g = freshOutlands();
-  g.chestPick = { kind: 'buff', options: ['fortitude', 'might', 'rift'] };
+  g.chestPick = { kind: 'buff', options: ['fortitude', 'might', 'rift'], tier: 1 };
   g.chooseChest(0);
   assert.strictEqual(g.chestPick, null);
   assert.strictEqual(g.timeScale, 1);
@@ -741,34 +742,34 @@ t('HUD carries hp/maxHp/credits/runTime/chest', () => {
   g.emitHud();
   assert.deepStrictEqual(hud.chest, { kind: 'buff', options: ['a', 'b', 'c'] });
 });
-t('tier power curve: I = 1x, II = 2x, III = 4x the base grant (plain blessings)', () => {
+t('tier power curve: GOOD flat blessings pay I = 1, II = 2, III = 4 stacks', () => {
   for (const [tier, expect] of [[1, 1], [2, 2], [3, 4]]) {
     const g = freshOutlands();
-    g.chestPick = { kind: 'buff', options: ['venom'], tier };
+    g.chestPick = { kind: 'buff', options: ['twin'], tier };
     g.chooseChest(0);
-    assert.strictEqual(g.buffs.venom, expect, `tier ${tier} Venom stacks`);
+    assert.strictEqual(g.buffs.twin, expect, `tier ${tier} Twin stacks`);
   }
   // cap still holds: tier III on an already-stocked buff clamps
   const c = freshOutlands();
-  c.buffs.venom = 9;
-  c.chestPick = { kind: 'buff', options: ['venom'], tier: 3 };
+  c.buffs.twin = 7;
+  c.chestPick = { kind: 'buff', options: ['twin'], tier: 3 };
   c.chooseChest(0);
-  assert.strictEqual(c.buffs.venom, 10, 'cap clamps the tier grant');
+  assert.strictEqual(c.buffs.twin, 8, 'cap clamps the tier grant');
 });
-t('%-blessings grant fractionally: prospect = 5% / 15% / 25% by tier', () => {
+t('%-blessings grant fractionally: siphon = 5% / 15% / 25% by tier', () => {
   for (const [tier, pct] of [[1, 5], [2, 15], [3, 25]]) {
     const g = freshOutlands();
-    g.chestPick = { kind: 'buff', options: ['bounty'], tier };
+    g.chestPick = { kind: 'buff', options: ['siphon'], tier };
     g.chooseChest(0);
-    assert.strictEqual(Math.round(g.buffs.bounty * 25), pct, `tier ${tier} prospect = ${pct}%`);
+    assert.strictEqual(Math.round(g.buffs.siphon * 25), pct, `tier ${tier} siphon = ${pct}%`);
   }
   // never the old double-dip: one tier-II pick is15%, not50%
   const g2 = freshOutlands();
-  g2.chestPick = { kind: 'buff', options: ['bounty'], tier: 2 };
+  g2.chestPick = { kind: 'buff', options: ['siphon'], tier: 2 };
   g2.chooseChest(0);
-  g2.chestPick = { kind: 'buff', options: ['bounty'], tier: 2 };
+  g2.chestPick = { kind: 'buff', options: ['siphon'], tier: 2 };
   g2.chooseChest(0);
-  assert.strictEqual(Math.round(g2.buffs.bounty * 25), 30, 'two tier-II picks =30%, never doubled to100%');
+  assert.strictEqual(Math.round(g2.buffs.siphon * 25), 30, 'two tier-II picks =30%, never doubled to100%');
 });
 t('life steal:100% heals20 per blade hit and10 per other damage', () => {
   const g = freshOutlands();
@@ -1109,10 +1110,11 @@ t('every 3rd map opens the cloud arena — duel first, then the map', () => {
   assert.strictEqual(g.enemies.length, before, 'no horde spawns during the duel');
   g.killEnemy(g.enemies.find((e) => e.god));
   assert.ok(!g.arena, 'arena released');
-  assert.ok(g.chests.length > 0, 'chests laid out for the map');
-  assert.ok(g.portal, 'the exit appears after the duel');
+  assert.strictEqual(g.mapTier, 4, 'the duel WAS map 3 — straight into map 4');
+  assert.ok(g.mapSkin.id !== 'clouds', 'left the cloud realm behind');
+  assert.ok(g.chests.length > 0, 'map 4 lays out its chests');
+  assert.ok(g.portal, 'map 4 has its exit');
   assert.deepStrictEqual(g.defeatedGods, ['stormfather'], 'the fallen god is remembered');
-  g.mapTier = 4;
   const pool = g.survPool(0);
   assert.ok(pool.includes('stormfather'), 'risen god walks map 4');
   assert.ok(!pool.includes('snapper'), 'map 4 has no small fry');
@@ -1163,6 +1165,66 @@ t('score cue mutes the music-bus pickup sting', () => {
   assert.strictEqual(music.action('pickup'), true, 'muted: action reports played, no sfx fallback');
   music.setCues([]);
   assert.strictEqual(music.action('pickup'), false, 'classic mode falls back to the sfx twin');
+});
+
+/* ───────────────── 13. round-10: chest tiers, god scaling, stats ───────────────── */
+console.log('chest tiers + god scaling:');
+t('chest tiers: weak-only I, no GOOD in II, two GOOD + one mid in III', () => {
+  const g = freshOutlands();
+  for (let k = 0; k < 5; k++) {
+    const o1 = g.pickChestOptions('buff', 1);
+    assert.ok(o1.length > 0, 'tier I always offers choices');
+    o1.forEach((o) => assert.strictEqual(eng.buffClassOf(o), 'weak', `T1 offered ${o}`));
+    const o2 = g.pickChestOptions('buff', 2);
+    assert.ok(o2.length > 0, 'tier II always offers choices');
+    o2.forEach((o) => assert.notStrictEqual(eng.buffClassOf(o), 'good', `T2 leaked GOOD ${o}`));
+  }
+  const o3 = g.pickChestOptions('buff', 3);
+  const goods = o3.filter((o) => eng.buffClassOf(o) === 'good');
+  const mids = o3.filter((o) => eng.buffClassOf(o) === 'mid');
+  assert.strictEqual(goods.length, 2, `tier III = two GOOD, got ${JSON.stringify(o3)}`);
+  assert.strictEqual(mids.length, 1, 'tier III = one from the two-tier bench');
+});
+
+t('grants: tier I = 5% / one stack, tier III pays GOOD full + mid two-tier', () => {
+  const g1 = freshOutlands();
+  g1.chestPick = { kind: 'buff', options: ['siphon'], tier: 1, now: {}, caps: {} };
+  g1.chooseChest(0);
+  assert.strictEqual(Math.round((g1.buffs.siphon ?? 0) * 25), 5, 'T1 siphon =5%');
+  const g2 = freshOutlands();
+  g2.chestPick = { kind: 'buff', options: ['siphon'], tier: 3, now: {}, caps: {} };
+  g2.chooseChest(0);
+  assert.strictEqual(Math.round((g2.buffs.siphon ?? 0) * 25), 25, 'T3 GOOD = full25%');
+  const g3 = freshOutlands();
+  g3.chestPick = { kind: 'buff', options: ['bounty'], tier: 3, now: {}, caps: {} };
+  g3.chooseChest(0);
+  assert.strictEqual(Math.round((g3.buffs.bounty ?? 0) * 25), 15, 'T3 mid = two-tier15%');
+  const g4 = freshOutlands();
+  g4.chestPick = { kind: 'buff', options: ['twin'], tier: 1, now: {}, caps: {} };
+  g4.chooseChest(0);
+  assert.strictEqual(g4.buffs.twin, 1, 'T1 flat = one stack');
+});
+
+t('god HP scales with the player build — never a one-shot', () => {
+  const orig = Math.random;
+  try {
+    Math.random = () => 0.999; // deterministic: no crit rolls
+    const plain = freshOutlands();
+    const a = plain.spawnGod('stormfather');
+    const buffed = freshOutlands();
+    buffed.buffs.might = 6;
+    const b = buffed.spawnGod('stormfather');
+    assert.ok(b.maxHp > a.maxHp, `buffed god ${b.maxHp} > plain ${a.maxHp}`);
+    assert.ok(b.maxHp >= Math.floor(buffed.dmg(1) * 30), `≥30 full hits (${b.maxHp} vs ${buffed.dmg(1)})`);
+  } finally {
+    Math.random = orig;
+  }
+});
+
+t('stat lines are clean and correct', () => {
+  assert.strictEqual(eng.buffStatLine('siphon', 4), '100%', 'life steal at cap');
+  assert.strictEqual(eng.buffStatLine('fortitude', 2), '+50 HP');
+  assert.strictEqual(eng.buffStatLine('twin', 3), '+3');
 });
 
 rmSync(outDir, { recursive: true, force: true });

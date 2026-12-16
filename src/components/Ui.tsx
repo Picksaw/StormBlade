@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BoltDivider, StormInsignia } from './Brand';
-import type { Hud } from '../game/engine';
+import { BUFF_TIER_COLOR, buffClassOf, buffStatLine, type Hud } from '../game/engine';
 import { clamp, formatScore, type HighScore } from '../game/core';
 import { bladeLabel, STR, type Lang, type Strings } from '../game/i18n';
 import {
@@ -591,12 +591,20 @@ export function HudLayer({
               <span className="text-[0.8125rem] font-black text-amber-300">
                 ◆ {hud.credits ?? 0} <span className="font-bold text-amber-300/60">{t.creditsLabel}</span>
               </span>
-              {Object.entries(hud.buffs ?? {}).map(([k, n]) => (
-                <span key={k} className="sb2-chip !border-amber-300/25 !bg-amber-300/10 !text-[9px] !text-amber-200/95">
-                  {dict[`outB_${k}`] ?? k}
-                  {n > 1 ? ` ×${n}` : ''}
-                </span>
-              ))}
+              {Object.entries(hud.buffs ?? {}).map(([k, n]) => {
+                const col = BUFF_TIER_COLOR[buffClassOf(k)];
+                const shown = Math.round(n * 10) / 10;
+                return (
+                  <span
+                    key={k}
+                    className="sb2-chip !border-white/15 !bg-white/[0.06] !text-[9px]"
+                    style={{ borderColor: `${col}66`, background: `${col}1f`, color: col }}
+                  >
+                    {dict[`outB_${k}`] ?? k}
+                    {shown > 1 ? ` ×${shown}` : ''}
+                  </span>
+                );
+              })}
             </div>
           )}
 
@@ -2113,6 +2121,7 @@ export type UserSettings = {
   sfxVol: number;
   shake: boolean;
   reduceMotion: boolean;
+  reduceFx: boolean;
   minimap: boolean;
   camSmooth: number;
   audioSystem: 'classic' | 'experimental';
@@ -2301,6 +2310,7 @@ export function SettingsScreen({
           )}
           {toggle(t.setShake, settings.shake, (v) => onChange({ shake: v }))}
           {toggle(t.setReduceMotion, settings.reduceMotion, (v) => onChange({ reduceMotion: v }))}
+          {toggle(t.setFx, settings.reduceFx, (v) => onChange({ reduceFx: v }))}
           {toggle(t.setMinimap, settings.minimap, (v) => onChange({ minimap: v }))}
             </>
           )}
@@ -2322,31 +2332,7 @@ export function SettingsScreen({
 /* ---------------------------------------------------------- chest choice */
 
 /** Live totals for the numeric blessings — "how much do I already have". */
-function buffNowLine(t: Record<string, string>, id: string, n: number, c: number): string | null {
-  // fractional stacks arrive from %-blessing tiers — always print clean numbers
-  // (never 17.99999999999999) and use the current per-stack values
-  const R = (v: number) => Math.round(v);
-  const N = Math.round(n * 100) / 100;
-  const f = (k: string, v: string | number) =>
-    (t[k] ?? '').replace('{v}', String(v)).replace('{n}', String(N)).replace('{c}', String(c));
-  switch (id) {
-    case 'siphon': return f('nowSiphon', R(n * 25)); // cap 4 = 100% lifesteal
-    case 'bounty': return f('nowBounty', R(n * 25));
-    case 'might': return f('nowMight', R(n * 15));
-    case 'crit': return f('nowCrit', R(n * 7));
-    case 'armor': return f('nowArmor', R(n * 8));
-    case 'thorns': return f('nowThorns', R(n * 30));
-    case 'chain': return f('nowChain', R(n * 30));
-    case 'fortitude': return f('nowHp', R(n * 25));
-    case 'atkSpd': return f('nowAtkSpd', R((1 - Math.pow(0.85, n)) * 100));
-    case 'rift': return f('nowRift', R((1 - Math.pow(0.75, n)) * 100));
-    case 'throwSpeed': return f('nowThrow', R(n * 12));
-    case 'swiftness': return f('nowSwift', R(n * 8));
-    case 'reach': return f('nowReach', R(n * 8));
-    case 'twin': return f('nowTwin', N);
-    default: return c > 0 ? f('nowStacks', N) : null;
-  }
-}
+
 
 /** Outlands chest: pick 1 of 3 blessings (or blades) — or keep what you hold. Freezes the world. */
 export function ChestOverlay({
@@ -2354,7 +2340,7 @@ export function ChestOverlay({
   lang,
   onPick,
 }: {
-  chest: { kind: 'buff' | 'sword'; options: string[]; tier?: number; now?: Record<string, number>; caps?: Record<string, number> };
+  chest: { kind: 'buff' | 'sword'; options: string[]; tier?: number; now?: Record<string, number>; caps?: Record<string, number>; next?: Record<string, number> };
   lang: Lang;
   onPick: (i: number) => void;
 }) {
@@ -2365,6 +2351,9 @@ export function ChestOverlay({
       <div className="sb2-panel sb2-enter w-full max-w-md rounded-xl !border-amber-300/45 p-5 shadow-[0_40px_120px_rgba(0,0,0,0.7)]">
         <div className="mb-3 text-center text-[11px] font-bold tracking-[0.3em] text-amber-300 uppercase">
           {chest.kind === 'buff' ? t.pickBuff : t.pickSword}
+          {chest.kind === 'buff' && chest.tier
+            ? ` · ${['I', 'II', 'III'][Math.min(2, Math.max(0, (chest.tier ?? 1) - 1))]}`
+            : ''}
         </div>
         <div className="grid gap-2">
           {chest.options.map((id, i) => (
@@ -2375,21 +2364,37 @@ export function ChestOverlay({
                 e.preventDefault();
                 onPick(i);
               }}
-              className="rounded-lg border border-white/8 bg-white/[0.04] px-4 py-3 text-left transition hover:border-amber-300/60 hover:bg-amber-300/[0.07] active:scale-[0.98]"
+              className="rounded-lg border px-4 py-3 text-left transition active:scale-[0.98]"
+              style={
+                chest.kind === 'buff'
+                  ? {
+                      borderColor: `${BUFF_TIER_COLOR[buffClassOf(id)]}59`,
+                      background: `${BUFF_TIER_COLOR[buffClassOf(id)]}14`,
+                    }
+                  : undefined
+              }
             >
               {chest.kind === 'buff' ? (
                 <>
-                  <div className="text-sm font-bold text-amber-200">{labels[`outB_${id}`] ?? id}</div>
+                  <div
+                    className="text-sm font-bold"
+                    style={{ color: BUFF_TIER_COLOR[buffClassOf(id)] }}
+                  >
+                    {labels[`outB_${id}`] ?? id}
+                  </div>
                   <div className="text-[11px] text-slate-400">{labels[`outB_${id}D`] ?? ''}</div>
                   {(() => {
-                    const line = buffNowLine(labels, id, chest.now?.[id] ?? 0, chest.caps?.[id] ?? 0);
-                    return line ? <div className="mt-0.5 text-[11px] font-semibold text-emerald-300/90">{line}</div> : null;
+                    // the overall blessing right after the pick — no math left
+                    const now = chest.now?.[id] ?? 0;
+                    const next = chest.next?.[id];
+                    if (next === undefined) return null;
+                    const after = buffStatLine(id, next);
+                    return (
+                      <div className="mt-0.5 text-[11px] font-semibold text-emerald-300/90">
+                        {now > 0 ? `${buffStatLine(id, now)} → ${after}` : `→ ${after}`}
+                      </div>
+                    );
                   })()}
-                  {id === 'twin' && chest.tier ? (
-                    <div className="mt-0.5 text-[11px] font-semibold text-cyan-300/90">
-                      {(labels.twinPick ?? '').replace('{g}', String([1, 2, 4][Math.min(2, Math.max(0, chest.tier - 1))]))}
-                    </div>
-                  ) : null}
                 </>
               ) : (() => {
                 const sk = SWORD_SKINS.find((x) => x.id === id);

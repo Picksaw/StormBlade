@@ -385,7 +385,7 @@ export interface Hud {
   /** Storm difficulty level1–10 (10 = storm god) — outlands only. */
   storm?: number;
   buffs?: Record<string, number>;
-  chest?: { kind: 'buff' | 'sword'; options: string[]; tier?: number; now?: Record<string, number>; caps?: Record<string, number> } | null;
+  chest?: { kind: 'buff' | 'sword'; options: string[]; tier?: number; now?: Record<string, number>; caps?: Record<string, number>; next?: Record<string, number> } | null;
   bladeId?: string;
   /** Outlands minimap: world size + normalized-interest blips. */
   /** Off-screen teleport bar — kill progress while the portal is out of view. */
@@ -422,9 +422,23 @@ const BUFF_CAPS: Record<string, number> = {
 const PCT_V: Record<string, number> = {
   bounty: 25, crit: 7, might: 15, armor: 8, swiftness: 8, thorns: 30, chain: 30, siphon: 25,
 };
-const PCT_BUFFS = new Set(Object.keys(PCT_V));
-/** Chest tier grant for %-blessings — one fractional stack: I = 20%, II = 60%, III = 100%. */
-const PCT_GRANT = [0.2, 0.6, 1];
+/** Blessing tiers: GOOD lands ONLY in tier-3 chests, WEAK only powers tier 1. */
+const BUFF_CLASS: Record<string, 'weak' | 'mid' | 'good'> = {
+  armor: 'weak', swiftness: 'weak', thorns: 'weak', fortitude: 'weak', aura: 'weak', flameGround: 'weak',
+  chain: 'mid', rift: 'mid', reach: 'mid', throwSpeed: 'mid', bounty: 'mid', venom: 'mid',
+  might: 'good', siphon: 'good', twin: 'good', crit: 'good', atkSpd: 'good', returnThrow: 'good',
+};
+export const buffClassOf = (id: string): 'weak' | 'mid' | 'good' => BUFF_CLASS[id] ?? 'mid';
+/** Buff tier colors — weak slate, mid sky, good gold (chips + chest cards). */
+export const BUFF_TIER_COLOR: Record<string, string> = { weak: '#94a3b8', mid: '#38bdf8', good: '#fbbf24' };
+/** Compact buff value for cards: "40%" / "+50 HP" / "×2". */
+export function buffStatLine(id: string, stacks: number): string {
+  const pv = PCT_V[id];
+  if (pv !== undefined) return `${Math.round(stacks * pv)}%`;
+  if (id === 'fortitude') return `+${Math.round(stacks * 25)} HP`;
+  if (id === 'twin') return `+${Math.round(stacks)}`;
+  return `×${Math.round(stacks * 100) / 100}`;
+}
 
 /** Decorative + structural map features generated per run/map tier. */
 export type PropKind = 'obelisk' | 'arch' | 'column' | 'spire' | 'crystal' | 'antenna' | 'sign' | 'crater' | 'debris';
@@ -700,7 +714,7 @@ export class Game {
   runT = 0;
   buffs: Record<string, number> = {};
   chests: Chest[] = [];
-  chestPick: { kind: 'buff' | 'sword'; options: string[]; tier: number; now?: Record<string, number>; caps?: Record<string, number> } | null = null;
+  chestPick: { kind: 'buff' | 'sword'; options: string[]; tier: number; now?: Record<string, number>; caps?: Record<string, number>; next?: Record<string, number> } | null = null;
   survSpawnT = 1.2;
   swordOpens = 0;
   mapTier = 1;
@@ -724,6 +738,8 @@ export class Game {
   defeatedGods: EnemyKind[] = [];
   /** map-15 final fallen — the outlands run is complete. */
   outlandsWon = false;
+  /** Graphics setting: quartered decorative particles. */
+  lowFx = false;
   mapProps: MapProp[] = [];
   bladeId = '';
   siphonTextT = 0;
@@ -1096,6 +1112,7 @@ export class Game {
   // ---------------------------------------------------------------- particles
   spark(x: number, y: number, n: number, color: string, speed = 260, size = 2.4, spread = TAU, dir = 0) {
     if (this.reducedFx) n = Math.min(n, 4);
+    if (this.lowFx) n = Math.ceil(n * 0.25);
     for (let i = 0; i < n; i++) {
       if (!this.canSpawn()) return;
       const a = dir + (Math.random() - 0.5) * spread;
@@ -1119,6 +1136,8 @@ export class Game {
   }
 
   motes(x: number, y: number, n: number, color: string, speed = 90, size = 6) {
+    if (this.reducedFx) n = Math.min(n, 3);
+    if (this.lowFx) n = Math.ceil(n * 0.25);
     for (let i = 0; i < n; i++) {
       if (!this.canSpawn()) return;
       const a = Math.random() * TAU;
@@ -6122,11 +6141,11 @@ export class Game {
       ...(mT >= 7 ? (['weaver'] as EnemyKind[]) : []),
       ...(mT >= 8 ? (['apex'] as EnemyKind[]) : []),
     ];
-    const elites: EnemyKind[] = mT >= 3 ? GOD_KINDS.slice() : [];
+    // gods enter the pool ONLY once defeated — the rest wait their duel
     const risen: EnemyKind[] = this.defeatedGods.slice();
     // map 4+: the small miners are gone — only the big guys (and the risen gods)
-    if (mT >= 4) return [...bigs, ...elites, ...risen];
-    return [...smalls, ...(mT >= 3 ? bigs : []), ...elites, ...risen];
+    if (mT >= 4) return [...bigs, ...risen];
+    return [...smalls, ...(mT >= 3 ? bigs : []), ...risen];
   }
 
   /** Mini boss: a heavy scaled up — spawned once per minute of the spawn phase. */
@@ -6204,7 +6223,16 @@ export class Game {
   }
 
   /** Three options to pick from: blessings (respect caps) or random blades. */
-  private pickChestOptions(kind: 'buff' | 'sword'): string[] {
+  /** Chest grant in stacks: tier 1 = slow (exactly 5% / one stack),
+   *  tier 2 = mid pace, tier 3 pays GOOD blessings in full. */
+  private buffGrant(id: string, tier: number): number {
+    const pv = PCT_V[id];
+    if (tier <= 1) return pv !== undefined ? 5 / pv : 1;
+    if (tier === 2) return pv !== undefined ? 0.6 : 2;
+    return buffClassOf(id) === 'good' ? (pv !== undefined ? 1 : 4) : pv !== undefined ? 0.6 : 2;
+  }
+
+  private pickChestOptions(kind: 'buff' | 'sword', tier = 2): string[] {
     if (kind === 'sword') {
       // tier rises every 2 minutes of the run: low blades first, legends late
       const caps = [180, 320, 550, 850, Infinity];
@@ -6219,12 +6247,32 @@ export class Game {
     const caps = BUFF_CAPS;
     // filled-to-cap blessings drop out of the pool entirely — a chest must
     // never offer "+0 ·5/5" dead choices again
-    const pool = Object.keys(caps).filter((k) => (this.buffs[k] ?? 0) < caps[k]);
-    for (let i = pool.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [pool[i], pool[j]] = [pool[j], pool[i]];
+    const alive = Object.keys(caps).filter((k) => (this.buffs[k] ?? 0) < caps[k]);
+    const shuffled = (arr: string[]) => {
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    };
+    if (kind === 'buff') {
+      if (tier <= 1) {
+        // slow upgrades: weak blessings only, everything at 5%
+        return shuffled(alive.filter((k) => buffClassOf(k) === 'weak')).slice(0, 3);
+      }
+      if (tier === 2) {
+        // the huge blessings live in tier 3 only
+        return shuffled(alive.filter((k) => buffClassOf(k) !== 'good')).slice(0, 3);
+      }
+      // tier 3: two GOOD blessings + one from the two-tier (mid) bench
+      const good = shuffled(alive.filter((k) => buffClassOf(k) === 'good'));
+      const mid = shuffled(alive.filter((k) => buffClassOf(k) === 'mid'));
+      const opts = [...good.slice(0, 2), ...mid.slice(0, 1)];
+      if (opts.length >= 3) return opts;
+      const rest = shuffled(alive.filter((k) => !opts.includes(k)));
+      return [...opts, ...rest].slice(0, 3); // emergency fill on a thin book
     }
-    return pool.slice(0, 3);
+    return shuffled(alive).slice(0, 3);
   }
 
   /** Outlands director: ring spawns, per-minute ramp + mini boss, chests, portal. */
@@ -6328,7 +6376,7 @@ export class Game {
       if (dist(c.x, c.y, this.px, this.py) >= 52) continue;
       if (this.credits >= c.cost) {
         this.credits -= c.cost;
-        const opts = this.pickChestOptions(c.kind);
+        const opts = this.pickChestOptions(c.kind, c.kind === 'buff' ? c.tier ?? 1 : 2);
         if (c.kind === 'buff' && opts.length === 0) {
           // every blessing is maxed — the chest becomes a supply cache
           this.credits += c.cost; // nothing to buy: refund the entry
@@ -6349,6 +6397,11 @@ export class Game {
           tier: c.kind === 'buff' ? c.tier : 0,
           now: c.kind === 'buff' ? Object.fromEntries(opts.map((o) => [o, this.buffs[o] ?? 0])) : undefined,
           caps: c.kind === 'buff' ? { ...BUFF_CAPS } : undefined,
+          // projected totals: what the blessing becomes once taken
+          next:
+            c.kind === 'buff'
+              ? Object.fromEntries(opts.map((o) => [o, (this.buffs[o] ?? 0) + this.buffGrant(o, c.tier)]))
+              : undefined,
         };
         this.chests.splice(this.chests.indexOf(c), 1);
         this.timeScale = 0;
@@ -6504,6 +6557,11 @@ export class Game {
    *  buffs and blades carry over. Each map is deadlier than the last. */
   private portalEnter() {
     this.mapTier++;
+    this.enterCurrentMap();
+  }
+
+  /** Arena duel maps (3/6/9/12/15) are boss-fight-only rooms. */
+  private enterCurrentMap() {
     if (GOD_FOR_MAP[this.mapTier]) {
       this.enterArena();
       return;
@@ -6595,8 +6653,15 @@ export class Game {
     e.godForm = 1;
     e.godGrow = 1;
     const idx = Math.max(0, GOD_KINDS.indexOf(kind));
-    const hpMult = BOSS_HP_MULT * Math.pow(this.swordPower.dmg, BOSS_HP_EXP) * (1 + idx * 0.35);
-    const hp = Math.max(80, Math.round(DEFS[kind].hp * hpMult * 1.5));
+    // "100% scaled with your buffs and damage": weapon + blessing output feeds
+    // the pool, and a hard floor guarantees ≥30 full hits — no one-shots
+    const perHit = Math.max(0.1, this.dmg(1));
+    const buffMult = Math.max(1, perHit / Math.max(0.1, this.swordPower.dmg));
+    const hp = Math.max(
+      Math.round(DEFS[kind].hp * BOSS_HP_MULT * Math.pow(this.swordPower.dmg, BOSS_HP_EXP) * buffMult * (1 + idx * 0.35)),
+      Math.round(perHit * 30),
+      80,
+    );
     e.hp = e.maxHp = hp;
     e.r = Math.round(DEFS[kind].r * 1.5);
     e.score = DEFS[kind].score * 3;
@@ -6624,11 +6689,9 @@ export class Game {
       this.onOutlandsWin?.();
       return;
     }
-    this.layoutChests();
-    this.spawnOutlandsPortal();
-    this.waveBanner = 2.6;
-    this.waveBannerText = this.t().mapLabel.replace('{n}', String(this.mapTier));
-    this.emitHud();
+    // no chests, no exit on the arena — the duel WAS the map: step through
+    this.mapTier++;
+    this.enterCurrentMap();
   }
 
   private godBarState() {
@@ -6761,11 +6824,9 @@ export class Game {
     const id = this.chestPick.options[i];
     if (id === undefined) return;
     if (this.chestPick.kind === 'buff') {
-      // power curve per tier: plain blessings I = 1×, II = 2×, III = 4× stacks;
-      // %-blessings take ONE fractional stack instead — tier I = 20% of the
-      // blessing, II = 60%, III = full (prospect:5% / 15% / 25%, never doubled)
-      const ti = Math.min(2, Math.max(0, (this.chestPick.tier ?? 1) - 1));
-      this.applyOutBuff(id, PCT_BUFFS.has(id) ? PCT_GRANT[ti] : [1, 2, 4][ti]);
+      // tier rules: I = weak at 5%/1 stack (slow), II = mid pace (never GOOD),
+      // III = two GOOD in full + one mid at the two-tier grant
+      this.applyOutBuff(id, this.buffGrant(id, this.chestPick.tier || 2));
     } else {
       this.swordPower = swordPowerOf(id) ?? DEFAULT_POWER;
       this.bladeId = id;
@@ -6797,7 +6858,8 @@ export class Game {
     const pv = PCT_V[id];
     const gain = pv ? `+${Math.round(granted * pv)}%` : `+${granted}`;
     const total = pv ? `${Math.round((this.buffs[id] ?? 0) * pv)}%` : `${this.buffs[id]}/${cap}`;
-    this.text(this.px, this.py - 56, `${labels[`outB_${id}`] ?? id} ${gain} · ${total}`, '#ffd166', 18);
+    // the overall value right after the pick — no math left for the player
+    this.text(this.px, this.py - 56, `${labels[`outB_${id}`] ?? id} ${gain} → ${total}`, '#ffd166', 18);
     this.ring(this.px, this.py, 70, '#ffd166', 0.5, 3);
     sfx.heal();
   }

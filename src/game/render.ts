@@ -109,6 +109,38 @@ export class Renderer {
     g.setTransform(s * dpr, 0, 0, s * dpr, pad * s * dpr, pad * s * dpr);
 
     const ms = this.mapSkin;
+    if (ms.id === 'clouds') {
+      // a whole other place: storm-blue heights, warm horizon, sun glow
+      const sky = g.createLinearGradient(0, -pad, 0, h + pad);
+      sky.addColorStop(0, '#0a1230');
+      sky.addColorStop(0.45, '#1b2b5e');
+      sky.addColorStop(0.78, '#43407c');
+      sky.addColorStop(1, '#7a5f92');
+      g.fillStyle = sky;
+      g.fillRect(-pad, -pad, w + pad * 2, h + pad * 2);
+      const sun = g.createRadialGradient(w * 0.7, h * 0.16, 10, w * 0.7, h * 0.16, Math.max(w, h) * 0.55);
+      sun.addColorStop(0, 'rgba(255,236,200,0.55)');
+      sun.addColorStop(0.25, 'rgba(255,214,170,0.18)');
+      sun.addColorStop(1, 'rgba(255,214,170,0)');
+      g.fillStyle = sun;
+      g.fillRect(-pad, -pad, w + pad * 2, h + pad * 2);
+      // far cloud banks sitting on the horizon
+      for (let i = 0; i < 12; i++) {
+        const cx = ((i * 0.6180339887) % 1) * (w + 200) - 100;
+        const cy = h * (0.72 + ((i * 0.37) % 1) * 0.24);
+        const r = 70 + ((i * 53) % 90);
+        const bank = g.createRadialGradient(cx, cy - r * 0.2, r * 0.2, cx, cy, r);
+        bank.addColorStop(0, 'rgba(232,238,255,0.5)');
+        bank.addColorStop(0.6, 'rgba(178,190,235,0.24)');
+        bank.addColorStop(1, 'rgba(140,152,205,0)');
+        g.fillStyle = bank;
+        g.beginPath();
+        g.arc(cx, cy, r, 0, TAU);
+        g.fill();
+      }
+      this.bg = c;
+      return;
+    }
     // void
     g.fillStyle = ms.bg0;
     g.fillRect(-pad, -pad, w + pad * 2, h + pad * 2);
@@ -2918,53 +2950,110 @@ export class Renderer {
       return x - Math.floor(x);
     };
 
-    // ---- crisp world grid (the stretched bg carries no grid)
-    ctx.strokeStyle = ms.grid;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = 0; x <= W; x += 60) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, H);
-    }
-    for (let y = 0; y <= H; y += 60) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(W, y);
-    }
-    ctx.stroke();
-
-    // ---- Cloud arena: drifting neon puffs + lightning paths over the floor
     if (ms.id === 'clouds') {
-      for (let i = 0; i < 14; i++) {
-        const hx = hash(i * 3 + 1) * W;
-        const hy = hash(i * 3 + 2) * H;
-        const hr = 60 + hash(i * 3 + 3) * 120;
-        const drift = Math.sin(t * 0.4 + i) * 8;
+      // ── majestic cloud arena: a floating cloud platform, god rays, drifting
+      //    wisps — realistic shading, nothing neon about it ──
+      const lowFx = game.lowFx;
+      const puff = (cx: number, cy: number, r: number, alpha: number) => {
+        const g1 = ctx.createRadialGradient(cx, cy - r * 0.25, r * 0.15, cx, cy, r);
+        g1.addColorStop(0, `rgba(255,255,255,${alpha})`);
+        g1.addColorStop(0.55, `rgba(226,232,255,${alpha * 0.8})`);
+        g1.addColorStop(1, 'rgba(140,150,200,0)');
+        ctx.fillStyle = g1;
         ctx.beginPath();
-        ctx.ellipse(hx + drift, hy, hr, hr * 0.55, 0, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(200,190,255,${(0.05 + hash(i) * 0.05).toFixed(3)})`;
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = `rgba(179,136,255,${(0.1 + hash(i + 7) * 0.12).toFixed(3)})`;
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-      }
-      for (let b = 0; b < 3; b++) {
-        const flick = 0.35 + 0.65 * Math.abs(Math.sin(t * (1.4 + b * 0.5) + b * 2.1));
-        let lx = hash(b + 40) * W;
-        let ly = -10;
+        const g2 = ctx.createRadialGradient(cx, cy + r * 0.45, r * 0.1, cx, cy + r * 0.45, r * 0.8);
+        g2.addColorStop(0, `rgba(88,98,150,${alpha * 0.32})`);
+        g2.addColorStop(1, 'rgba(88,98,150,0)');
+        ctx.fillStyle = g2;
         ctx.beginPath();
-        ctx.moveTo(lx, ly);
-        for (let sgi = 0; sgi < 9; sgi++) {
-          lx += (hash(b * 17 + sgi) - 0.5) * 140;
-          ly += H / 9;
-          ctx.lineTo(lx, ly);
-        }
-        ctx.strokeStyle = `rgba(125,255,178,${(0.22 * flick).toFixed(3)})`;
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        ctx.strokeStyle = `rgba(255,255,255,${(0.4 * flick).toFixed(3)})`;
-        ctx.lineWidth = 0.8;
-        ctx.stroke();
+        ctx.arc(cx, cy + r * 0.45, r * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      };
+
+      // god rays falling from the storm ceiling
+      const rayN = lowFx ? 2 : 5;
+      for (let i = 0; i < rayN; i++) {
+        const rx0 = (W / (rayN + 1)) * (i + 1) + Math.sin(t * 0.3 + i) * 30;
+        const rw = 60 + hash(i + 90) * 90;
+        const sway = Math.sin(t * 0.22 + i * 1.7) * 0.12;
+        ctx.save();
+        ctx.translate(rx0, 0);
+        ctx.rotate(sway);
+        const rg = ctx.createLinearGradient(0, 0, 0, H);
+        rg.addColorStop(0, 'rgba(255,244,214,0.14)');
+        rg.addColorStop(1, 'rgba(255,244,214,0)');
+        ctx.fillStyle = rg;
+        ctx.fillRect(-rw / 2, 0, rw, H);
+        ctx.restore();
       }
+
+      // the platform: a piled mass of shaded cloud filling the arena
+      const rx = W * 0.475;
+      const ry = H * 0.46;
+      const cx0 = W / 2;
+      const cy0 = H / 2;
+      const inside = (px: number, py: number, k: number) =>
+        ((px - cx0) / (rx * k)) ** 2 + ((py - cy0) / (ry * k)) ** 2 <= 1;
+      // soft base so the sky never shows through the playfield
+      const base = ctx.createRadialGradient(cx0, cy0, Math.min(rx, ry) * 0.2, cx0, cy0, rx);
+      base.addColorStop(0, 'rgba(214,222,248,0.55)');
+      base.addColorStop(0.7, 'rgba(178,190,235,0.4)');
+      base.addColorStop(1, 'rgba(150,163,215,0)');
+      ctx.fillStyle = base;
+      ctx.beginPath();
+      ctx.ellipse(cx0, cy0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      const puffs = lowFx ? 16 : 34;
+      for (let i = 0; i < puffs; i++) {
+        const a = hash(i * 5 + 2) * TAU;
+        const rad = Math.sqrt(hash(i * 5 + 3)) * 0.92;
+        const px = cx0 + Math.cos(a) * rx * rad;
+        const py = cy0 + Math.sin(a) * ry * rad;
+        if (!inside(px, py, 1)) continue;
+        const drift = Math.sin(t * 0.35 + i) * 5;
+        puff(px + drift, py, 70 + hash(i * 5 + 4) * 90, 0.5 + hash(i * 5 + 5) * 0.32);
+      }
+      // bright fluffy rim along the platform edge
+      const rim = lowFx ? 10 : 22;
+      for (let i = 0; i < rim; i++) {
+        const a = (i / rim) * TAU + Math.sin(t * 0.15 + i) * 0.04;
+        const px = cx0 + Math.cos(a) * rx * 0.97;
+        const py = cy0 + Math.sin(a) * ry * 0.97;
+        puff(px, py, 55 + hash(i + 60) * 55, 0.75);
+      }
+      // drifting wisps above the platform
+      if (!lowFx) {
+        for (let i = 0; i < 6; i++) {
+          const wx = ((hash(i + 70) * W + t * (12 + i * 4)) % (W + 240)) - 120;
+          const wy = H * (0.15 + hash(i + 80) * 0.7);
+          puff(wx, wy, 34 + hash(i + 85) * 40, 0.22);
+        }
+      }
+      // a rare soft flash deep in the storm ceiling
+      const flash = Math.pow(Math.max(0, Math.sin(t * 0.55 + 1.3)), 40);
+      if (flash > 0.02) {
+        const fg = ctx.createRadialGradient(W * 0.3, -40, 10, W * 0.3, -40, H * 0.7);
+        fg.addColorStop(0, `rgba(235,240,255,${(0.5 * flash).toFixed(3)})`);
+        fg.addColorStop(1, 'rgba(235,240,255,0)');
+        ctx.fillStyle = fg;
+        ctx.fillRect(0, 0, W, H * 0.7);
+      }
+    } else {
+      // ---- crisp world grid (the stretched bg carries no grid)
+      ctx.strokeStyle = ms.grid;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = 0; x <= W; x += 60) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, H);
+      }
+      for (let y = 0; y <= H; y += 60) {
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y);
+      }
+      ctx.stroke();
     }
 
     // ---- Flame Ground pools (blessing): ember rings that fade out
