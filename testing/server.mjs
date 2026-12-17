@@ -6,7 +6,8 @@
  *  - mock leaderboard API : HTTPS on 127.0.0.1:8443 with a self-signed
  *                     cert, reachable in the browser via Chromium's
  *                     --host-resolver-rules mapping of the baked-in
- *                     workers.dev URL. Implements the same routes as
+ *                     API hostname (stormblade-api.picksaw.ir).
+ *                     Implements the same routes as
  *                     leaderboard-worker.js (register/login/profile/submit/
  *                     board) plus a /_debug introspection endpoint.
  *
@@ -23,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const API_MODE_FILE = '/tmp/sb-api-mode';
-export const API_HOST = 'curly-hall-ecb2.amirpixie82.workers.dev';
+export const API_HOST = 'stormblade-api.picksaw.ir';
 export const API_PORT = 8443;
 export const STATIC_PORT = 8080;
 

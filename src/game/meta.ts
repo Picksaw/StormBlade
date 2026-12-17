@@ -263,7 +263,7 @@ export function resolveName(p: Profile): string {
  * the game will push each run and pull the top scores — no other
  * changes needed. Empty string = local board only.
  * ----------------------------------------------------------- */
-export const LEADERBOARD_API = 'https://curly-hall-ecb2.amirpixie82.workers.dev';
+export const LEADERBOARD_API = 'https://stormblade-api.picksaw.ir';
 
 export async function pushGlobalScore(entry: { name: string; score: number; wave: number; mode?: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands' }) {
   if (!LEADERBOARD_API) return;

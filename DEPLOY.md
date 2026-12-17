@@ -152,7 +152,7 @@ a problem, lower `PW_ITERS` (never below 10 000) or upgrade the Worker.
 **Post-deploy smoke checks** (replace the host if you ever move the worker):
 
 ```bash
-W=https://curly-hall-ecb2.amirpixie82.workers.dev
+W=https://stormblade-api.picksaw.ir
 
 # 1) method guard — expect: 405 {"ok":false,"error":"bad_method"}
 curl -i -X PUT "$W/login"

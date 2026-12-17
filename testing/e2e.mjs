@@ -8,7 +8,7 @@
  *   - dist/      served at http://localhost:8080/StormBlade/  (GitHub Pages style)
  *   - dist-app/  served at http://localhost:8080/app/         (packaged-app style)
  *   - a mock of the Cloudflare leaderboard worker on HTTPS :8443, reached
- *     through --host-resolver-rules mapping of the baked-in workers.dev URL
+ *     through --host-resolver-rules mapping of the baked-in API hostname
  *
  * "Losing the internet" = CDP offline emulation (flips navigator.onLine and
  * fires online/offline events) + both servers actually stopped.
