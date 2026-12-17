@@ -39,9 +39,11 @@
  *   · passwords: PBKDF2-SHA256, default 30 000 iters (env PW_ITERS,
  *     clamped 10k–100k = the workerd runtime ceiling); legacy plain
  *     SHA-256 accounts verify and upgrade transparently on login
- *   · rate limits: KV-backed on /login (per-user + per-IP) and /register
- *     (per-IP); in-memory on /profile + /submit. Knobs: RL_LOGIN_USER,
- *     RL_LOGIN_IP, RL_REG_IP, RL_WINDOW_S, RL_PROFILE, RL_SUBMIT
+ *   · rate limits: in-memory on /login (per-user + per-IP), /register
+ *     (per-IP) and /profile + /submit — failed auth costs ZERO KV writes
+ *     (the Free plan's 1 000 writes/day must not be exhaustible).
+ *     Knobs: RL_LOGIN_USER, RL_LOGIN_IP, RL_REG_IP, RL_WINDOW_S,
+ *     RL_PROFILE, RL_SUBMIT
  *   · /profile merge: ts-based last-write-wins for scalars (fixes the
  *     old max() currency resurrection), owned lists always union;
  *     pushes without ts keep the historical max-merge (old clients)
@@ -143,11 +145,18 @@ async function verifyPass(acc, pass) {
 }
 
 /* ----------------------------------------------------- rate limiting ---
- * KV-backed counters on the auth routes (survive isolate rotation),
- * in-memory windows on the authenticated write routes (zero KV cost).
- * Counters are only WRITTEN on failure/attempt traffic so normal play
- * never burns the free-tier KV write quota. Knobs (env): RL_LOGIN_USER,
- * RL_LOGIN_IP, RL_REG_IP, RL_WINDOW_S — failures per window.
+ * ALL counters live in isolate memory (the `l1` map): failed
+ * authentication attempts must cost ZERO KV writes. The Free plan allows
+ * 1 000 KV writes/day — with the previous per-attempt puts (~2 per failed
+ * login, 1 per failed register), ~500 unauthenticated requests exhausted
+ * EVERY online write (registration, profile sync, boards, token rotation)
+ * until the next UTC midnight. Memory counters also increment
+ * synchronously, so a parallel burst can no longer race a read-then-bump
+ * window (the KV version let 40/40 parallel guesses through a limit of
+ * 10). Trade-off: counters are per-isolate — they reset if the isolate is
+ * evicted — instead of globally shared; thresholds, windows and every
+ * response code are unchanged. Knobs (env): RL_LOGIN_USER, RL_LOGIN_IP,
+ * RL_REG_IP, RL_WINDOW_S — failures per window.
  */
 const num = (v, d) => {
   const n = Number(v);
@@ -156,41 +165,39 @@ const num = (v, d) => {
 const clientIp = (req) =>
   String(req.headers.get('cf-connecting-ip') || (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'local');
 
-async function readCount(env, key) {
-  try {
-    const raw = await env.BOARD.get(key);
-    if (!raw) return { n: 0, exp: 0 };
-    const c = JSON.parse(raw);
-    const n = Number(c.n) || 0;
-    const exp = Number(c.exp) || 0;
-    return exp > Date.now() ? { n, exp } : { n: 0, exp: 0 };
-  } catch {
-    return { n: 0, exp: 0 };
-  }
-}
-
-/** Record one attempt; returns true when the subject is now blocked. */
-async function bumpCount(env, key, c, limit, windowS) {
-  const n = (c && c.n ? c.n : 0) + 1;
-  const exp = c && c.exp > Date.now() ? c.exp : Date.now() + windowS * 1000;
-  try {
-    await env.BOARD.put(key, JSON.stringify({ n, exp }), { expirationTtl: Math.max(60, windowS * 2) });
-  } catch {
-    /* KV quota exhausted — limiter degrades to read-only, never breaks the route */
-  }
-  return n >= limit;
-}
-
-async function clearCount(env, key) {
-  try {
-    await env.BOARD.delete(key);
-  } catch {
-    /* ignore */
-  }
-}
-
 const l1 = new Map();
-/** Per-isolate sliding window for authenticated writes (profile/submit). */
+
+/** Drop expired windows once the map grows past 1 000 entries. */
+function gcL1(now) {
+  if (l1.size > 1000) for (const [k, v] of l1) if (v.exp <= now) l1.delete(k);
+}
+
+/** Fixed-window read: { n, exp }, or zeros when absent/expired. */
+function memRead(key) {
+  const now = Date.now();
+  const e = l1.get(key);
+  return e && e.exp > now ? { n: e.n, exp: e.exp } : { n: 0, exp: 0 };
+}
+
+/** Count one attempt synchronously (no race window). Returns the new count. */
+function memBump(key, windowS) {
+  const now = Date.now();
+  let e = l1.get(key);
+  if (!e || e.exp <= now) {
+    e = { n: 0, exp: now + windowS * 1000 };
+    l1.set(key, e);
+  }
+  e.n++;
+  gcL1(now);
+  return e.n;
+}
+
+/** A successful login clears both subjects — a recovered user is never locked out. */
+function memClear(key) {
+  l1.delete(key);
+}
+
+/** Count-and-check window for the authenticated write routes (profile/submit). */
 function l1Hit(key, limit, windowS) {
   const now = Date.now();
   let e = l1.get(key);
@@ -199,7 +206,7 @@ function l1Hit(key, limit, windowS) {
     l1.set(key, e);
   }
   e.n++;
-  if (l1.size > 1000) for (const [k, v] of l1) if (v.exp <= now) l1.delete(k);
+  gcL1(now);
   return e.n > limit;
 }
 
@@ -290,18 +297,16 @@ export default {
         if (nameErr) return json({ ok: false, error: nameErr });
         if (pass.length < 4) return json({ ok: false, error: 'pw_short' });
 
-        // brute-force / KV-quota guard: every well-formed attempt counts
+        // brute-force / KV-quota guard: every well-formed attempt counts —
+        // in memory, so failed/squatting attempts cost ZERO KV writes
         const windowS = num(env.RL_WINDOW_S, 600);
         const ip = clientIp(req);
         const ipKey = `rl:ri:${ip}`;
-        const c = await readCount(env, ipKey);
-        if (c.n >= num(env.RL_REG_IP, 30)) return json({ ok: false, error: 'rate_limited' }, 429);
+        if (memRead(ipKey).n >= num(env.RL_REG_IP, 30)) return json({ ok: false, error: 'rate_limited' }, 429);
+        memBump(ipKey, windowS); // counted once, before the outcome is known
 
         const existing = await env.BOARD.get(userKey(user));
-        if (existing) {
-          await bumpCount(env, ipKey, c, num(env.RL_REG_IP, 30), windowS);
-          return json({ ok: false, error: 'name_taken' });
-        }
+        if (existing) return json({ ok: false, error: 'name_taken' });
 
         const { salt, hash } = await newPassHash(pass, env);
         const token = randHex(20);
@@ -316,7 +321,6 @@ export default {
           profile: null,
         };
         await env.BOARD.put(userKey(user), JSON.stringify(acc));
-        await bumpCount(env, ipKey, c, num(env.RL_REG_IP, 30), windowS);
         return json({ ok: true, user, token, profile: null });
       }
 
@@ -328,33 +332,34 @@ export default {
         const ip = clientIp(req);
         const uKey = `rl:lu:${user.toLowerCase()}`;
         const iKey = `rl:li:${ip}`;
-        const uCnt = await readCount(env, uKey);
-        const iCnt = await readCount(env, iKey);
+        const limU = num(env.RL_LOGIN_USER, 15);
+        const limI = num(env.RL_LOGIN_IP, 30);
         // blocked subjects never reach the password check (and a correct
         // password does not bypass an active lockout)
-        if (uCnt.n >= num(env.RL_LOGIN_USER, 15) || iCnt.n >= num(env.RL_LOGIN_IP, 30)) {
+        if (memRead(uKey).n >= limU || memRead(iKey).n >= limI) {
           return json({ ok: false, error: 'rate_limited' }, 429);
         }
+        // count THIS attempt up-front, synchronously — before any await:
+        // parallel bursts each get counted exactly once (the old KV
+        // read-then-bump raced: 40/40 guesses passed a limit of 10) and
+        // the attempt costs zero KV writes
+        const uN = memBump(uKey, windowS);
+        const iN = memBump(iKey, windowS);
+        const limited = uN >= limU || iN >= limI;
 
         const raw = await env.BOARD.get(userKey(user));
         if (!raw) {
-          const a = await bumpCount(env, uKey, uCnt, num(env.RL_LOGIN_USER, 15), windowS);
-          const b = await bumpCount(env, iKey, iCnt, num(env.RL_LOGIN_IP, 30), windowS);
-          const limited = a || b;
           return json({ ok: false, error: limited ? 'rate_limited' : 'no_user' }, limited ? 429 : 200);
         }
         const acc = JSON.parse(raw);
         const v = await verifyPass(acc, pass);
         if (!v.ok) {
-          const a = await bumpCount(env, uKey, uCnt, num(env.RL_LOGIN_USER, 15), windowS);
-          const b = await bumpCount(env, iKey, iCnt, num(env.RL_LOGIN_IP, 30), windowS);
-          const limited = a || b;
           return json({ ok: false, error: limited ? 'rate_limited' : 'bad_pw' }, limited ? 429 : 200);
         }
         // success: clear this subject's failure counters so a legitimate
         // player is never locked out after finally typing it right
-        if (uCnt.n > 0) await clearCount(env, uKey);
-        if (iCnt.n > 0) await clearCount(env, iKey);
+        memClear(uKey);
+        memClear(iKey);
         // legacy SHA-256 account → transparently upgrade to PBKDF2
         let writeAcc = false;
         if (v.upgrade) {

@@ -253,9 +253,10 @@ await ta('worker accepts a real Persian name (parity floor)', async () => {
 console.log('worker security hardening:');
 const mkKV = () => {
   const m = new Map();
-  return {
+  const kv = {
     get: async (k) => (m.has(k) ? m.get(k) : null),
     put: async (k, v) => {
+      kv.puts++;
       m.set(k, String(v));
     },
     delete: async (k) => {
@@ -266,7 +267,9 @@ const mkKV = () => {
       list_complete: true,
     }),
     _m: m,
+    puts: 0,
   };
+  return kv;
 };
 const workerMod = (await import('./leaderboard-worker.js')).default;
 const wcall = (path, body, opts = {}) => {
@@ -275,7 +278,7 @@ const wcall = (path, body, opts = {}) => {
   const req = new Request(`https://w.test${path}`, {
     method: opts.method || 'POST',
     headers,
-    body: JSON.stringify(body ?? {}),
+    body: opts.raw !== undefined ? opts.raw : JSON.stringify(body ?? {}),
   });
   return workerMod.fetch(req, opts.env);
 };
@@ -552,6 +555,69 @@ await ta('authenticated write guards: profile → 429 rate_limited, submit → t
   assert.strictEqual(s4.status, 429, `submit guard status → ${s4.status}`);
   assert.strictEqual(s4Body.error, 'server', `error MUST be "server" so the client re-queues → ${JSON.stringify(s4Body)}`);
   assert.strictEqual(accOf(kv, 'sec-guard').battle, 300, 'blocked submit leaves the account untouched');
+});
+
+await ta('KV write exhaustion fixed: 500 failed logins + 20 name_taken attempts add ZERO KV writes', async () => {
+  const kv = mkKV();
+  const env = { BOARD: kv, RL_LOGIN_USER: '100000', RL_LOGIN_IP: '100000', RL_REG_IP: '100000', RL_WINDOW_S: '600' };
+  const reg = await (await wcall('/register', { user: 'kv-zero', pass: 'pass-1234' }, { env })).json();
+  assert.strictEqual(reg.ok, true, JSON.stringify(reg));
+  // a successful registration costs exactly the account record (was 2: record + counter)
+  assert.strictEqual(kv.puts, 1, `register success = 1 KV write → ${kv.puts}`);
+  for (let i = 0; i < 500; i++) {
+    const b = await (await wcall('/login', { user: 'kv-zero', pass: `wrong-${i}` }, { env })).json();
+    assert.strictEqual(b.error, 'bad_pw', `attempt ${i} → ${JSON.stringify(b)}`);
+  }
+  assert.strictEqual(kv.puts, 1, `500 failed logins must add ZERO KV writes (before: 2 each = 1000 = full daily quota) → puts=${kv.puts}`);
+  for (let i = 0; i < 20; i++) {
+    const b = await (await wcall('/register', { user: 'kv-zero', pass: 'pass-1234' }, { env })).json();
+    assert.strictEqual(b.error, 'name_taken', JSON.stringify(b));
+  }
+  assert.strictEqual(kv.puts, 1, `20 name_taken attempts must add ZERO KV writes (before: 1 each) → puts=${kv.puts}`);
+  const ok = await (await wcall('/login', { user: 'kv-zero', pass: 'pass-1234' }, { env })).json();
+  assert.strictEqual(ok.ok, true, JSON.stringify(ok));
+  assert.strictEqual(kv.puts, 2, `successful login = exactly 1 write (token rotation) → puts=${kv.puts}`);
+});
+
+await ta('concurrent failed logins counted exactly — no read-then-bump race, no KV writes', async () => {
+  const kv = mkKV();
+  const env = { BOARD: kv, RL_LOGIN_USER: '10', RL_LOGIN_IP: '99999', RL_REG_IP: '100000', RL_WINDOW_S: '600' };
+  const reg = await (await wcall('/register', { user: 'kv-para', pass: 'pass-1234' }, { env })).json();
+  assert.strictEqual(reg.ok, true, JSON.stringify(reg));
+  assert.strictEqual(kv.puts, 1, JSON.stringify(reg));
+  const burst = await Promise.all(
+    Array.from({ length: 40 }, async () => (await wcall('/login', { user: 'kv-para', pass: 'nope' }, { env })).json()),
+  );
+  const bad = burst.filter((r) => r.error === 'bad_pw').length;
+  const rl = burst.filter((r) => r.error === 'rate_limited').length;
+  // the KV counters raced here: all 40 got bad_pw with limit 10. Memory
+  // counters increment synchronously → exactly limit-1 guesses land, the
+  // attempt that crosses the limit is labelled, everyone else is blocked.
+  assert.strictEqual(bad, 9, `exactly limit-1 parallel guesses may fail open → ${bad}`);
+  assert.strictEqual(rl, 31, `the other 31 must be throttled → ${rl}`);
+  assert.strictEqual(bad + rl, 40, 'every response is accounted for');
+  const right = await (await wcall('/login', { user: 'kv-para', pass: 'pass-1234' }, { env })).json();
+  assert.strictEqual(right.error, 'rate_limited', `correct password stays blocked during lockout → ${JSON.stringify(right)}`);
+  assert.strictEqual(kv.puts, 1, `the whole burst cost zero KV writes → puts=${kv.puts}`);
+});
+
+await ta('malformed request bodies still hit the throttle (no bypass, no 500, zero KV writes)', async () => {
+  const kv = mkKV();
+  const env = { BOARD: kv, RL_LOGIN_USER: '4', RL_LOGIN_IP: '99999', RL_REG_IP: '100000', RL_WINDOW_S: '600' };
+  const reg = await (await wcall('/register', { user: 'kv-mal', pass: 'pass-1234' }, { env })).json();
+  assert.strictEqual(reg.ok, true, JSON.stringify(reg));
+  const putsAfterRegister = kv.puts;
+  const statuses = [];
+  for (let i = 0; i < 6; i++) {
+    const res = await wcall('/login', undefined, { env, raw: '{"user":' }); // invalid JSON
+    statuses.push(res.status);
+    const b = await res.json();
+    assert.ok(b.error === 'no_user' || b.error === 'rate_limited', `malformed body ${i} → ${JSON.stringify(b)}`);
+  }
+  // body parses to {} → user '' → still counted: 3× no_user, then the
+  // attempt that crosses limit=4 is labelled, then the gate blocks
+  assert.deepStrictEqual(statuses, [200, 200, 200, 429, 429, 429], `statuses → ${JSON.stringify(statuses)}`);
+  assert.strictEqual(kv.puts, putsAfterRegister, `malformed attempts cost zero KV writes → puts=${kv.puts}`);
 });
 
 console.log(`\n${passed} assertions passed${process.exitCode ? ' (WITH FAILURES)' : ''}`);
