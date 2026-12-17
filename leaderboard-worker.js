@@ -63,8 +63,27 @@ const BANNED = [
   'cunt','twat','bitch','whore','slut','bastard','dick','cock','penis','vagina','pussy','anal','anus','ass',
   'sex','porn','milf','dildo','cum','jizz','rape','pedo','incest','nazi','hitler','kkk','kys','admin',
   'moderator','official','picksaw','piksaw','system',
+  // ── Persian (Farsi) swears written in Latin letters — the usual way to
+  // slip past an English-only filter (koskesh, kooni, kir…). normalize()
+  // flattens spaces/dashes/leet ("k0s_k3sh" → koskesh), so the bare roots
+  // cover their whole families: kos → koskesh/koskhol/kosnane…, kir →
+  // kiri/kiram/kirito…, koon → kooni/koongshad…, kun → kuni/kunde…,
+  // jend → jende/jendeh/maderjende…, khar → kallekhar/khaharkhar….
+  // Bare "sag" (dog) is deliberately NOT listed — it would block real names
+  // (Saghar/Sagar); the strong dog-insults are listed in full instead.
+  'kos', 'kus', 'kir', 'keer', 'koon', 'kun', 'goh', 'dool', 'jend', 'gendu',
+  'jakesh', 'lashi', 'lashy', 'laashi', 'harze', 'hariz',
+  'eozi', 'oosi', 'oozi', 'ouzi', 'avazi',
+  'dyoos', 'dioos', 'dayoos',
+  'gayid', 'gayeed', 'gaeed', 'boghol', 'bughol',
+  'khaye', 'chaghal', 'chaghil', 'chaaghil', 'chaqal', 'jaghool',
+  'madersag', 'madarsag', 'padarsag', 'pedarsag', 'sagzade',
+  'binamoose', 'benamoose', 'binamoos',
+  'kesafat', 'ashghal', 'esghal', 'koft',
+  'ahmag', 'oskol', 'ooskol', 'oolagh', 'olagh',
+  'martike', 'mardike', 'zanike', 'zaniike',
+  'patiyareh', 'patyareh', 'cholagh', 'aghabmunde', 'lanat', 'gooz', 'guuz', 'khar',
 ];
-
 function normalize(s) {
   return String(s).toLowerCase()
     .replace(/0/g, 'o').replace(/[1!|]/g, 'i').replace(/3/g, 'e').replace(/[4@]/g, 'a')

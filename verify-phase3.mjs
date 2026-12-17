@@ -184,5 +184,64 @@ await ta('login rotates the queued entry token so old runs can still land', asyn
   store.delete('stormblade.pending.v1');
 });
 
+/* --------------------------------------------------------------------
+ * Name filter: Persian (Farsi) swears written in Latin letters.
+ * Client (validateName) must reject them, the worker (badName via the
+ * real /register route) must reject them too — and real Persian names
+ * must still pass so the roots never over-block.
+ * ------------------------------------------------------------------ */
+console.log('name filter — Persian swears in Latin letters:');
+const faBanned = [
+  // the user's examples + the root families they belong to
+  'koskesh', 'Kooni', 'kir',
+  // leet / separator evasions (normalize must flatten them)
+  'k0s_k3sh', 'K1R', 'k00n1', 'g0h', 'mader-sag', 'kos-kesh',
+  // other high-frequency Latin-script Persian swears
+  'jendeh', 'eozi', 'lashy', 'gayideh', 'binamoose', 'chaghal', 'khaye',
+  'kallekhar', 'dool', 'jakesh', 'kesafat', 'oolagh', 'martike', 'guuz',
+  'madersag', 'pedarsag', 'kun', 'kus', 'khar',
+];
+t('client rejects Persian swears written in Latin letters', () => {
+  for (const n of faBanned) {
+    assert.strictEqual(auth.validateName(n), 'banned', `validateName(${JSON.stringify(n)}) should be banned`);
+  }
+});
+await ta('worker /register rejects the same Persian swears (server floor)', async () => {
+  const worker = (await import('./leaderboard-worker.js')).default;
+  const reg = async (user) => {
+    const req = new Request('https://w.test/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user, pass: '1234' }),
+    });
+    // fake KV: the kv_not_bound guard sits before badName, so bind a stub —
+    // bad names must still die at badName, never reaching get/put
+    const res = await worker.fetch(req, { BOARD: { get: async () => null, put: async () => {} } });
+    return res.json();
+  };
+  for (const n of faBanned) {
+    const out = await reg(n);
+    assert.strictEqual(out.error, 'name_banned', `worker register(${JSON.stringify(n)}) → ${JSON.stringify(out)}`);
+  }
+});
+t('real Persian names still pass (roots must not over-block)', () => {
+  const clean = ['Kian', 'Arshia', 'Saghar', 'Reza', 'Khosrow', 'Zahra', 'Mohammad', 'Omid', 'Sina', 'Fatemeh', 'Kourosh', 'Farshid'];
+  for (const n of clean) {
+    assert.strictEqual(auth.validateName(n), null, `validateName(${JSON.stringify(n)}) should pass`);
+  }
+});
+await ta('worker accepts a real Persian name (parity floor)', async () => {
+  const worker = (await import('./leaderboard-worker.js')).default;
+  const req = new Request('https://w.test/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ user: 'Saghar', pass: '1234' }),
+  });
+  const res = { get: async () => null, put: async () => {} };
+  const out = await (await worker.fetch(req, { BOARD: res })).json();
+  // a clean Persian name sails past badName and registers on the stub KV
+  assert.strictEqual(out.ok, true, JSON.stringify(out));
+});
+
 console.log(`\n${passed} assertions passed${process.exitCode ? ' (WITH FAILURES)' : ''}`);
 rmSync(outDir, { recursive: true, force: true });
