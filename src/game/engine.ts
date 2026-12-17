@@ -1108,7 +1108,8 @@ export class Game {
    *  (teleport nova + dense packs) never spike a single frame. */
   private canSpawn(): boolean {
     if (this.spawnBudget <= 0) return false;
-    if (this.particles.length >= MAX_PARTICLES) return false;
+    // full-FPS path: with Reduce particles on, hold a much tighter ceiling
+    if (this.particles.length >= (this.lowFx ? 130 : MAX_PARTICLES)) return false;
     this.spawnBudget--;
     return true;
   }

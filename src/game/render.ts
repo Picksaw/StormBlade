@@ -149,6 +149,13 @@ export class Renderer {
     });
   }
 
+  /** Cheap camera-rect test — off-screen entities cost nothing to skip. */
+  private vis(game: Game, x: number, y: number, pad = 70): boolean {
+    const vw = game.viewW > 0 ? game.viewW : game.W;
+    const vh = game.viewH > 0 ? game.viewH : game.H;
+    return x >= game.camX - pad && x <= game.camX + vw + pad && y >= game.camY - pad && y <= game.camY + vh + pad;
+  }
+
   blob(x: number, y: number, r: number, color: string, alpha = 1) {
     const ctx = this.ctx;
     ctx.globalAlpha = alpha;
@@ -420,7 +427,7 @@ export class Renderer {
     if (game.mode === 'rush') this.drawBladeDrops(game);
     this.drawTether(game);
     this.drawMechTelegraphs(game);
-    for (const e of game.enemies) if (e.hp > 0) this.drawEnemy(ctx, e, game.time);
+    for (const e of game.enemies) if (e.hp > 0 && this.vis(game, e.x, e.y, e.r * 3 + 60)) this.drawEnemy(ctx, e, game.time);
     this.drawProjectiles(game);
     this.drawPlayer(game, input);
     this.drawSword(game);
@@ -447,6 +454,7 @@ export class Renderer {
     ctx.globalAlpha = 1;
 
     for (const p of game.particles) {
+      if (!this.vis(game, p.x, p.y, 50)) continue;
       const t = clamp(p.life / p.max, 0, 1);
       if (p.kind === 1) {
         if (game.glowFx !== false && !game.lowFx) {
@@ -473,7 +481,7 @@ export class Renderer {
     ctx.globalCompositeOperation = 'source-over';
 
     for (const p of game.particles) {
-      if (p.kind !== 2) continue;
+      if (p.kind !== 2 || !this.vis(game, p.x, p.y, 50)) continue;
       const t = clamp(p.life / p.max, 0, 1);
       ctx.save();
       ctx.translate(p.x, p.y);
@@ -633,6 +641,7 @@ export class Renderer {
     const ctx = this.ctx;
     ctx.globalCompositeOperation = 'lighter';
     for (const s of game.shards) {
+      if (!this.vis(game, s.x, s.y, 40)) continue;
       const p = 0.7 + Math.sin(s.t * 12) * 0.3;
       this.blob(s.x, s.y, 11 * p, '#79f2ff', 0.55);
       ctx.save();
@@ -654,6 +663,7 @@ export class Renderer {
   private drawPickups(game: Game) {
     const ctx = this.ctx;
     for (const p of game.pickups) {
+      if (!this.vis(game, p.x, p.y, 70)) continue;
       const bob = Math.sin(p.t * 5) * 3;
       const fade = p.life < 3 ? 0.4 + Math.sin(p.t * 20) * 0.4 : 1;
       ctx.globalAlpha = fade;
@@ -1419,6 +1429,7 @@ export class Renderer {
   private drawProjectiles(game: Game) {
     const ctx = this.ctx;
     for (const p of game.projs) {
+      if (!this.vis(game, p.x, p.y, p.r * 2 + 40)) continue;
       if (game.glowFx !== false && !game.lowFx) {
         ctx.globalCompositeOperation = 'lighter';
         this.blob(p.x, p.y, p.r * 2.1 + Math.sin(p.t * 14) * 2, '#a97bff', 0.7);

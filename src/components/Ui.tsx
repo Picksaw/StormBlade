@@ -355,7 +355,7 @@ export function HudLayer({
       {hud.godBar && (
         <div className="absolute left-1/2 top-3 w-[min(86vw,26rem)] -translate-x-1/2" aria-label="god-bar">
           <div
-            className={`rounded-md border px-3 py-1.5 backdrop-blur-sm ${
+            className={`rounded-md border px-3 py-1.5 ${
               hud.godBar.rage ? 'border-rose-400/70 bg-rose-500/15' : 'border-violet-300/50 bg-black/55'
             }`}
           >
@@ -382,7 +382,7 @@ export function HudLayer({
 
       {/* Outlands minimap — radar panel: rotating sweep, crosshair grid,
           pulsing threats, distinct player marker */}
-      <div className="absolute right-4 top-48 flex flex-col items-end gap-2 sm:right-6 sm:top-56">
+      <div className="absolute right-4 top-56 flex flex-col items-end gap-2 sm:right-6 sm:top-64">
       {mm && showMinimap && (
         <div
           className="sb2-mm w-32 sm:w-40"
@@ -438,7 +438,7 @@ export function HudLayer({
         {hud.portalBar && (
           <div aria-label="portal-bar">
             <div
-              className={`rounded-md border px-2 py-1.5 backdrop-blur-sm ${
+              className={`rounded-md border px-2 py-1.5 ${
                 hud.portalBar.open && !hud.portalBar.boss
                   ? 'border-emerald-300/50 bg-emerald-300/10'
                   : hud.portalBar.boss
@@ -494,7 +494,7 @@ export function HudLayer({
         {hud.mode === 'outlands' && hud.storm !== undefined && (
           <div aria-label="storm-level">
             <div
-              className={`rounded-md border px-2 py-1.5 backdrop-blur-sm ${
+              className={`rounded-md border px-2 py-1.5 ${
                 hud.storm >= 10 ? 'border-rose-400/60 bg-rose-500/15' : 'border-sky-300/40 bg-black/50'
               }`}
             >
@@ -526,8 +526,9 @@ export function HudLayer({
       </div>
 
       <div className="flex items-start justify-between gap-4">
-        {/* ── player state: score, health, charge, buffs ── */}
-        <div className="min-w-0">
+        {/* ── player state: score, health, charge, buffs — on a scrim so
+            ground pickups never read through the HUD ── */}
+        <div className="min-w-0 rounded-2xl border border-white/5 bg-[#05060f]/65 px-3 py-2">
           <div className="flex items-end gap-2.5">
             <div
               className={`tabnum leading-none font-black text-cyan-100 glow-cyan ${
@@ -720,7 +721,7 @@ export function HudLayer({
               </svg>
             </IconBtn>
           </div>
-          <div className="text-end">
+          <div className="rounded-2xl border border-white/5 bg-[#05060f]/65 px-3 py-1.5 text-end">
             {hud.mode === 'word' ? (
               <>
                 <div

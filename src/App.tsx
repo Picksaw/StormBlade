@@ -82,6 +82,7 @@ export type UserSettings = {
   cues?: Record<string, boolean>;
 };
 const SETTINGS_KEY = 'stormblade.settings.v1';
+const MODE_KEY = 'stormblade.mode.v1';
 const DEFAULT_SETTINGS: UserSettings = {
   uiScale: 1,
   masterVol: 1,
@@ -182,6 +183,10 @@ export default function App() {
   const overAtRef = useRef(0);
   const overTimerRef = useRef(0);
   const qualityRef = useRef(2);
+  const applyResizeRef = useRef<(() => void) | null>(null);
+  /** HUD push throttle: discrete changes go through instantly, smooth fields refresh at 10 Hz */
+  const hudQuickRef = useRef('');
+  const hudAtRef = useRef(0);
   const globalBoardRef = useRef<HighScore[]>([]);
   /** which mode the cached global rows belong to — rows are never mixed across modes */
   const globalModeRef = useRef<'battle' | 'race' | 'rush' | 'word' | null>(null);
@@ -215,7 +220,15 @@ export default function App() {
   const [daily, setDaily] = useState<DailyState>(() => loadDaily());
   const dailyOpenRef = useRef(false);
   const [account, setAccount] = useState<string | null>(null);
-  const [gameMode, setGameMode] = useState<'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands'>('battle');
+  const [gameMode, setGameMode] = useState<'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands'>(() => {
+    // the menu shows the selected mode's board — remember it across reloads
+    // so a reopened page lands on the same hall you were last looking at
+    try {
+      const m = localStorage.getItem(MODE_KEY);
+      if (m === 'race' || m === 'rush' || m === 'word' || m === 'halls' || m === 'outlands') return m;
+    } catch { /* private mode */ }
+    return 'battle';
+  });
   const armoryRef = useRef(false);
   const accountRef = useRef<string | null>(null);
   const authOpenRef = useRef(false);
@@ -455,7 +468,7 @@ export default function App() {
 
   /* ------------------------------------------------------------- boot */
   useEffect(() => {
-    setScores(loadScores());
+    setScores(loadScores(gameMode));
     // restore an existing signed-in account
     const acc = currentAccount();
     if (acc) {
@@ -469,7 +482,7 @@ export default function App() {
         accountRef.current = a.user;
         setAccount(a.display);
       }
-      refreshScores(loadScores());
+      refreshScores(loadScores(gameMode), gameMode);
     });
     const touch = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window || isTelegram();
     setIsTouch(touch);
@@ -509,7 +522,7 @@ export default function App() {
         .map((s) => ({ name: s.name || 'Wanderer', score: s.score, wave: s.wave || 1, kills: 0, date: 0 }));
       globalBoardRef.current = asScores;
       globalModeRef.current = 'battle'; // fetchGlobalScores() always pulls battle
-      refreshScores(loadScores());
+      refreshScores(loadScores(gameMode), gameMode);
     });
     // The Telegram SDK loads asynchronously so it can never block boot —
     // re-render once it arrives to apply isTelegram()-dependent UI.
@@ -558,6 +571,7 @@ export default function App() {
     (m: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands') => {
       sfx.ui();
       setGameMode(m);
+      try { localStorage.setItem(MODE_KEY, m); } catch { /* private mode */ }
       gameRef.current!.mode = m;
       refreshScores(loadScores(m), m);
     },
@@ -640,9 +654,16 @@ export default function App() {
       gameRef.current.lowFx = settings.reduceFx;
       gameRef.current.glowFx = settings.fxGlow;
       gameRef.current.flashFx = settings.fxFlash;
+      // Smooth = every pixel counts: cap the backing-store dpr (2 → 1 is a
+      // 4× fill-rate cut on phones), Balanced sits in between.
+      const gfxCap = settings.gfxPreset === 'smooth' ? 1 : settings.gfxPreset === 'balanced' ? 1.5 : 2;
+      if (qualityRef.current !== gfxCap) {
+        qualityRef.current = gfxCap;
+        applyResizeRef.current?.();
+      }
       gameRef.current.camSmooth = settings.camSmooth;
     }
-  }, [settings.uiScale, settings.reduceMotion, settings.reduceFx, settings.fxGlow, settings.fxFlash, settings.shake, settings.camSmooth]);
+  }, [settings.uiScale, settings.reduceMotion, settings.reduceFx, settings.fxGlow, settings.fxFlash, settings.gfxPreset, settings.shake, settings.camSmooth]);
 
   const updateSettings = useCallback((patch: Partial<UserSettings>) => {
     setSettings((prev) => {
@@ -787,9 +808,18 @@ export default function App() {
       setOutlandsWin({ gems: GEMS + (reward ? 0 : 250), coins: COINS, item: reward?.label ?? null });
     };
     game.onHud = (h) => {
-      setHud(h);
       // Outlands chest blades override the equipped skin for the run only
       rendererRef.current && (rendererRef.current.swordSkin = swordById(h.bladeId ?? profileRef.current.sword));
+      // React commits at 60 Hz were the phone CPU hog: push discrete changes
+      // (hp/score/kills/chest/portal/god bar…) immediately and refresh the
+      // smooth stuff (clock, bars, minimap blips, timers) at 10 Hz.
+      const quick = `${h.mode}|${h.hp}|${h.maxHp}|${h.score}|${h.wave}|${h.kills}|${h.credits}|${h.mult}|${h.charge}|${h.overcharge}|${h.streak}|${h.gems}|${h.phase}|${h.target}|${h.typed}|${h.wordsDone}|${h.wordsFailed}|${h.sector}|${h.dodged}|${h.storm}|${h.bladeId}|${h.chest ? `c${h.chest.kind}${h.chest.tier ?? 0}` : 'c-'}|${h.portalBar ? `${h.portalBar.open ? 1 : 0}${h.portalBar.boss ? 1 : 0}${h.portalBar.started ? 1 : 0}` : 'p-'}|${h.portalPrompt ?? ''}|${h.godBar ? `${h.godBar.rage ? 1 : 0}${h.godBar.form}` : 'g-'}`;
+      const now = performance.now();
+      if (quick !== hudQuickRef.current || now - hudAtRef.current >= 100) {
+        hudQuickRef.current = quick;
+        hudAtRef.current = now;
+        setHud(h);
+      }
     };
     game.onGameOver = (score, wave, kills) => {
       overAtRef.current = performance.now();
@@ -888,6 +918,7 @@ export default function App() {
       input.resize(cssW, cssH, scale);
     };
     applyResize();
+    applyResizeRef.current = applyResize;
 
     const ro = new ResizeObserver(() => applyResize());
     ro.observe(wrap);
@@ -908,6 +939,7 @@ export default function App() {
     let raf = 0;
     let slow = 0;
     let downgraded = false;
+    let lastPaintedPhase = phaseRef.current;
 
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
@@ -928,6 +960,8 @@ export default function App() {
 
       input.sample();
       const phase = phaseRef.current;
+      let stepped = false;
+      let dirty = false;
 
       if (phase === 'playing' && game.state === 'playing') {
         if (game.hitStop > 0) {
@@ -937,14 +971,15 @@ export default function App() {
           // can't double-fire blink on successive frames
           const pri = input.consumePrimary();
           const sec = input.consumeSecondary();
-          if (pri) game.blink();
-          if (sec) game.slash();
-          if (input.consumePortal()) game.tryPortalInteract();
+          if (pri) { game.blink(); dirty = true; }
+          if (sec) { game.slash(); dirty = true; }
+          if (input.consumePortal()) { game.tryPortalInteract(); dirty = true; }
           input.setPortalVisible(!!game.portalPrompt);
           acc += dt * game.timeScale;
           let iter = 0;
           while (acc >= STEP && iter < 5) {
             game.update(STEP, input);
+            stepped = true;
             acc -= STEP;
             iter++;
             if (game.hitStop > 0) break;
@@ -977,7 +1012,15 @@ export default function App() {
         music.setDanger(game.hp <= 2);
       }
 
-      renderer.draw(game, input, phaseRef.current === 'playing' ? 1 : 0);
+      // paint only when the world changed: the menu canvas is hidden (and
+      // never needs paint), and on 120 Hz screens the sim still steps at
+      // 60 Hz — skipping the unchanged half frames halves render cost.
+      const phaseNow = phaseRef.current;
+      const phaseChanged = phaseNow !== lastPaintedPhase;
+      lastPaintedPhase = phaseNow;
+      if (phaseNow !== 'menu' && (phaseNow !== 'playing' || stepped || dirty || phaseChanged)) {
+        renderer.draw(game, input, phaseNow === 'playing' ? 1 : 0);
+      }
     };
     raf = requestAnimationFrame(frame);
 
