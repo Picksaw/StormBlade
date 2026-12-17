@@ -3,9 +3,11 @@
  * No email, no third party — just a username + password stored on-device
  * (and mirrored to Telegram CloudStorage when available).
  *
- * Passwords are salted + hashed with SHA-256 via WebCrypto; the plaintext
- * is never stored. This is a client-side board, so treat it as a friendly
- * identity system rather than bank-grade security.
+ * Passwords are salted + hashed with PBKDF2-SHA256 via WebCrypto (legacy
+ * SHA-256 accounts verify and upgrade transparently); the plaintext is
+ * never stored. The authoritative password check happens on the server
+ * (leaderboard-worker.js) — this local copy only backs the offline /
+ * local-only account board.
  */
 
 import { LEADERBOARD_API } from './meta';
@@ -164,17 +166,106 @@ const randSalt = () => {
   return Array.from(a, (b) => b.toString(16).padStart(2, '0')).join('');
 };
 
-async function hashPw(pw: string, salt: string): Promise<string> {
+/**
+ * Local (on-device) password hashing.
+ *
+ * Stored hashes use PBKDF2-SHA256 — browsers have no Workers-style
+ * iteration cap, so the local copy gets a real work factor (a plain
+ * SHA-256 in localStorage would fall instantly to an offline cracker if
+ * the device were ever inspected). Format: `pbkdf2$<iter>$<hex>`.
+ * Legacy accounts hold a single-round SHA-256 hex (or the `fb…` weak
+ * fallback from browsers without WebCrypto); both verify unchanged and
+ * are upgraded to PBKDF2 on the next successful login.
+ */
+const LOCAL_PW_ITERS = 100_000;
+
+const hexOf = (b: ArrayBuffer | Uint8Array) =>
+  Array.from(new Uint8Array(b as ArrayBuffer), (x) => x.toString(16).padStart(2, '0')).join('');
+
+function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
+  const a = new Uint8Array(Math.floor(hex.length / 2));
+  for (let i = 0; i < a.length; i++) a[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return a;
+}
+
+async function pbkdf2Hex(pw: string, saltHex: string, iter: number): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: hexToBytes(saltHex), iterations: iter },
+    key,
+    256,
+  );
+  return hexOf(bits);
+}
+
+/** The pre-PBKDF2 hash (single-round SHA-256; `fb…` = no-WebCrypto browser). */
+async function legacyHash(pw: string, salt: string): Promise<string> {
   try {
     const data = new TextEncoder().encode(`stormblade::${salt}::${pw}`);
     const buf = await crypto.subtle.digest('SHA-256', data);
-    return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+    return hexOf(buf);
   } catch {
-    // very old browser fallback (still salted, just weaker)
     let h = 0;
     const s = `${salt}:${pw}`;
     for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0;
     return `fb${(h >>> 0).toString(16)}`;
+  }
+}
+
+/** Constant-time compare — no match-position timing leak. */
+function ctEq(a: string, b: string): boolean {
+  let d = a.length ^ b.length;
+  const n = Math.max(a.length, b.length);
+  for (let i = 0; i < n; i++) d |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  return d === 0;
+}
+
+async function hashPw(pw: string, salt: string): Promise<string> {
+  try {
+    return `pbkdf2$${LOCAL_PW_ITERS}$${await pbkdf2Hex(pw, salt, LOCAL_PW_ITERS)}`;
+  } catch {
+    return legacyHash(pw, salt); // no WebCrypto (insecure context) — historical behaviour
+  }
+}
+
+async function legacyVerify(pw: string, salt: string, stored: string): Promise<boolean> {
+  // weak fallback format: `fb` + ≤8 hex chars (uint32) — length disambiguates
+  // it from a real SHA-256 hex that happens to start with "fb"
+  if (stored.startsWith('fb') && stored.length <= 10) {
+    let h = 0;
+    const s = `${salt}:${pw}`;
+    for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0;
+    return ctEq(`fb${(h >>> 0).toString(16)}`, stored);
+  }
+  return ctEq(await legacyHash(pw, salt), stored);
+}
+
+/**
+ * Verify a stored on-device hash (current `pbkdf2$…` or any legacy
+ * format). A successful LEGACY verification returns `upgrade` — the new
+ * PBKDF2 hash the caller should persist, so old accounts strengthen
+ * transparently on first login.
+ */
+export async function verifyLocalPw(
+  pw: string,
+  salt: string,
+  stored: string,
+): Promise<{ ok: boolean; upgrade?: string }> {
+  try {
+    if (stored.startsWith('pbkdf2$')) {
+      const [, iterS, hex] = stored.split('$');
+      const iter = Number(iterS) || LOCAL_PW_ITERS;
+      return { ok: ctEq(await pbkdf2Hex(pw, salt, iter), hex || '') };
+    }
+    const ok = await legacyVerify(pw, salt, stored);
+    if (!ok) return { ok: false };
+    try {
+      return { ok: true, upgrade: `pbkdf2$${LOCAL_PW_ITERS}$${await pbkdf2Hex(pw, salt, LOCAL_PW_ITERS)}` };
+    } catch {
+      return { ok: true }; // no WebCrypto — keep the legacy hash as-is
+    }
+  } catch {
+    return { ok: false };
   }
 }
 
@@ -397,7 +488,10 @@ export async function syncProfileUp(profile: unknown) {
   const token = getToken();
   if (!user || !token) return null;
   try {
-    const res = await api('/profile', { user, token, profile });
+    // `ts` lets the server pick the newest state (last-write-wins) instead
+    // of the old max() merge that resurrected spent currency — see
+    // SECURITY-AUDIT.md V3. Older cached clients simply omit it.
+    const res = await api('/profile', { user, token, profile, ts: Date.now() });
     return res.ok ? (res.profile as Record<string, unknown>) : null;
   } catch {
     return null;
@@ -504,8 +598,14 @@ export async function loginAccount(rawName: string, pw: string): Promise<AuthRes
 
   const acc = accounts[key];
   if (!acc) return { ok: false, error: 'no_user' };
-  const hash = await hashPw(pw, acc.salt);
-  if (hash !== acc.hash) return { ok: false, error: 'bad_pw' };
+  const v = await verifyLocalPw(pw, acc.salt, acc.hash);
+  if (!v.ok) return { ok: false, error: 'bad_pw' };
+  if (v.upgrade) {
+    // legacy hash → transparently strengthen to PBKDF2 on first login
+    acc.hash = v.upgrade;
+    accounts[key] = acc;
+    saveAccounts(accounts);
+  }
   saveSession(key);
   return { ok: true, account: acc };
 }

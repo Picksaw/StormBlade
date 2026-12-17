@@ -279,6 +279,7 @@ export interface Strings {
   err_bad_pw: string;
   err_offline: string;
   err_server: string;
+  err_rate_limited: string;
   boardGlobal: string;
   boardGuestNote: string;
   authOnline: string;
@@ -811,6 +812,7 @@ export const STR: Record<Lang, Strings> = {
     err_bad_pw: 'Incorrect password.',
     err_offline: 'Could not reach the server — check your internet connection and try again.',
     err_server: 'Server error — please try again in a moment.',
+    err_rate_limited: 'Too many attempts — wait a minute and try again.',
     boardGlobal: 'CHAMPIONS',
     boardGuestNote: 'SIGN IN TO SAVE YOUR SCORE',
     authOnline: 'ONLINE — you compete against every player worldwide',
@@ -1347,6 +1349,7 @@ export const STR: Record<Lang, Strings> = {
     err_bad_pw: 'رمز عبور اشتباه است.',
     err_offline: 'اتصال به سرور برقرار نشد — اینترنت خود را بررسی کن و دوباره تلاش کن.',
     err_server: 'خطای سرور — لطفاً کمی بعد دوباره تلاش کن.',
+    err_rate_limited: 'تعداد تلاش‌ها زیاد شد — یک دقیقه صبر کن و دوباره امتحان کن.',
     boardGlobal: 'قهرمانان',
     boardGuestNote: 'برای ثبت امتیاز وارد شو',
     authOnline: 'آنلاین — با همه بازیکنان جهان رقابت می‌کنی',

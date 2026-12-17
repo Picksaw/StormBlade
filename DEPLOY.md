@@ -116,6 +116,65 @@ To also clear each player's **local** cached board, bump `SEASON` in
 
 ---
 
+## 6. Security hardening (round-16) — worker redeploy required
+
+The hardening lives mostly in `leaderboard-worker.js` and **only exists in
+production once the worker is redeployed** (same procedure as §5: paste the
+file into the Cloudflare Dashboard → Edit code → Save, or `wrangler deploy`).
+There is **no database migration**: existing accounts, passwords, scores and
+profiles keep working as-is — legacy SHA-256 passwords verify and are upgraded
+to PBKDF2 transparently on the player's next successful login.
+
+**Deploy order does not matter.** A new worker with an old game build stays
+fully compatible (old clients omit `ts`, so the server keeps the historical
+profile merge; they never receive the new `rate_limited` code). A new game
+build with an old worker also works (the `ts` field is simply ignored until
+the worker is updated).
+
+**Optional environment variables** (Cloudflare → Settings → Variables; all
+have safe defaults):
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PW_ITERS` | `30000` | PBKDF2-SHA256 iterations, clamped 10 000–100 000 (workerd hard cap). The Free plan allows 10 ms CPU per request: 30 000 ≈ 7 ms, while 100 000 measures ~23 ms and can raise Error 1102 under auth load |
+| `RL_LOGIN_USER` | `15` | failed logins per account per window before lockout |
+| `RL_LOGIN_IP` | `30` | failed logins per IP per window, across all accounts |
+| `RL_REG_IP` | `30` | register attempts per IP per window |
+| `RL_WINDOW_S` | `600` | rate-limit window in seconds |
+| `RL_PROFILE` | `60` | `/profile` pushes per account per window (in-memory) |
+| `RL_SUBMIT` | `120` | `/submit` posts per account per window (in-memory; a full offline-queue flush is ≤ 50) |
+
+Note: on the **Free** plan a sustained auth flood can make the extra crypto
+push CPU time near the 10 ms limit (occasional Error 1102). Rate limiting
+shuts the flood down after the first handful of requests; if that ever becomes
+a problem, lower `PW_ITERS` (never below 10 000) or upgrade the Worker.
+
+**Post-deploy smoke checks** (replace the host if you ever move the worker):
+
+```bash
+W=https://curly-hall-ecb2.amirpixie82.workers.dev
+
+# 1) method guard — expect: 405 {"ok":false,"error":"bad_method"}
+curl -i -X PUT "$W/login"
+
+# 2) login rate limit — expect the first 15 replies to end "bad_pw"/"no_user"
+#    and the 16th to be 429 {"ok":false,"error":"rate_limited"}
+for i in $(seq 1 16); do
+  curl -s -o /dev/null -w "%{http_code} " -X POST "$W/login" \
+    -H 'content-type: application/json' \
+    -d '{"user":"smoke-test-ghost","pass":"wrong"}'
+done; echo
+
+# 3) body-size guard — expect: 413
+node -e "fetch(process.argv[1],{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({user:'x',profile:{junk:'A'.repeat(70000)}})}).then(r=>r.text()).then(t=>console.log(t))" "$W/profile"
+```
+
+The client half of the hardening (PBKDF2 local password store, `ts` on
+profile pushes, the `err_rate_limited` string) ships with the next game build
+— it rides the normal Pages deploy of §1.
+
+---
+
 ## Troubleshooting
 
 **Board shows "OFFLINE"** — `LEADERBOARD_API` is empty in `src/game/meta.ts`.
