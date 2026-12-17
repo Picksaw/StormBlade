@@ -553,10 +553,24 @@ export const isGemItem = (id: string) => id in GEM_PRICES;
  */
 export function coinCostOf(id: string): number {
   if (isGemItem(id)) return 0; // gem-exclusive
-  const item = SWORD_SKINS.find((s) => s.id === id) ?? HERO_SKINS.find((h) => h.id === id);
-  if (!item || item.cost === 0) return 0;
-  // map the old 80–4500 range onto a 1,000+ curve
-  return Math.round((1000 + item.cost * 1.9) / 50) * 50;
+  const sword = SWORD_SKINS.find((s) => s.id === id);
+  if (sword) {
+    if (sword.cost === 0) return 0; // free starter blade
+    // Armory coin ladder: the first four blades keep the legacy 1,000+ curve
+    // (≈1,150 / 1,250 / 1,350); every blade after them steps +5,000 coins —
+    // 5k, 10k, 15k … Halls/Outlands income made the old 1k–14k curve buyable
+    // inside the first hour. Rank by raw cost so the ladder follows armory
+    // order; gem-only blades are excluded (they never take coins).
+    const rank = SWORD_SKINS.filter((s) => s.cost > 0 && !isGemItem(s.id))
+      .sort((a, b) => a.cost - b.cost)
+      .findIndex((s) => s.id === id);
+    if (rank > 2) return (rank - 2) * 5000;
+    return Math.round((1000 + sword.cost * 1.9) / 50) * 50;
+  }
+  const hero = HERO_SKINS.find((h) => h.id === id);
+  if (!hero || hero.cost === 0) return 0;
+  // heroes keep the original curve: map the old 80–4500 range onto 1,000+
+  return Math.round((1000 + hero.cost * 1.9) / 50) * 50;
 }
 
 /**
