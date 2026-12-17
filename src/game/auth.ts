@@ -200,7 +200,7 @@ async function api(path: string, body: unknown): Promise<{ ok: boolean; error?: 
   return (await r.json()) as { ok: boolean; error?: string };
 }
 
-export type RunMode = 'battle' | 'race' | 'rush' | 'word';
+export type RunMode = 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands';
 export type Platform = 'pc' | 'android';
 
 /** Where this run is being played — PC or Android, shown on the leaderboard. */
@@ -535,6 +535,10 @@ export function recordRun(
 
 /** Build the leaderboard from every registered account for a given mode. */
 export function accountBoard(mode: RunMode) {
+  // Halls of Bosses + Outlands never track client-account PBs (recordRun
+  // skips them) — returning the battle fallback would leak battle scores
+  // onto those halls' boards.
+  if (mode === 'halls' || mode === 'outlands') return [];
   const accounts = loadAccounts();
   return Object.values(accounts)
     .map((a) => ({

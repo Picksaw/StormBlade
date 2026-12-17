@@ -265,7 +265,7 @@ export function resolveName(p: Profile): string {
  * ----------------------------------------------------------- */
 export const LEADERBOARD_API = 'https://curly-hall-ecb2.amirpixie82.workers.dev';
 
-export async function pushGlobalScore(entry: { name: string; score: number; wave: number; mode?: 'battle' | 'race' | 'rush' | 'word' }) {
+export async function pushGlobalScore(entry: { name: string; score: number; wave: number; mode?: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands' }) {
   if (!LEADERBOARD_API) return;
   try {
     await fetch(`${LEADERBOARD_API}?mode=${entry.mode || 'battle'}`, {

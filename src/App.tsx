@@ -189,7 +189,7 @@ export default function App() {
   const hudAtRef = useRef(0);
   const globalBoardRef = useRef<HighScore[]>([]);
   /** which mode the cached global rows belong to — rows are never mixed across modes */
-  const globalModeRef = useRef<'battle' | 'race' | 'rush' | 'word' | null>(null);
+  const globalModeRef = useRef<'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands' | null>(null);
 
   const profileRef = useRef<Profile>(loadProfile());
 
@@ -278,13 +278,6 @@ export default function App() {
 
   /** Displayed board = registered accounts + this device's runs + any global rows. */
   const refreshScores = useCallback((local: HighScore[], mode: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands' = 'battle') => {
-    // Halls of Bosses + Outlands: device-local board only. The server's MODES
-    // whitelist can't learn a new mode without touching the worker, and a
-    // coerced submit would land on the battle board — so never fetch or mix.
-    if (mode === 'halls' || mode === 'outlands') {
-      setScores(local);
-      return;
-    }
     const accounts = accountBoard(mode) as HighScore[];
     // Local board (this device's runs + on-device accounts) — always
     // available, kept completely separate from the global server board.
@@ -302,7 +295,9 @@ export default function App() {
     const haveGlobal = globalModeRef.current === mode && globalBoardRef.current.length > 0;
     setScores(haveGlobal ? globalBoardRef.current : deviceBoard);
     void fetchOnlineBoard(mode).then((rows) => {
-      if (!rows) return; // offline — keep showing the local board
+      // offline OR a server board with nothing on it yet — keep showing the
+      // local board instead of replacing it with an empty list
+      if (!rows || rows.length === 0) return;
       const online: HighScore[] = rows.map((r) => ({
         name: r.name || 'Wanderer',
         score: r.score,
@@ -877,9 +872,9 @@ export default function App() {
 
       // push to the shared online board so every player competes together —
       // the unique runId lets the offline queue replay it without duplicates.
-      // Halls of Bosses + Outlands stay off the server boards (worker MODES
-      // whitelist would coerce them onto the battle board — see refreshScores).
-      if (mode !== 'halls' && mode !== 'outlands') {
+      // Halls of Bosses + Outlands submit too: the worker MODES whitelist
+      // now carries both, so they land on their own boards (never battle).
+      {
         const runId = newRunId();
         void submitOnlineScore(
           mode,

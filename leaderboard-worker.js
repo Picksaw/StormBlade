@@ -32,7 +32,7 @@
  *   POST /login     {user, pass}                          → sign in (returns profile)
  *   POST /submit    {user, token, mode, score, wave, blade, platform}
  *   POST /profile   {user, token, profile}                → save coins/skins/maps
- *   GET  /board?mode=battle|race|rush                     → top 50
+ *   GET  /board?mode=battle|race|rush|word|halls|outlands → top 50
  */
 
 const CORS = {
@@ -80,7 +80,7 @@ function badName(name) {
   return null;
 }
 
-const MODES = ['battle', 'race', 'rush', 'word'];
+const MODES = ['battle', 'race', 'rush', 'word', 'halls', 'outlands'];
 const boardKey = (m) => `board:${MODES.includes(m) ? m : 'battle'}`;
 const userKey = (u) => `user:${u.toLowerCase()}`;
 
@@ -121,6 +121,9 @@ export default {
         const acc = {
           display: user, salt, hash, token, created: Date.now(),
           battle: 0, race: 0, rush: 0, wave: 0, sector: 0, broken: 0,
+          // Halls of Bosses + Outlands personal bests (score-based modes —
+          // no blade/sector slots; the shared board row keeps the blade)
+          halls: 0, outlands: 0,
           bladeBattle: '', bladeRace: '', bladeRush: '',
           // full player progress lives here so it follows the account
           profile: null,
@@ -145,6 +148,7 @@ export default {
           ok: true, user: acc.display, token: acc.token,
           best: {
             battle: acc.battle, race: acc.race, rush: acc.rush,
+            halls: acc.halls || 0, outlands: acc.outlands || 0,
             wave: acc.wave, sector: acc.sector, broken: acc.broken,
             bladeBattle: acc.bladeBattle, bladeRace: acc.bladeRace, bladeRush: acc.bladeRush,
           },

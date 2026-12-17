@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { clamp, formatScore, type HighScore } from '../game/core';
 import { STR, type Lang } from '../game/i18n';
 import { challengeById, type ChallengeId, type DailyState } from '../game/daily';
-import { BladeBadge, Btn, CoinIcon, GemIcon, IconBtn, LangBtn, ScoreTable } from './Ui';
+import { BladeBadge, Btn, CoinIcon, GemIcon, IconBtn, LangBtn, PlatformIcon, ScoreTable } from './Ui';
 import { BoltDivider, StormBackdrop, StormInsignia } from './Brand';
 
 /* ------------------------------------------------------------ mode icons */
@@ -873,7 +873,7 @@ export function StartScreen({
 
             {/* podium */}
             {scores.length > 0 && (
-              <div className="flex items-end justify-center gap-2 border-b border-white/5 px-4 py-4">
+              <div aria-label="podium" className="flex items-end justify-center gap-2 border-b border-white/5 px-4 py-4">
                 {[1, 0, 2].map((idx) => {
                   const s = scores[idx];
                   if (!s) return <div key={idx} className="w-1/3" />;
@@ -890,6 +890,7 @@ export function StartScreen({
                         {s.name}
                       </div>
                       {s.blade && <BladeBadge id={s.blade} />}
+                      {s.platform ? <PlatformIcon p={s.platform} /> : null}
                       <div className="tabnum text-[10px] text-slate-500">{formatScore(s.score)}</div>
                       <div
                         className={`mt-1.5 flex ${h} w-full items-start justify-center rounded-t border-t-2 bg-white/[0.04] pt-1`}

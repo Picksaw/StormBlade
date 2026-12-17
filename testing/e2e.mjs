@@ -18,6 +18,7 @@ import sparticuz from '@sparticuz/chromium';
 import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import https from 'node:https';
 import {
   startStatic,
   stopStatic,
@@ -26,7 +27,37 @@ import {
   setApiMode,
   apiDebug,
   API_HOST,
+  API_PORT,
 } from './server.mjs';
+
+/** Talk to the mock leaderboard API directly (the host the game itself uses). */
+function apiCall(path, body) {
+  return new Promise((resolve) => {
+    const data = body ? JSON.stringify(body) : null;
+    const req = https.request(
+      {
+        host: '127.0.0.1',
+        port: API_PORT,
+        path,
+        method: body ? 'POST' : 'GET',
+        rejectUnauthorized: false,
+        headers: data ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } : {},
+      },
+      (r) => {
+        let d = '';
+        r.on('data', (c) => (d += c));
+        r.on('end', () => {
+          let j = null;
+          try { j = JSON.parse(d); } catch { /* raw stays below */ }
+          resolve({ status: r.statusCode, body: j, raw: d });
+        });
+      },
+    );
+    req.on('error', (e) => resolve({ status: 0, body: null, raw: String(e) }));
+    if (data) req.write(data);
+    req.end();
+  });
+}
 
 const BASE = 'http://localhost:8080';
 const GAME = `${BASE}/StormBlade/`;
@@ -546,6 +577,29 @@ async function main() {
       .waitFor({ state: 'visible', timeout: 10000 })
       .catch(() => {});
     check('E20 server board returns after reconnect', await page.locator('text=SERVERPROBE').first().isVisible().catch(() => false));
+
+    // E21–E26: Halls of Bosses + Outlands leaderboards on the server (the
+    // worker's MODES whitelist must carry both — never coerce to battle),
+    // token security on the new modes, and the device tag on the top-3 podium.
+    const e2Token = await page.evaluate(() => localStorage.getItem('stormblade.token.v1'));
+    const halls0 = await apiCall('/board?mode=halls');
+    check('E21 halls board endpoint answers (worker parity)', halls0.status === 200 && Array.isArray(halls0.body), `status=${halls0.status}`);
+    const battleBefore = JSON.stringify((await apiCall('/board?mode=battle')).body);
+    const subHalls = await apiCall('/submit', {
+      user: 'e2ecapt', token: e2Token, mode: 'halls', score: 4242, wave: 3, kills: 5, blade: 'plasma', platform: 'android',
+    });
+    check('E22 signed-in halls run accepted by the server', subHalls.status === 200 && subHalls.body?.ok === true, JSON.stringify(subHalls.body));
+    const hallsRows = (await apiCall('/board?mode=halls')).body || [];
+    const mine = hallsRows.find((r) => r.name === 'e2ecapt');
+    check('E23 halls board holds the run (not coerced onto battle)', !!mine && mine.score === 4242 && mine.platform === 'android', JSON.stringify(mine));
+    const battleAfter = JSON.stringify((await apiCall('/board?mode=battle')).body);
+    check('E24 battle board untouched by the halls submit', battleBefore === battleAfter, `same=${battleBefore === battleAfter}`);
+    const forged = await apiCall('/submit', { user: 'e2ecapt', token: 'forged-token', mode: 'halls', score: 999999, platform: 'pc' });
+    check('E25 halls submit with a forged token is rejected', forged.status === 200 && forged.body?.error === 'bad_token', JSON.stringify(forged.body));
+    await page.locator('button:has-text("HALLS OF BOSSES")').first().click().catch(() => {});
+    await page.locator('[aria-label="podium"]', { hasText: 'e2ecapt' }).waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+    const podDevice = await page.locator('[aria-label="podium"] [title="Android"]').first().isVisible().catch(() => false);
+    check('E26 top-3 podium shows the device tag (PC/phone)', podDevice);
 
     /* ============================================================ F */
     console.log('\n── Phase F: deploy a newer build → existing installation updates ──');

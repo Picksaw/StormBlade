@@ -92,6 +92,14 @@ or paste the URL into [PWABuilder.com](https://www.pwabuilder.com/) → Android.
 The worker is already deployed at the URL baked into `src/game/meta.ts`.
 If you ever move it, update `LEADERBOARD_API` there **and** in the two reset scripts.
 
+**Redeploy the worker from `leaderboard-worker.js` whenever it changes** — the
+build itself never ships worker code. Paste the file into the Cloudflare
+Dashboard (Workers → your worker → Edit code → Save) or run `wrangler deploy`
+if you use Wrangler. Order matters: deploy the worker **before** releasing a
+game build that submits new modes, otherwise an old worker coerces unknown
+modes onto the battle board. Current worker modes:
+`battle · race · rush · word · halls · outlands`.
+
 ### Resetting the boards for a new season
 ```bat
 reset-leaderboard.bat            :: all modes

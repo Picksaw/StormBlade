@@ -766,7 +766,7 @@ export function HudLayer({
 /* ---------------------------------------------------------------- screens */
 
 /** Device the run was played on — PC or Android. */
-function PlatformIcon({ p }: { p?: 'pc' | 'android' }) {
+export function PlatformIcon({ p }: { p?: 'pc' | 'android' }) {
   const android = p === 'android';
   return (
     <span title={android ? 'Android' : 'PC'} className="inline-flex items-center">

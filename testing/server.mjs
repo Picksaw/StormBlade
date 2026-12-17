@@ -114,6 +114,9 @@ const state = {
     race: [{ name: 'SERVERPROBE', score: 999999, wave: 99, kills: 0, blade: '', platform: 'pc', ts: 1 }],
     rush: [{ name: 'SERVERPROBE', score: 999999, wave: 99, kills: 0, blade: '', platform: 'pc', ts: 1 }],
     word: [{ name: 'SERVERPROBE', score: 999999, wave: 99, kills: 0, blade: '', platform: 'pc', ts: 1 }],
+    // Halls of Bosses + Outlands start empty — real submits land here
+    halls: [],
+    outlands: [],
   },
   submissions: [], // {runId, user, mode, score, at}
 };
@@ -168,7 +171,7 @@ function handleApi(req, res, body) {
     const key = user.toLowerCase();
     if (state.accounts[key]) return send({ ok: false, error: 'name_taken' });
     const token = `tok-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    state.accounts[key] = { display: user, pass, token, best: { battle: 0, race: 0, rush: 0, wave: 0, sector: 0, broken: 0 }, profile: null };
+    state.accounts[key] = { display: user, pass, token, best: { battle: 0, race: 0, rush: 0, halls: 0, outlands: 0, wave: 0, sector: 0, broken: 0 }, profile: null };
     return send({ ok: true, user, token, profile: null });
   }
 
@@ -196,12 +199,12 @@ function handleApi(req, res, body) {
     const acc = state.accounts[key];
     if (!acc) return send({ ok: false, error: 'no_user' });
     if (String(bodyObj.token || '') !== acc.token) return send({ ok: false, error: 'bad_token' });
-    const mode = ['battle', 'race', 'rush', 'word'].includes(bodyObj.mode) ? bodyObj.mode : 'battle';
+    const mode = ['battle', 'race', 'rush', 'word', 'halls', 'outlands'].includes(bodyObj.mode) ? bodyObj.mode : 'battle';
     const score = Math.floor(Number(bodyObj.score) || 0);
     if (score <= 0) return send({ ok: false, error: 'bad_score' });
     const runId = String(bodyObj.runId || '');
     state.submissions.push({ runId, user: acc.display, mode, score, at: Date.now() });
-    const bestKey = mode === 'race' ? 'race' : mode === 'rush' ? 'rush' : 'battle';
+    const bestKey = ['race', 'rush', 'halls', 'outlands'].includes(mode) ? mode : 'battle';
     if (score > (acc.best[bestKey] || 0)) {
       acc.best[bestKey] = score;
       const board = state.boards[mode];
