@@ -47,14 +47,16 @@ You don't need Java, the Android SDK, or a Windows machine. A workflow at
 * `stormblade-windows` → `STORMBLADE-1.0.0-win-x64.exe` (installer) and
   `STORMBLADE-1.0.0-portable.exe` (single-file, no install)
 
-Tag pushes also attach everything to a GitHub Release automatically.
+Tag pushes also attach the **release** APK (and the EXE) to a GitHub Release —
+never the debug APK.
 
 ### Signing the release APK
-Without secrets the workflow generates a throwaway key so the APK is installable
-for testing — but **that key changes every run**, so users can't upgrade over a
-previous install, and you can't ship it to Play.
+The workflow signs **only** with the permanent StormBlade release key. If any of
+the four secrets is missing it fails the run — it never generates a temporary
+key, and every signed APK is checked against the certificate fingerprint below.
 
-For a real key, create one locally:
+The permanent key must already exist. If you ever need to create it, do it once
+on your own machine (never in CI):
 ```bash
 keytool -genkeypair -v -keystore stormblade.jks -alias stormblade \
   -keyalg RSA -keysize 2048 -validity 10000
@@ -71,6 +73,22 @@ Then add these under **Settings → Secrets and variables → Actions**:
 
 **Keep `stormblade.jks` safe and never commit it.** Lose it and you can never
 update the app on Play Store again.
+
+Then set one **non-secret** Actions *variable* (same page, **Variables** tab):
+
+| Variable | Value |
+|---|---|
+| `ANDROID_RELEASE_CERT_SHA256` | SHA-256 fingerprint of the permanent certificate |
+
+Read the fingerprint locally (colons/spaces optional — the workflow normalizes):
+
+```bash
+keytool -list -v -keystore stormblade.jks -alias stormblade | grep SHA256
+```
+
+After signing, the workflow runs `apksigner verify` and compares the APK's
+SHA-256 certificate fingerprint against this variable — an unset variable or a
+mismatch fails the run.
 
 ---
 
@@ -125,8 +143,9 @@ sdk.dir=/Users/you/Library/Android/sdk
   marked optional (so it's Chromebook/tablet friendly).
 * `MainActivity.java` hides the status/nav bars for true fullscreen, draws behind
   display cutouts, and keeps the screen awake during play.
-* `versionName 1.0.0` / `versionCode 1` — bump `versionCode` in
-  `android/app/build.gradle` for every Play Store upload.
+* `versionName 1.0.0` / `versionCode 1` — the first release ships exactly like
+  this; bump `versionCode` in `android/app/build.gradle` by 1 for every
+  subsequent release before tagging it.
 
 The `android/` project is committed so builds are reproducible; generated web
 assets inside it (`app/src/main/assets/public`) stay ignored and are recreated by
@@ -146,21 +165,11 @@ Use Play App Signing and upload that.
 
 ---
 
-## Installing the CI workflow
+## The CI workflow
 
-The workflow file ships at **`ci/build-apps.yml`** rather than in
-`.github/workflows/`, because the automation token used to push this branch is
-not allowed to create workflow files. Activate it with one command:
+The workflow lives at **`.github/workflows/build-apps.yml`** — the single source
+of truth. Edit it directly; there is no separate template to copy (the old
+`ci/build-apps.yml` template was removed so a stale copy can never reintroduce
+temporary-key signing).
 
-```bash
-mkdir -p .github/workflows && cp ci/build-apps.yml .github/workflows/
-git add .github/workflows/build-apps.yml
-git commit -m "Enable APK/EXE build workflow"
-git push
-```
-
-(Or just create the file through the GitHub web UI: **Add file → Create new file**
-→ name it `.github/workflows/build-apps.yml` → paste the contents of
-`ci/build-apps.yml`.)
-
-After that, **Actions → Build APK & EXE → Run workflow**.
+After any change: **Actions → Build APK & EXE → Run workflow**.
