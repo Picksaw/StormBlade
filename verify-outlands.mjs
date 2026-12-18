@@ -1098,6 +1098,11 @@ t('every 3rd map opens the cloud arena — duel first, then the map', () => {
   g.py = 400;
   fillKillBar(g); // arms + guardian on map 2
   g.killEnemy(g.enemies.find((e) => e.id === g.portalGuardId));
+  // Test-only isolation: a randomly scattered chest that happens to sit
+  // within the 52px open-radius of the gate opens a choice in the next
+  // frame — and (by design) tryPortalInteract yields to it. This test
+  // covers the portal/duel flow, not chest placement (~0.1% layout flake).
+  g.chests.length = 0;
   step(g, 1);
   assert.strictEqual(g.portalPrompt, 'enter', 'guardian down → enter prompt');
   assert.ok(g.tryPortalInteract(), 'step through');
