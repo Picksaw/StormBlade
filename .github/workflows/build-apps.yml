@@ -97,6 +97,8 @@ jobs:
           fi
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)
           "$BT/apksigner" verify --verbose --print-certs STORMBLADE-release.apk
+          echo "=== apksigner certificate output ==="
+          "$BT/apksigner" verify --print-certs STORMBLADE-release.apk
           ACTUAL=$("$BT/apksigner" verify --print-certs STORMBLADE-release.apk \
             | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' \
             | tr -d '[:space:]' | tr 'A-F' 'a-f')
