@@ -35,6 +35,7 @@ import {
   OutlandsVictory,
 } from './components/Ui';
 import { GuideScreen, StartScreen } from './components/Menu';
+import { IntroReveal, introShouldPlay } from './components/IntroReveal';
 import {
   applyRun,
   canClaim,
@@ -206,6 +207,16 @@ export default function App() {
     document.documentElement.classList.toggle('sb-ui-lg', s.uiScale >= 1.15);
     return s;
   });
+  /* Startup intro: the brand reveal is a session-scoped overlay above the
+     fully-mounted shell — boot, saves and the canvas all run underneath it,
+     so video playback can never delay game initialization. It auto-continues
+     on `ended`, skips on click/tap or any key, and is dismissed immediately
+     on playback failure. */
+  const [intro, setIntro] = useState(() => introShouldPlay(settings.reduceMotion));
+  const finishIntro = useCallback(() => {
+    setIntro(false);
+    music.start('menu'); // the menu theme was held back while the reveal ran
+  }, []);
   const [showSettings, setShowSettings] = useState(false);
   const [outlandsWin, setOutlandsWin] = useState<{ gems: number; coins: number; item: string | null } | null>(null);
   const applyVolRef = useRef<() => void>(() => {});
@@ -632,8 +643,11 @@ export default function App() {
     music.setCues(off);
   }, [settings.cues]);
 
-  // the main menu carries its own theme from the moment the page wakes
+  // the main menu carries its own theme from the moment the page wakes —
+  // unless the startup intro owns this launch, in which case finishIntro()
+  // starts it the moment the reveal ends (never both, never overlapping)
   useEffect(() => {
+    if (intro) return;
     music.start('menu');
   }, []);
 
@@ -1057,6 +1071,7 @@ export default function App() {
   /* ------------------------------------------------------ keyboard extras */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (intro) return; // the startup intro owns input until it is dismissed
       const tgt = e.target as HTMLElement | null;
       if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA')) return;
       const k = e.key.toLowerCase();
@@ -1078,7 +1093,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [startGame, toggleMute]);
+  }, [startGame, toggleMute, intro]);
 
   /* Telegram hardware/software Back button pauses the run */
   useEffect(() => {
@@ -1311,6 +1326,10 @@ export default function App() {
           lang={lang}
         />
       )}
+
+      {/* Startup brand reveal — above everything, session-scoped, skips on
+          click/tap or any key, and unmounts itself on ended/error */}
+      {intro && <IntroReveal onDone={finishIntro} />}
     </div>
   );
 }
