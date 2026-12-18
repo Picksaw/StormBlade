@@ -104,12 +104,12 @@ jobs:
           echo "=== Captured certificate output ==="
           printf '%s\n' "$CERT_OUTPUT"
 
-          ACTUAL=$(printf '%s\n' "$CERT_OUTPUT" \
-            | awk -F': ' '/certificate SHA-256 digest:/ {
-                gsub(/[[:space:]:]/, "", $2)
-                print tolower($2)
-                exit
-              }')
+                    ACTUAL=$(printf '%s\n' "$CERT_OUTPUT" \
+            | grep -iE 'SHA-256 digest:' \
+            | tail -n 1 \
+            | sed -E 's/.*SHA-256 digest:[[:space:]]*//' \
+            | tr -d '[:space:]:' \
+            | tr 'A-F' 'a-f')
           EXPECTED=$(printf '%s' "${EXPECTED_CERT_SHA256:-}" | tr -d '[:space:]:' | tr 'A-F' 'a-f')
           if [ -z "$EXPECTED" ]; then
             echo "::error::Repository variable vars.ANDROID_RELEASE_CERT_SHA256 is not set — set it to the SHA-256 fingerprint of the permanent StormBlade release certificate (Settings → Secrets and variables → Actions → Variables)."
