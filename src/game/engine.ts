@@ -1,4 +1,4 @@
-import { sfx } from './audio';
+import { sfx, music } from './audio';
 import { clamp, dist, lerp, rand, randInt, segDist, smooth, TAU } from './core';
 import { coinsForScore } from './meta';
 import { STR, type Lang } from './i18n';
@@ -44,10 +44,24 @@ export type EnemyKind =
   | 'boss_gargoyle'
   | 'boss_serpent'
   | 'boss_colossus'
-  | 'boss_sovereign';
+  | 'boss_sovereign'
+  // Outlands storm gods — elite duelists from map 3, arena bosses every 3 maps
+  | 'stormfather'
+  | 'skyhunter'
+  | 'aegis'
+  | 'gorgon'
+  | 'typhon';
 
 export const isBoss = (k: EnemyKind) =>
   k === 'boss_warden' || k === 'boss_gargoyle' || k === 'boss_serpent' || k === 'boss_colossus' || k === 'boss_sovereign';
+
+/** The five storm gods — outlands-only elites and cloud-arena duelists. */
+export const GOD_KINDS: EnemyKind[] = ['stormfather', 'skyhunter', 'aegis', 'gorgon', 'typhon'];
+export const isElite = (k: EnemyKind) => GOD_KINDS.includes(k);
+/** Arena duel for map N (every 3rd map up to the map-15 final). */
+export const GOD_FOR_MAP: Record<number, EnemyKind> = {
+  3: 'stormfather', 6: 'skyhunter', 9: 'aegis', 12: 'gorgon', 15: 'typhon',
+};
 
 export interface Enemy {
   id: number;
@@ -104,6 +118,15 @@ export interface Enemy {
   counterT?: number;
   /** Boss has vanished (teleport) — untargetable and undrawn. */
   hidden?: boolean;
+  /** Storm-god state (outlands elites + arena duels). */
+  god?: boolean;
+  /**1 = base, 2 = transformed (≥50%), 3 = enraged (≤25%, invulnerable). */
+  godForm?: 1 | 2 | 3;
+  /** Rage window: the god takes NO damage and only unleashes massive attacks. */
+  godRage?: boolean;
+  godRageT?: number;
+  /** Transform animation 0→1 (visual growth, never a teleport-swap). */
+  godGrow?: number;
   /** Mechanic scratch counters (meaning is per-mechanic). */
   mechA: number;
   mechB: number;
@@ -112,6 +135,18 @@ export interface Enemy {
   mechIds?: number[];
   /** Locked strike-lane telegraph timer (seconds). */
   laneT?: number;
+  /** Stun-break system: seconds of remaining control immunity. */
+  stunResT?: number;
+  /** Sliding window (seconds) counting recent freeze applications. */
+  stunWinT?: number;
+  /** Freeze applications landed inside the current window. */
+  stunHits?: number;
+  /** Total frozen seconds applied inside the current window. */
+  stunAccum?: number;
+  /** Breaking free — fleeing the player (set by stunBreak). */
+  fleeT?: number;
+  /** double_slash blade paths — telegraphed lanes that sweep and re-aim. */
+  mechLanes?: SlashLane[];
 }
 
 export interface Particle {
@@ -201,6 +236,24 @@ export interface SpawnMark {
   t: number;
   dur: number;
   kind: EnemyKind;
+}
+
+/** A blade path for the double_slash mechanic: a lane that telegraphs,
+ *  sweeps fast once, then repositions onto the player and sweeps again. */
+export interface SlashLane {
+  ox: number;
+  oy: number;
+  dx: number;
+  dy: number;
+  len: number;
+  /** perpendicular offset from the boss (keeps the two lanes parallel). */
+  off: number;
+  warn: number;
+  sweep: number;
+  t: number;
+  hit: boolean;
+  /**0 = first pass,1 = re-aimed second pass,2 = spent. */
+  pass: number;
 }
 
 /** Telegraphed ground danger zone (boss mechanics) — fires after `dur`. */
@@ -329,14 +382,22 @@ export interface Hud {
   // Outlands survival
   credits?: number;
   runTime?: number;
+  /** Storm difficulty level1–10 (10 = storm god) — outlands only. */
+  storm?: number;
   buffs?: Record<string, number>;
-  chest?: { kind: 'buff' | 'sword'; options: string[] } | null;
+  chest?: { kind: 'buff' | 'sword'; options: string[]; tier?: number; now?: Record<string, number>; caps?: Record<string, number>; next?: Record<string, number> } | null;
   bladeId?: string;
   /** Outlands minimap: world size + normalized-interest blips. */
+  /** Off-screen teleport bar — kill progress while the portal is out of view. */
+  portalBar?: { kills: number; need: number; open: boolean; boss: boolean; started?: boolean };
+  /** Near-portal interaction prompt — shows the teleport button while set. */
+  portalPrompt?: 'start' | 'enter';
+  /** Arena god boss bar (top-center while the duel lasts). */
+  godBar?: { name: string; hp: number; maxHp: number; form: number; rage: boolean };
   map?: {
     w: number;
     h: number;
-    blips: { x: number; y: number; c: string; big?: boolean }[];
+    blips: { x: number; y: number; c: string; big?: boolean; me?: boolean; ring?: boolean }[];
   };
 }
 
@@ -352,10 +413,32 @@ interface Chest {
 
 /** Stack ceilings per blessing — shared by the picker and the applier. */
 const BUFF_CAPS: Record<string, number> = {
-  atkSpd: 5, twin: 6, venom: 5, siphon: 4, rift: 4, swiftness: 4, might: 4, fortitude: 3,
-  aura: 4, flameGround: 4, armor: 5, throwSpeed: 4, returnThrow: 4, thorns: 4,
-  crit: 4, chain: 4, bounty: 4, reach: 4,
+  atkSpd: 10, twin: 8, venom: 10, siphon: 4, rift: 8, swiftness: 8, might: 8, fortitude: 6,
+  aura: 8, flameGround: 8, armor: 10, throwSpeed: 8, returnThrow: 8, thorns: 8,
+  crit: 8, chain: 8, bounty: 8, reach: 8,
 };
+
+/** Blessings measured in percent: one full stack = PCT_V% of the effect. */
+const PCT_V: Record<string, number> = {
+  bounty: 25, crit: 7, might: 15, armor: 8, swiftness: 8, thorns: 30, chain: 30, siphon: 25,
+};
+/** Blessing tiers: GOOD lands ONLY in tier-3 chests, WEAK only powers tier 1. */
+const BUFF_CLASS: Record<string, 'weak' | 'mid' | 'good'> = {
+  armor: 'weak', swiftness: 'weak', thorns: 'weak', fortitude: 'weak', aura: 'weak', flameGround: 'weak',
+  chain: 'mid', rift: 'mid', reach: 'mid', throwSpeed: 'mid', bounty: 'mid', venom: 'mid',
+  might: 'good', siphon: 'good', twin: 'good', crit: 'good', atkSpd: 'good', returnThrow: 'good',
+};
+export const buffClassOf = (id: string): 'weak' | 'mid' | 'good' => BUFF_CLASS[id] ?? 'mid';
+/** Buff tier colors — weak slate, mid sky, good gold (chips + chest cards). */
+export const BUFF_TIER_COLOR: Record<string, string> = { weak: '#94a3b8', mid: '#38bdf8', good: '#fbbf24' };
+/** Compact buff value for cards: "40%" / "+50 HP" / "×2". */
+export function buffStatLine(id: string, stacks: number): string {
+  const pv = PCT_V[id];
+  if (pv !== undefined) return `${Math.round(stacks * pv)}%`;
+  if (id === 'fortitude') return `+${Math.round(stacks * 25)} HP`;
+  if (id === 'twin') return `+${Math.round(stacks)}`;
+  return `×${Math.round(stacks * 100) / 100}`;
+}
 
 /** Decorative + structural map features generated per run/map tier. */
 export type PropKind = 'obelisk' | 'arch' | 'column' | 'spire' | 'crystal' | 'antenna' | 'sign' | 'crater' | 'debris';
@@ -379,6 +462,12 @@ const DEFS: Record<EnemyKind, { r: number; hp: number; speed: number; score: num
   goliath: { r: 38, hp: 48, speed: 55, score: 850, dmg: 3 },
   weaver: { r: 20, hp: 14, speed: 96, score: 480, dmg: 2 },
   apex: { r: 32, hp: 85, speed: 112, score: 1400, dmg: 4 },
+  // ── storm gods: elite stat lines — more ground coverage, lethal hits ──
+  stormfather: { r: 40, hp: 64, speed: 74, score: 2400, dmg: 4 },
+  skyhunter: { r: 26, hp: 36, speed: 168, score: 2100, dmg: 3 },
+  aegis: { r: 36, hp: 52, speed: 98, score: 2300, dmg: 3 },
+  gorgon: { r: 30, hp: 44, speed: 110, score: 2200, dmg: 3 },
+  typhon: { r: 46, hp: 78, speed: 90, score: 2800, dmg: 4 },
   // Boss base HP is LOW — it gets multiplied by the player's sword damage
   // so every fight takes ~25-35 hits regardless of weapon tier.
   // Review: boss chassis speeds raised ~35% — they close and reposition
@@ -497,18 +586,18 @@ export class Game {
   /** All outgoing damage, scaled by blade power and the MIGHT buff (fractional, so small bonuses stack across hits). */
   private dmg(n: number) {
     let d = n * this.swordPower.dmg * (this.mightT > 0 ? 1.5 : 1) * this.mightMul();
-    const crit = Math.min(this.buffs.crit ?? 0, 5);
+    const crit = Math.min(this.buffs.crit ?? 0, BUFF_CAPS.crit);
     if (crit > 0 && Math.random() < 0.07 * crit) d *= 2;
     return Math.max(1, d);
   }
 
   // ---- Outlands blessing multipliers (1 when the blessing isn't taken)
   private atkSpdMul() {
-    return Math.pow(0.85, Math.min(this.buffs.atkSpd ?? 0, 5));
+    return Math.pow(0.85, Math.min(this.buffs.atkSpd ?? 0, BUFF_CAPS.atkSpd));
   }
 
   private riftCdMul() {
-    return Math.pow(0.75, Math.min(this.buffs.rift ?? 0, 4));
+    return Math.pow(0.75, Math.min(this.buffs.rift ?? 0, BUFF_CAPS.rift));
   }
 
   private swiftMul() {
@@ -577,6 +666,13 @@ export class Game {
   bolts: Bolt[] = [];
   texts: FloatText[] = [];
   shards: Shard[] = [];
+  /** Score-shard collection burst: one cue at the start, throttled mid-burst,
+   *  a settle cue at the end —50 shards must not mean50 audio cues. */
+  shardBurstN = 0;
+  shardCueT = 0;
+  shardEndT = 0;
+  /** Storm difficulty: reached "god" difficulty exactly once per run. */
+  stormGodShown = false;
   pickups: Pickup[] = [];
   marks: SpawnMark[] = [];
 
@@ -618,17 +714,36 @@ export class Game {
   runT = 0;
   buffs: Record<string, number> = {};
   chests: Chest[] = [];
-  chestPick: { kind: 'buff' | 'sword'; options: string[]; tier: number } | null = null;
+  chestPick: { kind: 'buff' | 'sword'; options: string[]; tier: number; now?: Record<string, number>; caps?: Record<string, number>; next?: Record<string, number> } | null = null;
   survSpawnT = 1.2;
-  buffChestT = 15;
-  swordChestT = 60;
   swordOpens = 0;
   mapTier = 1;
   mapT = 0;
   spawnPhase = 0;
   portal: { x: number; y: number } | null = null;
-  portalT = 0;
   portalGuardId = -1;
+  /** Outlands exit: visible from the first second — sealed behind a kill bar. */
+  portalKills = 0;
+  portalOpen = false;
+  portalGuardScaled = false;
+  /** The guardian fight was armed by the player (never auto-spawned). */
+  portalBossStarted = false;
+  /** Near-portal prompt: 'start' arms the guardian, 'enter' steps into the next map. */
+  portalPrompt: 'start' | 'enter' | null = null;
+  /** Cloud-arena duel in progress (every 3rd map). */
+  arena = false;
+  /** id of the current arena god, -1 when none. */
+  godId = -1;
+  /** gods the player has beaten — they return as normal enemies next map. */
+  defeatedGods: EnemyKind[] = [];
+  /** map-15 final fallen — the outlands run is complete. */
+  outlandsWon = false;
+  /** Graphics setting: quartered decorative particles. */
+  lowFx = false;
+  /** Graphics panel: additive glow halos (projectiles, motes, boss aura…). */
+  glowFx = true;
+  /** Graphics panel: enemy hit-flashes + the screen hurt flash. */
+  flashFx = true;
   mapProps: MapProp[] = [];
   bladeId = '';
   siphonTextT = 0;
@@ -643,6 +758,8 @@ export class Game {
   private hudTimer = 0;
   onHud?: (h: Hud) => void;
   onGameOver?: (score: number, wave: number, kills: number) => void;
+  /** map-15 god defeated — the outlands campaign is won. */
+  onOutlandsWin?: () => void;
 
   resize(w: number, h: number) {
     const oldW = this.W;
@@ -717,6 +834,10 @@ export class Game {
     this.bolts.length = 0;
     this.texts.length = 0;
     this.shards.length = 0;
+    this.shardBurstN = 0;
+    this.shardCueT = 0;
+    this.shardEndT = 0;
+    this.stormGodShown = false;
     this.pickups.length = 0;
     this.marks.length = 0;
     this.blinkGhosts.length = 0;
@@ -765,6 +886,15 @@ export class Game {
     this.swordOpens = 0;
     this.portal = null;
     this.portalGuardId = -1;
+    this.portalKills = 0;
+    this.portalOpen = false;
+    this.portalGuardScaled = false;
+    this.portalBossStarted = false;
+    this.portalPrompt = null;
+    this.arena = false;
+    this.godId = -1;
+    this.defeatedGods = [];
+    this.outlandsWon = false;
     this.bladeId = '';
     this.mapProps = [];
     if (this.mode === 'word') {
@@ -841,17 +971,10 @@ export class Game {
       this.camX = 0;
       this.camY = 0;
       this.survSpawnT = 1.2;
-      this.buffChestT = 24;
-      this.swordChestT = 90;
       this.mapTier = 1;
       this.mapT = 0;
       this.spawnPhase = 0;
-      this.portal = null;
-      this.portalT = 360;
-      this.portalGuardId = -1;
       this.bladeId = '';
-      this.buffChestT = 10;
-      this.swordChestT = 45;
       this.scorches.length = 0;
       this.auraT = 0;
       this.scorchT = 0;
@@ -860,6 +983,8 @@ export class Game {
       this.mapSkin = MAP_SKINS.find((m) => m.id === pick) ?? MAP_SKINS[0];
       this.onMapChange?.(this.mapSkin);
       this.genMap();
+      this.layoutChests();
+      this.spawnOutlandsPortal();
       this.waveBanner = 2.2;
       this.waveBannerText = this.t().outlandsSurvive;
     }
@@ -871,9 +996,10 @@ export class Game {
 
   /** Minimap blips: chests, portal (+guardian state), bosses, mini bosses, player. */
   private buildMapBlips() {
-    const blips: { x: number; y: number; c: string; big?: boolean }[] = [];
+    const blips: { x: number; y: number; c: string; big?: boolean; me?: boolean; ring?: boolean }[] = [];
+    blips.push({ x: this.px, y: this.py, c: '#79f2ff', big: true, me: true });
     for (const c of this.chests) blips.push({ x: c.x, y: c.y, c: c.kind === 'buff' ? '#ffd166' : '#79f2ff' });
-    if (this.portal) blips.push({ x: this.portal.x, y: this.portal.y, c: this.portalGuardId > 0 ? '#ff4d6d' : '#7dffb2' });
+    if (this.portal) blips.push({ x: this.portal.x, y: this.portal.y, c: this.portalOpen ? '#7dffb2' : '#ffd166', ring: true });
     for (const e of this.enemies) {
       if (e.hp <= 0) continue;
       if (e.mini) blips.push({ x: e.x, y: e.y, c: '#ff8a3d' });
@@ -884,6 +1010,15 @@ export class Game {
   }
 
   emitHud() {
+    const portalBossAlive =
+      this.portalGuardId > 0 && this.enemies.some((e) => e.id === this.portalGuardId && e.hp > 0);
+    const portalOffView =
+      this.mode === 'outlands' &&
+      !!this.portal &&
+      (this.portal.x < this.camX ||
+        this.portal.x > this.camX + this.viewW ||
+        this.portal.y < this.camY ||
+        this.portal.y > this.camY + this.viewH);
     this.onHud?.({
       mode: this.mode,
       score: Math.floor(this.score),
@@ -922,9 +1057,22 @@ export class Game {
       combos: this.combosHit,
       credits: this.credits,
       runTime: this.runT,
+      storm: this.mode === 'outlands' ? this.stormLevel() : undefined,
       buffs: { ...this.buffs },
       chest: this.chestPick,
       bladeId: this.bladeId || undefined,
+      portalBar:
+        portalOffView && this.portal
+          ? {
+              kills: this.portalKills,
+              need: this.portalKillsNeed(),
+              open: this.portalOpen,
+              boss: portalBossAlive,
+              started: this.portalBossStarted,
+            }
+          : undefined,
+      portalPrompt: this.portalPrompt ?? undefined,
+      godBar: this.godBarState(),
       map:
         this.mode === 'outlands'
           ? {
@@ -940,14 +1088,38 @@ export class Game {
     return clamp(1 + Math.floor(this.combo / 4), 1, 12);
   }
 
+  /** Settings toggle — when false, shake() is a no-op. */
+  shakeEnabled = true;
+  /** Settings: reduce-motion — thins decorative FX and kills screen flashes. */
+  reducedFx = false;
+  /** Settings: 0 = classic hard-follow camera, 1 = heavy smoothing (eases teleports).
+   *  Engine default is instant (tests + raw embeds); the settings system
+   *  applies its own default of 0.5 on mount so players get smoothing. */
+  camSmooth = 0;
+  /** Per-frame cosmetic spawn budget — spreads burst lag across frames. */
+  private spawnBudget = 0;
+
   shake(a: number) {
+    if (!this.shakeEnabled || this.reducedFx) return;
     this.trauma = Math.min(1, this.trauma + a);
   }
 
+  /** Cosmetic spawn gate: respects the per-frame budget so huge bursts
+   *  (teleport nova + dense packs) never spike a single frame. */
+  private canSpawn(): boolean {
+    if (this.spawnBudget <= 0) return false;
+    // full-FPS path: with Reduce particles on, hold a much tighter ceiling
+    if (this.particles.length >= (this.lowFx ? 130 : MAX_PARTICLES)) return false;
+    this.spawnBudget--;
+    return true;
+  }
+
   // ---------------------------------------------------------------- particles
-  spark(x: number, y: number, n: number, color: string, speed = 260, size = 2.4, spread = TAU, dir = 0) {
+  spark(x: number, y: number, n: number, color: string, speed = 260, size = 2.4, spread = TAU, dir = 0, force = false) {
+    if (this.reducedFx) n = Math.min(n, 4);
+    if (this.lowFx && !force) n = Math.ceil(n * 0.25);
     for (let i = 0; i < n; i++) {
-      if (this.particles.length >= MAX_PARTICLES) return;
+      if (!this.canSpawn()) return;
       const a = dir + (Math.random() - 0.5) * spread;
       const s = speed * (0.35 + Math.random() * 0.9);
       this.particles.push({
@@ -969,8 +1141,10 @@ export class Game {
   }
 
   motes(x: number, y: number, n: number, color: string, speed = 90, size = 6) {
+    if (this.reducedFx) n = Math.min(n, 3);
+    if (this.lowFx) n = Math.ceil(n * 0.25);
     for (let i = 0; i < n; i++) {
-      if (this.particles.length >= MAX_PARTICLES) return;
+      if (!this.canSpawn()) return;
       const a = Math.random() * TAU;
       const s = speed * Math.random();
       this.particles.push({
@@ -993,7 +1167,7 @@ export class Game {
 
   chunks(x: number, y: number, n: number, color: string, speed = 260) {
     for (let i = 0; i < n; i++) {
-      if (this.particles.length >= MAX_PARTICLES) return;
+      if (!this.canSpawn()) return;
       const a = Math.random() * TAU;
       const s = speed * (0.3 + Math.random());
       this.particles.push({
@@ -1015,6 +1189,8 @@ export class Game {
   }
 
   ring(x: number, y: number, maxR: number, color: string, life = 0.4, width = 4) {
+    if (this.rings.length >= 96) return;
+    if ((this.reducedFx || this.lowFx) && this.rings.length >= (this.lowFx ? 24 : 40)) return;
     this.rings.push({ x, y, r: 0, maxR, life, max: life, color, width });
   }
 
@@ -1156,6 +1332,18 @@ export class Game {
         (this.mode === 'halls' ? 1 + (this.wave - 1) * 0.1 : 1)
       : 1 + (this.wave - 1) * 0.1 + Math.pow(this.wave - 1, 1.1) * 0.03;
     const extraDmg = Math.floor((this.wave - 1) / 10);
+    // Outlands: the fuller the blessing book, the tougher the horde —
+    // power grows BOTH ways (chests feed the storm)
+    const stacksHp =
+      this.mode === 'outlands' && !boss
+        ? 1 + Math.min(2, 0.02 * Object.values(this.buffs).reduce((a, b) => a + b, 0))
+        : 1;
+    // Outlands aggression ramp: HP grows steeply with the map so map 4+
+    // demands real gear and real skill — no idle scaling trivialises it.
+    const hpMap =
+      this.mode === 'outlands' && !boss
+        ? 1 + (this.mapTier - 1) * 0.45 + Math.pow(Math.max(0, this.mapTier - 1), 1.6) * 0.06
+        : 1;
     const e: Enemy = {
       id: this.nextId++,
       kind,
@@ -1164,12 +1352,19 @@ export class Game {
       vx: 0,
       vy: 0,
       r: d.r,
-      hp: Math.round(d.hp * scale),
-      maxHp: Math.round(d.hp * scale),
+      hp: Math.round(d.hp * scale * stacksHp * hpMap),
+      maxHp: Math.round(d.hp * scale * stacksHp * hpMap),
       speed: d.speed * clamp(1 + (this.wave - 1) * 0.02, 1, 1.65),
       dmg:
         this.mode === 'outlands'
-          ? Math.round((d.dmg + extraDmg) * 5 * (1 + (this.mapTier - 1) * 0.4) * (1 + this.spawnPhase * 0.1) * 10) / 10
+          ? Math.round(
+              (d.dmg + extraDmg) *
+                5 *
+                (1 + (this.mapTier - 1) * 0.4) *
+                (1 + this.spawnPhase * 0.1) *
+                (1 + 0.03 * (this.stormLevel() - 1)) *
+                10,
+            ) / 10
           : d.dmg + extraDmg,
       score: d.score,
       state: 'spawn',
@@ -1189,6 +1384,12 @@ export class Game {
       squash: 0,
       legPhase: Math.random() * TAU,
     };
+    // Outlands: big units (guardians + gods walking the pool) never fall to a
+    // single burst — floor at 30 full hits of the current build (arena rule).
+    if (this.mode === 'outlands' && (boss || isElite(kind))) {
+      const floor = Math.max(Math.round(this.dmg(1) * 30), 80);
+      if (e.hp < floor) { e.hp = floor; e.maxHp = floor; }
+    }
     if (boss) {
       // Mechanic is keyed to the wave (deterministic across runs);
       // appearance is seeded by run+wave (varies between runs, fixed here).
@@ -1245,11 +1446,17 @@ export class Game {
    * Sole HP-reduction path for side effects (DoT ticks, smite, aura, lava…).
    * Respects protected sequences and performs the kill check itself.
    */
-  private rawDamage(e: Enemy, dmg: number): boolean {
+  private rawDamage(e: Enemy, dmg: number, passive = false): boolean {
     if (e.hp <= 0 || e.hidden) return false;
+    // the rage window is absolute: DoTs (poison/aura/lava/thorns/smite) may
+    // NOT slip past it — same gate the normal hit path applies
+    if (e.godRage) {
+      this.spark(e.x, e.y, 3, '#ffd166', 160, 2);
+      return false;
+    }
     if (this.protectedBoss(e)) return false;
     e.hp -= dmg;
-    if (e.hp <= 0) this.killEnemy(e);
+    if (e.hp <= 0) this.killEnemy(e, passive);
     return true;
   }
 
@@ -1285,8 +1492,14 @@ export class Game {
     }
   }
 
-  hurtEnemy(e: Enemy, dmg: number, fromX: number, fromY: number, kb: number, big = false) {
+  hurtEnemy(e: Enemy, dmg: number, fromX: number, fromY: number, kb: number, big = false, sword = false) {
     if (e.hp <= 0 || e.hidden) return;
+    if (e.godRage) {
+      // the rage window: NO damage lands — only fearless dodging survives it
+      this.spark(e.x, e.y, 4, '#ffd166', 200, 2);
+      this.text(e.x, e.y - e.r - 18, this.t().godImmune, '#ffd166', 15);
+      return;
+    }
     if (this.protectedBoss(e)) {
       // a rejected attack is exactly what defensive bosses want
       if (e.mech === 'counter_stance' || e.mech === 'false_vulnerability' || e.mech === 'parry_duel') this.counterPunish(e);
@@ -1305,7 +1518,7 @@ export class Game {
     }
     e.hp -= final;
     // Arc blessing: the hit chains lightning to a nearby foe
-    const ch = Math.min(this.buffs.chain ?? 0, 4);
+    const ch = Math.min(this.buffs.chain ?? 0, BUFF_CAPS.chain);
     if (this.mode === 'outlands' && ch > 0 && final > 0) {
       let best: Enemy | null = null;
       let bd = 170;
@@ -1320,10 +1533,11 @@ export class Game {
       }
     }
     if (this.mode === 'outlands' && final > 0) {
-      // Siphon blessing: steal a real slice of every hit, with feedback
+      // Life steal: flat per hit —100% (=4 stacks) heals20 per BLADE hit,
+      //10 per any other damage (half the steal away from the sword)
       const siph = this.buffs.siphon ?? 0;
       if (siph > 0) {
-        const heal = final * 0.08 * siph;
+        const heal = (sword ? 5 : 2.5) * siph;
         this.hp = Math.min(this.maxHp, this.hp + heal);
         this.motes(e.x, e.y, 2, '#7dffb2', 60, 5);
         if (heal >= 1 && this.siphonTextT <= 0) {
@@ -1342,14 +1556,21 @@ export class Game {
     this.applyElement(e, dmg);
     if (e.hp <= 0) this.killEnemy(e);
     else {
-      sfx.hit();
+      const hvHit = e.kind === 'brute' || e.kind === 'goliath' || e.kind === 'apex' || isBoss(e.kind);
+      if (!music.action('hit', hvHit ? 2 : 1)) sfx.hit(hvHit ? 'heavy' : undefined);
       this.shake(big ? 0.16 : 0.07);
       this.hitStop = Math.max(this.hitStop, big ? 0.035 : 0.018);
     }
   }
 
-  killEnemy(e: Enemy) {
+  killEnemy(e: Enemy, passive = false) {
     e.hp = 0;
+    if (e.god) this.onGodDefeated(e);
+    // Outlands: every fall feeds the exit's kill bar
+    if (this.mode === 'outlands' && this.portal && !this.portalOpen) {
+      this.portalKills++;
+      if (this.portalKills >= this.portalKillsNeed()) this.openOutlandsPortal();
+    }
     // mechanic-owned minions stagger their boss when destroyed
     if (!isBoss(e.kind)) {
       for (const b of this.enemies) {
@@ -1369,19 +1590,19 @@ export class Game {
     this.comboTimer = 2.6;
     this.bumpStreak();
     if (this.mode === 'outlands' && this.portalGuardId === e.id && this.portal) {
-      // guardian down — the portal unseals
+      // guardian down — score paid, the exit stays open
       this.portalGuardId = -1;
-      this.waveBanner = 2.4;
-      this.waveBannerText = this.t().portalOpen;
-      this.ring(this.portal.x, this.portal.y, 100, '#7dffb2', 0.8, 4);
-      this.motes(this.portal.x, this.portal.y, 14, '#7dffb2', 100, 6);
-      sfx.wave();
+      music.setBoss(false);
+      this.ring(this.portal.x, this.portal.y, 100, '#ff4d66', 0.6, 4);
       this.emitHud();
     }
     if (this.mode === 'outlands') {
       // Outlands bounty: credits open the chests (scales with map tier)
       const base = isBoss(e.kind) ? 60 : e.kind === 'brute' || e.kind === 'goliath' || e.kind === 'apex' ? 7 : 3;
-      const bounty = Math.round(base * (1 + 0.25 * (this.mapTier - 1)) * (1 + 0.25 * (this.buffs.bounty ?? 0)));
+      // active kills fund the chests; aura/scorch kills only trickle (no AFK wallet)
+      const bounty = Math.round(
+        base * (1 + 0.1 * (this.mapTier - 1)) * (1 + 0.25 * (this.buffs.bounty ?? 0)) * (passive ? 0.25 : 1),
+      );
       this.credits += bounty;
       this.text(e.x, e.y - e.r - 18, `+${bounty}`, '#ffd166', 14);
       const siph = this.buffs.siphon ?? 0;
@@ -1398,7 +1619,7 @@ export class Game {
     this.text(e.x, e.y - e.r, `${gained}`, m > 1 ? '#ffd166' : '#bff6ff', m > 3 ? 22 : 16);
     const isBossEnemy = isBoss(e.kind);
     const isHeavy = e.kind === 'brute' || e.kind === 'goliath' || e.kind === 'apex' || isBossEnemy;
-    sfx.kill();
+    if (!music.action('kill')) sfx.kill(isBossEnemy ? 'boss' : e.kind === 'apex' ? 'apex' : isHeavy ? 'heavy' : undefined);
     tgHaptic(isHeavy ? 'rigid' : 'light');
     this.shake(isBossEnemy ? 1.0 : e.kind === 'apex' ? 0.75 : isHeavy ? 0.55 : 0.22);
     this.hitStop = Math.max(this.hitStop, isBossEnemy ? 0.18 : e.kind === 'apex' ? 0.12 : isHeavy ? 0.09 : 0.04);
@@ -1421,6 +1642,7 @@ export class Game {
       // mechanic-owned ground markers die with the boss
       for (let i = this.zones.length - 1; i >= 0; i--) if (this.zones[i].owner === e.id) this.zones.splice(i, 1);
       this.text(e.x, e.y - 48, this.t().bossDefeated.replace('{n}', `${gained}`), '#ffd166', 28);
+      sfx.bossDown();
       for (let i = this.enemies.length - 1; i >= 0; i--) {
         if (!isBoss(this.enemies[i].kind) && this.enemies[i].id !== e.id) {
           this.enemies.splice(i, 1);
@@ -1430,6 +1652,32 @@ export class Game {
     this.emitHud();
   }
 
+  /** The beast shakes off the lock: bosses shove the player away, mobs
+   *  flee the fight — then3 seconds of stun/freeze immunity (damage works). */
+  private stunBreak(e: Enemy) {
+    e.frozenT = 0;
+    e.chillT = 0;
+    e.stunResT = 3;
+    e.stunWinT = 0;
+    e.stunHits = 0;
+    e.stunAccum = 0;
+    this.ring(e.x, e.y, e.r * 2.6, '#ffd166', 0.55, 5);
+    this.motes(e.x, e.y, 10, '#ffd166', 160, 7);
+    this.text(e.x, e.y - e.r - 30, this.t().stunBreak, '#ffd166', 22);
+    sfx.catchSword();
+    if (isBoss(e.kind)) {
+      // hold the ground, throw the player out of shove range
+      const a = Math.atan2(this.py - e.y, this.px - e.x);
+      this.pvx += Math.cos(a) * 580;
+      this.pvy += Math.sin(a) * 580;
+      this.shake(0.35);
+    } else {
+      e.fleeT = 0.9;
+      e.vx = 0;
+      e.vy = 0;
+    }
+  }
+
   hurtPlayer(dmg: number, fromX: number, fromY: number) {
     if (this.iframes > 0 || this.state !== 'playing') return;
     // GHOST FORM: phase straight through everything
@@ -1437,7 +1685,6 @@ export class Game {
     // CHRONO SHIELD: absorbs the hit and shatters
     if (this.shieldOrbT > 0) {
       this.shieldOrbT = 0;
-      this.iframes = Math.max(this.iframes, 0.9);
       this.ring(this.px, this.py, 150, '#7af5ff', 0.5, 6);
       this.ring(this.px, this.py, 80, '#ffffff', 0.35, 3);
       this.spark(this.px, this.py, 26, '#d6fbff', 380, 3.2);
@@ -1453,18 +1700,21 @@ export class Game {
     if (this.overcharge > 0 && this.swordPower.ocShield) {
       this.spark(this.px, this.py, 10, '#ffd166', 280, 2.6);
       this.ring(this.px, this.py, 62, '#ffd166', 0.3, 3);
-      this.iframes = Math.max(this.iframes, 0.25);
       sfx.catchSword();
       return;
     }
-    // Plating blessing: percentage reduction before the flat hero armor
-    const ar = Math.min(this.buffs.armor ?? 0, 5);
-    if (ar > 0) dmg *= 1 - 0.08 * ar;
+    // Plating blessing: percentage reduction before the flat hero armor.
+    // Diminishing returns past5 so the raised cap empowers without breaking.
+    const ar = this.buffs.armor ?? 0;
+    if (ar > 0) {
+      const red = ar <= 5 ? 0.08 * ar : 0.4 + (ar - 5) * 0.03;
+      dmg *= Math.max(0.3, 1 - red);
+    }
     // hero armor absorbs part of the blow
     dmg = Math.max(1, dmg - this.armor);
     this.hp -= dmg;
     // Thorns blessing: bite back at whoever hit you
-    const th = Math.min(this.buffs.thorns ?? 0, 5);
+    const th = Math.min(this.buffs.thorns ?? 0, BUFF_CAPS.thorns);
     if (th > 0 && dmg > 0) {
       let best: Enemy | null = null;
       let bd = 130;
@@ -1478,7 +1728,8 @@ export class Game {
         this.rawDamage(best, dmg * 0.3 * th);
       }
     }
-    this.iframes = 0.9;
+    // No hit iframes: bursts always land (and can kill). Each source has its
+    // own cooldown (contactCd / one-shot projectiles); only revive() phases.
     this.hurtFlash = 1;
     const a = Math.atan2(this.py - fromY, this.px - fromX);
     this.pvx += Math.cos(a) * 420;
@@ -1517,7 +1768,7 @@ export class Game {
     this.chunks(this.px, this.py, 26, '#9ff', 380);
     this.spark(this.px, this.py, 40, '#bff6ff', 460, 3.4);
     this.ring(this.px, this.py, 260, '#79f2ff', 0.9, 6);
-    sfx.gameOver();
+    if (!music.action('death')) sfx.gameOver();
     tgHaptic('error');
     this.emitHud();
     // the game-over callback is delayed so the revive prompt can intercept
@@ -1620,9 +1871,11 @@ export class Game {
     }
     // Twin Edge blessing: extra blades fan out wider than the triangle's pair
     if (this.mode === 'outlands') {
-      const twin = Math.min(this.buffs.twin ?? 0, 6);
+      // one stack = one extra sword: a tier-1 first pick adds exactly one blade,
+      // tier-2 adds two — the chest UI spells the count out before you commit
+      const twin = this.buffs.twin ? Math.min(this.buffs.twin, BUFF_CAPS.twin) : 0;
       const sideSpeed = 1150;
-      const offs = [-0.55, 0.55, -0.85, 0.85, -1.1, 1.1];
+      const offs = [-0.55, 0.55, -0.85, 0.85, -1.1, 1.1, -1.3, 1.3];
       for (let i = 0; i < twin; i++) {
         const ang = s.angle + offs[i];
         this.sideSwords.push({
@@ -1641,7 +1894,7 @@ export class Game {
     // AOE blades release a shockwave the moment they leave your hand
     const aoe = this.mode === 'rush' ? 0 : this.swordPower.throwAoe ?? 0;
     if (aoe > 0) this.throwBurst(s.x, s.y, aoe);
-    sfx.throwSword();
+    if (!music.action('throw')) sfx.throwSword();
     tgHaptic('light');
     this.emitHud();
     if (this.hintStage === 0) {
@@ -1683,7 +1936,8 @@ export class Game {
     const ty = clamp(s.y, this.pr + 6, this.H - this.pr - 6);
     const d = dist(fromX, fromY, tx, ty);
     // afterimages
-    const steps = clamp(Math.floor(d / 26), 3, 22);
+    const steps = clamp(Math.floor(d / 26), 3, this.reducedFx || this.lowFx ? 6 : 14);
+    if (this.blinkGhosts.length > 60) this.blinkGhosts.splice(0, this.blinkGhosts.length - 60);
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       this.blinkGhosts.push({ x: lerp(fromX, tx, t), y: lerp(fromY, ty, t), life: 0.34, a: 1 - t * 0.45 });
@@ -1755,7 +2009,7 @@ export class Game {
     this.flash = 0.45;
     this.flashColor = '#c9f6ff';
     this.vignettePulse = 1;
-    sfx.blink();
+    if (!music.action('blink')) sfx.blink();
     tgHaptic('medium');
     this.emitHud();
     if (this.hintStage === 1) {
@@ -1796,7 +2050,7 @@ export class Game {
     this.slashHits.clear();
     this.pvx += this.aimX * 130;
     this.pvy += this.aimY * 130;
-    sfx.slash();
+    if (!music.action('slash')) sfx.slash();
     tgHaptic('light');
     this.shake(0.05);
   }
@@ -1804,11 +2058,12 @@ export class Game {
   // ---------------------------------------------------------------- update
   update(dt: number, input: Input) {
     this.time += dt;
+    this.spawnBudget = 72; // cosmetic spawns/frame — burst smoothing
 
     // fx timers (real time)
     this.trauma = Math.max(0, this.trauma - dt * 1.7);
     const tt = this.trauma * this.trauma;
-    const amp = 21 * tt;
+    const amp = 30 * tt;
     this.shakeX = (Math.random() - 0.5) * amp;
     this.shakeY = (Math.random() - 0.5) * amp;
     this.flash = Math.max(0, this.flash - dt * 3.1);
@@ -1825,10 +2080,23 @@ export class Game {
       return;
     }
 
-    // camera follows the player inside the (possibly larger) world
+    // camera follows the player inside the (possibly larger) world —
+    // smoothed so blinks/teleports glide instead of snapping (camSmooth 0 = classic snap)
     if (this.viewW > 0) {
-      this.camX = clamp(this.px - this.viewW / 2, 0, Math.max(0, this.W - this.viewW));
-      this.camY = clamp(this.py - this.viewH / 2, 0, Math.max(0, this.H - this.viewH));
+      const tx = clamp(this.px - this.viewW / 2, 0, Math.max(0, this.W - this.viewW));
+      const ty = clamp(this.py - this.viewH / 2, 0, Math.max(0, this.H - this.viewH));
+      if (this.camSmooth < 0.02) {
+        this.camX = tx;
+        this.camY = ty;
+      } else {
+        const rate = 16 - 11 * this.camSmooth; // 16/s → 5/s
+        const a = 1 - Math.exp(-rate * dt);
+        const maxStep = dt * (6000 - 4400 * this.camSmooth); // 6000 → 1600 px/s cap
+        const nx = this.camX + (tx - this.camX) * a;
+        const ny = this.camY + (ty - this.camY) * a;
+        this.camX = clamp(nx, this.camX - maxStep, this.camX + maxStep);
+        this.camY = clamp(ny, this.camY - maxStep, this.camY + maxStep);
+      }
     }
     if (this.siphonTextT > 0) this.siphonTextT -= dt;
     if (this.chestPick) {
@@ -1932,6 +2200,8 @@ export class Game {
     this.updatePlayer(dt, input);
     this.updateSword(dt);
     this.updateSideSwords(dt);
+    // banner decay runs for every mode — outlands/race never called updateWaves
+    if (this.waveBanner > 0) this.waveBanner -= dt;
     if (this.mode === 'word') {
       // NOTE: updatePlayer/updateSword already ran above — calling them again
       // here double-stepped movement and broke the feel. Just run word logic.
@@ -2085,7 +2355,7 @@ export class Game {
 
     const spd = Math.hypot(this.pvx, this.pvy);
     this.legPhase += dt * (4 + spd * 0.035);
-    if (spd > 60 && Math.random() < dt * 18) {
+    if (spd > 60 && Math.random() < dt * 18 && this.canSpawn()) {
       this.particles.push({
         x: this.px + rand(8, -8),
         y: this.py + this.pr * 0.7,
@@ -2132,7 +2402,7 @@ export class Game {
           diff = Math.abs(diff);
           if (diff < 1.15) {
             this.slashHits.add(e.id);
-            this.hurtEnemy(e, this.dmg(2 + (this.overcharge > 0 ? 1 : 0)), this.px, this.py, 300);
+            this.hurtEnemy(e, this.dmg(2 + (this.overcharge > 0 ? 1 : 0)), this.px, this.py, 300, false, true);
             this.spark(e.x, e.y, 5, '#ffffff', 260, 2.4);
           }
         }
@@ -2141,6 +2411,14 @@ export class Game {
     }
 
     // shards
+    if (this.shardCueT > 0) this.shardCueT -= dt;
+    if (this.shardEndT > 0) {
+      this.shardEndT -= dt;
+      if (this.shardEndT <= 0) {
+        if (this.shardBurstN >= 4) sfx.gem(); // collection complete
+        this.shardBurstN = 0;
+      }
+    }
     for (let i = this.shards.length - 1; i >= 0; i--) {
       const s = this.shards[i];
       s.t += dt;
@@ -2162,7 +2440,13 @@ export class Game {
             this.charge = Math.min(100, this.charge + 2.9);
             if (this.charge >= 100) this.triggerOvercharge();
           }
-          sfx.pickup();
+          // burst cues: start + throttled heartbeat + settle at the end
+          if (this.shardBurstN === 0 || this.shardCueT <= 0) {
+            if (!music.action('pickup')) sfx.pickup();
+            this.shardCueT = 0.2;
+          }
+          this.shardBurstN++;
+          this.shardEndT = 0.45;
           this.spark(s.x, s.y, 3, '#79f2ff', 160, 2);
         }
         this.shards.splice(i, 1);
@@ -2226,7 +2510,7 @@ export class Game {
           s.hits.add(e.id);
           // throwing the sword THROUGH an open counter window = double damage
           const counter = isBoss(e.kind) && (e.counterT ?? 0) > 0;
-          this.hurtEnemy(e, this.dmg((3 + (this.overcharge > 0 ? 2 : 0)) * (counter ? 2 : 1)), px, py, 170, true);
+          this.hurtEnemy(e, this.dmg((3 + (this.overcharge > 0 ? 2 : 0)) * (counter ? 2 : 1)), px, py, 170, true, true);
           if (counter) {
             e.counterT = 0;
             e.mechT = 0; // teleport handler wraps up into the retreat
@@ -2280,7 +2564,7 @@ export class Game {
         if (e.hp <= 0 || s.hits.has(e.id)) continue;
         if (segDist(e.x, e.y, px, py, s.x, s.y) < e.r + 16) {
           s.hits.add(e.id);
-          this.hurtEnemy(e, this.dmg(2 + (this.overcharge > 0 ? 1 : 0)), px, py, 150);
+          this.hurtEnemy(e, this.dmg(2 + (this.overcharge > 0 ? 1 : 0)), px, py, 150, false, true);
         }
       }
       if (d < this.pr + 14) {
@@ -2310,7 +2594,7 @@ export class Game {
         if (e.hp <= 0 || s.hits.has(e.id)) continue;
         if (segDist(e.x, e.y, px, py, s.x, s.y) < e.r + 16) {
           s.hits.add(e.id);
-          this.hurtEnemy(e, this.dmg(2 + (this.overcharge > 0 ? 1 : 0)), px, py, 140, false);
+          this.hurtEnemy(e, this.dmg(2 + (this.overcharge > 0 ? 1 : 0)), px, py, 140, false, true);
         }
       }
       let stop = false;
@@ -2374,8 +2658,21 @@ export class Game {
           e.state = 'chase';
           e.t = 0;
         }
-      } else if (!guarded && (this.freezeT > 0 || (e.frozenT ?? 0) > 0)) {
+      } else if (e.fleeT !== undefined && e.fleeT > 0) {
+        // STUN BREAK escape — running free, control-immune, no contact hits
+        e.fleeT -= dt;
+        const fa = Math.atan2(e.y - this.py, e.x - this.px);
+        e.vx += (Math.cos(fa) * e.speed * 1.9 - e.vx) * smooth(6, dt);
+        e.vy += (Math.sin(fa) * e.speed * 1.9 - e.vy) * smooth(6, dt);
+        e.x += e.vx * dt;
+        e.y += e.vy * dt;
+        e.angle = lerp(e.angle, fa, smooth(6, dt));
+        e.contactCd = Math.max(e.contactCd, 0.3);
+        if (Math.random() < dt * 8) this.spark(e.x, e.y, 1, '#ffd166', 90, 2);
+        continue;
+      } else if (!guarded && ((this.freezeT > 0 || (e.frozenT ?? 0) > 0) && (e.stunResT ?? 0) <= 0)) {
         // frozen enemies stay frozen in place (FROST orb or a frost blade)
+        // — stun-immune beasts walk straight through the lock
         // — protected bosses ignore control effects while a sequence runs
         e.vx *= 1 - 10 * dt;
         e.vy *= 1 - 10 * dt;
@@ -2616,6 +2913,8 @@ export class Game {
             e.t = 0;
           }
         }
+      } else if (isElite(e.kind)) {
+        this.updateGodAI(e, dt);
       } else if (isBoss(e.kind)) {
         // ── RAGE PHASE: ONE 7s pattern phase at 50% HP (rageDone guards the
         //    old bug where the condition re-fired every frame below half HP,
@@ -3213,7 +3512,7 @@ export class Game {
         e.mechT = 0.9; // brief recovery while the zone resolves
         e.cd = rand(3.2, 2.4);
         this.shake(0.4);
-        sfx.hit();
+        if (!music.action('boss')) sfx.hit('heavy');
       }
     } else {
       this.mechIdle(e, dt);
@@ -3444,7 +3743,7 @@ export class Game {
     this.ring(z.x, z.y, z.r * 0.7, '#ffffff', 0.4, 4);
     this.spark(z.x, z.y, 22, '#ff8a3d', 380, 3);
     this.shake(0.55);
-    sfx.hit();
+    sfx.hit('heavy');
     if (dist(z.x, z.y, this.px, this.py) < z.r) this.hurtPlayer(z.dmg, z.x, z.y);
   }
 
@@ -3563,14 +3862,21 @@ export class Game {
       return;
     }
     if (phase === 1 || phase === 3) {
+      // the FAST slash — two melee swings, the second releases the lanes
       this.mechIdle(e, dt);
       if ((e.mechT -= dt) <= 0) {
         const hit = this.mechMeleeHit(e, e.r + this.pr + 44);
         // swing whoosh: bigger cone, red trail on a landed blow
         this.spark(e.x + e.aimX * e.r, e.y + e.aimY * e.r, hit ? 18 : 12, hit ? '#ff4d6d' : '#ffffff', hit ? 420 : 320, hit ? 3.2 : 2.6, 1.5, Math.atan2(e.aimY, e.aimX));
         sfx.slash();
-        e.mechPhase = phase + 1;
-        e.mechT = phase === 1 ? 0.18 : 0.75;
+        if (phase === 1) {
+          e.mechPhase = 2;
+          e.mechT = 0.16;
+        } else {
+          // TWO blade paths appear after the slash — dodge out of the lines
+          this.spawnDoubleSlashLanes(e);
+          e.mechPhase = 4;
+        }
       }
       return;
     }
@@ -3583,11 +3889,88 @@ export class Game {
       }
       return;
     }
+    // phase4 — the lanes sweep fast, reposition onto the player, sweep again
     this.mechIdle(e, dt);
-    if ((e.mechT -= dt) <= 0) {
+    if (this.updateSlashLanes(e, dt)) {
+      e.mechLanes = undefined;
       e.mechPhase = 0;
       e.cd = rand(3, 2.2);
     }
+  }
+
+  /** Two parallel blade lanes along the boss→player line. */
+  private spawnDoubleSlashLanes(e: Enemy) {
+    const ax = this.px - e.x;
+    const ay = this.py - e.y;
+    const L = Math.hypot(ax, ay) || 1;
+    const dx = ax / L;
+    const dy = ay / L;
+    const len = Math.min(Math.max(L + 240, 420), Math.max(this.W, this.H) * 0.9);
+    e.mechLanes = [-58, 58].map((off) => ({
+      ox: e.x - dy * off,
+      oy: e.y + dx * off,
+      dx,
+      dy,
+      len,
+      off,
+      warn: 0.5,
+      sweep: 0.34,
+      t: 0,
+      hit: false,
+      pass: 0,
+    }));
+    this.text(e.x, e.y - e.r - 30, '!!', '#ff4d6d', 30);
+    this.ring(e.x, e.y, e.r + 24, '#ff4d6d', 0.4, 4);
+    sfx.throwSword();
+  }
+
+  /** Advance both lanes — true once every lane has swept twice. */
+  private updateSlashLanes(e: Enemy, dt: number): boolean {
+    const lanes = e.mechLanes;
+    if (!lanes || lanes.length === 0) return true;
+    let pending = false;
+    for (const ln of lanes) {
+      if (ln.pass >= 2) continue;
+      ln.t += dt;
+      if (ln.t < ln.warn) {
+        pending = true;
+        continue;
+      }
+      const k = (ln.t - ln.warn) / ln.sweep;
+      if (k < 1) {
+        pending = true;
+        if (!ln.hit) {
+          const rx = this.px - ln.ox;
+          const ry = this.py - ln.oy;
+          const along = rx * ln.dx + ry * ln.dy;
+          const side = Math.abs(rx * ln.dy - ry * ln.dx);
+          if (along >= -20 && along <= ln.len + 20 && side < 36) {
+            ln.hit = true;
+            this.hurtPlayer(e.dmg * 0.7, e.x, e.y);
+            this.shake(0.25);
+          }
+        }
+        continue;
+      }
+      // first sweep done — REPOSITION onto where the player stands NOW
+      ln.pass++;
+      if (ln.pass >= 2) continue;
+      const ax = this.px - e.x;
+      const ay = this.py - e.y;
+      const L = Math.hypot(ax, ay) || 1;
+      ln.dx = ax / L;
+      ln.dy = ay / L;
+      ln.ox = e.x - ln.dy * ln.off;
+      ln.oy = e.y + ln.dx * ln.off;
+      ln.len = Math.min(Math.max(L + 240, 420), Math.max(this.W, this.H) * 0.9);
+      ln.t = 0;
+      ln.hit = false;
+      ln.warn = 0.42;
+      ln.sweep = 0.3;
+      pending = true;
+      this.ring(e.x, e.y, e.r + 30, '#ff4d6d', 0.35, 3);
+    }
+    return !pending;
   }
 
   /* shield_guard — frontal arc heavily reduced; flank it for full damage */
@@ -3684,7 +4067,7 @@ export class Game {
         e.mechPhase = 2;
         e.mechT = 0.9;
         this.shake(0.5);
-        sfx.hit();
+        if (!music.action('boss')) sfx.hit('heavy');
       }
       return;
     }
@@ -4316,7 +4699,7 @@ export class Game {
         this.text(e.x, e.y - e.r - 30, this.t().mechBroken, '#ffd166', 26);
         this.ring(e.x, e.y, e.r * 2, '#ffd166', 0.7, 6);
         this.spark(e.x, e.y, 18, '#9be9ff', 340, 3);
-        sfx.hit();
+        sfx.hit('heavy');
       }
       return;
     }
@@ -5763,14 +6146,26 @@ export class Game {
 
   // ------------------------------------------------- Outlands survival
   /** Spawn pool — small minions alone, one new type per minute, all in by minute 3. */
-  private survPool(minute: number): EnemyKind[] {
-    const order: EnemyKind[] = ['snapper', 'hound', 'wisp', 'phantom', 'brute', 'weaver', 'goliath', 'apex'];
-    if (minute >= 3) return [...order];
-    return order.slice(0, minute + 1);
+  private survPool(phase: number): EnemyKind[] {
+    void phase;
+    const mT = this.mapTier;
+    const smalls: EnemyKind[] = ['snapper', 'hound', ...(mT >= 2 ? (['wisp'] as EnemyKind[]) : [])];
+    const bigs: EnemyKind[] = [
+      'brute', 'phantom',
+      ...(mT >= 5 ? (['goliath'] as EnemyKind[]) : []),
+      ...(mT >= 7 ? (['weaver'] as EnemyKind[]) : []),
+      ...(mT >= 8 ? (['apex'] as EnemyKind[]) : []),
+    ];
+    // gods enter the pool ONLY once defeated — the rest wait their duel
+    const risen: EnemyKind[] = this.defeatedGods.slice();
+    // map 4+: the small miners are gone — only the big guys (and the risen gods)
+    if (mT >= 4) return [...bigs, ...risen];
+    return [...smalls, ...(mT >= 3 ? bigs : []), ...risen];
   }
 
   /** Mini boss: a heavy scaled up — spawned once per minute of the spawn phase. */
   private spawnMiniBoss(phase: number) {
+    music.action('boss');
     if (phase <= 0) return;
     const kind: EnemyKind = phase === 1 ? 'brute' : phase === 2 ? 'goliath' : 'apex';
     const ang = rand(0, TAU);
@@ -5785,6 +6180,7 @@ export class Game {
     e.hp = hp;
     e.score *= 3;
     e.dmg *= 1.3;
+    e.dmg = clamp(e.dmg, this.maxHp * 0.3, this.maxHp * 0.55);
     e.r *= 1.15;
     e.mini = true;
     this.waveBanner = 2.2;
@@ -5793,31 +6189,75 @@ export class Game {
     sfx.wave();
   }
 
-  /** Drop a chest near the player. Costs rise the more you've opened. */
-  private dropChest(kind: 'buff' | 'sword') {
+  /** Drop a chest at a scattered world position with an explicit tier. */
+  private dropChest(kind: 'buff' | 'sword', tier = 1) {
     // scatter across the whole world — the minimap is how you find them,
     // and chests should pull the player out to travel, not land at their feet
     const minFar = Math.min(this.viewW, this.viewH) * 0.7;
     let x = this.W / 2;
     let y = this.H / 2;
-    for (let i = 0; i < 12; i++) {
-      x = rand(140, this.W - 140);
-      y = rand(140, this.H - 140);
-      const far = Math.hypot(x - this.px, y - this.py) >= minFar;
-      const spaced = this.chests.every((c) => Math.hypot(c.x - x, c.y - y) > 240);
-      if (far && spaced) break;
+    let placed = false;
+    for (let i = 0; i < 40 && !placed; i++) {
+      const tx = rand(140, this.W - 140);
+      const ty = rand(140, this.H - 140);
+      const far = Math.hypot(tx - this.px, ty - this.py) >= minFar;
+      const spaced = this.chests.every((c) => Math.hypot(c.x - tx, c.y - ty) > 240);
+      if (far && spaced) {
+        x = tx;
+        y = ty;
+        placed = true;
+      }
     }
-    // buff chests escalate I→II→III with the spawn phase (and back on a new map)
-    const tier = kind === 'buff' ? Math.min(3, Math.floor(this.spawnPhase / 2) + 1) : 0;
-    const base = kind === 'buff' ? [15, 35, 65][tier - 1] : 50 + this.swordOpens * 15;
+    if (!placed) {
+      // guaranteed contract: ring fallback around the drop-in point — clamping
+      // can pull a ring spot back at the player's feet, so sample the ring and
+      // keep the furthest point that survives the world bounds
+      const r = minFar * 1.15;
+      x = clamp(this.px + r, 140, this.W - 140);
+      y = clamp(this.py, 140, this.H - 140);
+      let bd = Math.hypot(x - this.px, y - this.py);
+      for (let i = 0; i < 24; i++) {
+        const ang = (i / 24) * TAU + rand(0.12, -0.12);
+        const fx = clamp(this.px + Math.cos(ang) * r, 140, this.W - 140);
+        const fy = clamp(this.py + Math.sin(ang) * r, 140, this.H - 140);
+        const d = Math.hypot(fx - this.px, fy - this.py);
+        if (d > bd) { bd = d; x = fx; y = fy; }
+      }
+    }
+    const base = kind === 'buff' ? [20, 45, 75][Math.min(2, tier - 1)] : 55 + this.swordOpens * 15;
     const cost = Math.round(base * (1 + 0.5 * (this.mapTier - 1)));
     this.chests.push({ x, y, kind, cost, tier });
     this.ring(x, y, 46, kind === 'buff' ? '#ffd166' : '#79f2ff', 0.5, 3);
     this.text(x, y - 46, kind === 'buff' ? '✦' : '†', kind === 'buff' ? '#ffd166' : '#79f2ff', 22);
   }
 
+  /** The map's whole chest budget, placed the moment the player drops in:
+   *  map 1 skews tier I with a couple of tier IIIs (lucky hauls can add 2),
+   *  later maps shift the mix upward. Two blade chests per map — you always
+   *  start on the base sword and buy your way up. */
+  private layoutChests() {
+    this.chests.length = 0;
+    const t1 = Math.max(2, 7 - this.mapTier);
+    const t2 = 2 + this.mapTier;
+    const t3 = this.mapTier + 1 + (Math.random() < 0.25 ? 2 : 0);
+    for (let i = 0; i < t1; i++) this.dropChest('buff', 1);
+    for (let i = 0; i < t2; i++) this.dropChest('buff', 2);
+    for (let i = 0; i < t3; i++) this.dropChest('buff', 3);
+    for (let i = 0; i < 2; i++) this.dropChest('sword');
+  }
+
   /** Three options to pick from: blessings (respect caps) or random blades. */
-  private pickChestOptions(kind: 'buff' | 'sword'): string[] {
+  /** Chest grant: %-buffs pay +5% (tiers I & III) or +10% (tier II);
+   *  stack blessings grant exactly one stack at every tier. */
+  private buffGrant(id: string, tier: number): number {
+    // One chest = one blessing: %-buffs pay +5% on tiers I & III, +10% on tier II;
+    // stack blessings grant exactly one stack — never 2× or 4× jumps.
+    const pv = PCT_V[id];
+    if (pv !== undefined) return (tier === 2 ? 10 : 5) / pv;
+    return 1;
+  }
+
+  private pickChestOptions(kind: 'buff' | 'sword', tier = 2): string[] {
     if (kind === 'sword') {
       // tier rises every 2 minutes of the run: low blades first, legends late
       const caps = [180, 320, 550, 850, Infinity];
@@ -5830,17 +6270,39 @@ export class Game {
       return pool.slice(0, 3);
     }
     const caps = BUFF_CAPS;
-    let pool = Object.keys(caps).filter((k) => (this.buffs[k] ?? 0) < caps[k]);
-    if (pool.length < 3) pool = Object.keys(caps); // everything capped — allow overflow rather than empty choices
-    for (let i = pool.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [pool[i], pool[j]] = [pool[j], pool[i]];
+    // filled-to-cap blessings drop out of the pool entirely — a chest must
+    // never offer "+0 ·5/5" dead choices again
+    const alive = Object.keys(caps).filter((k) => (this.buffs[k] ?? 0) < caps[k]);
+    const shuffled = (arr: string[]) => {
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    };
+    if (kind === 'buff') {
+      if (tier <= 1) {
+        // slow upgrades: weak blessings only, everything at 5%
+        return shuffled(alive.filter((k) => buffClassOf(k) === 'weak')).slice(0, 3);
+      }
+      if (tier === 2) {
+        // the huge blessings live in tier 3 only
+        return shuffled(alive.filter((k) => buffClassOf(k) !== 'good')).slice(0, 3);
+      }
+      // tier 3: two GOOD blessings + one from the two-tier (mid) bench
+      const good = shuffled(alive.filter((k) => buffClassOf(k) === 'good'));
+      const mid = shuffled(alive.filter((k) => buffClassOf(k) === 'mid'));
+      const opts = [...good.slice(0, 2), ...mid.slice(0, 1)];
+      if (opts.length >= 3) return opts;
+      const rest = shuffled(alive.filter((k) => !opts.includes(k)));
+      return [...opts, ...rest].slice(0, 3); // emergency fill on a thin book
     }
-    return pool.slice(0, 3);
+    return shuffled(alive).slice(0, 3);
   }
 
   /** Outlands director: ring spawns, per-minute ramp + mini boss, chests, portal. */
   private updateOutlands(dt: number) {
+    if (this.outlandsWon) return; // frozen behind the victory screen
     this.runT += dt;
     this.mapT += dt;
     // Storm Aura blessing: periodic electric pulse around the player
@@ -5852,7 +6314,7 @@ export class Game {
         this.ring(this.px, this.py, 110, '#9be9ff', 0.45, 3);
         for (const e of this.enemies) {
           if (e.hp <= 0 || e.hidden) continue;
-          if (Math.hypot(e.x - this.px, e.y - this.py) < 110 + e.r) this.rawDamage(e, 2.2 * aura);
+          if (Math.hypot(e.x - this.px, e.y - this.py) < 110 + e.r) this.rawDamage(e, 2.2 * aura, true);
         }
       }
     }
@@ -5873,22 +6335,32 @@ export class Game {
       if (flame > 0) {
         for (const e of this.enemies) {
           if (e.hp <= 0 || e.hidden) continue;
-          if (Math.hypot(e.x - sc.x, e.y - sc.y) < 64 + e.r) this.rawDamage(e, 5.5 * flame * dt);
+          if (Math.hypot(e.x - sc.x, e.y - sc.y) < 64 + e.r) this.rawDamage(e, 5.5 * flame * dt, true);
         }
       }
     }
     const totalMinute = Math.floor(this.runT / 60);
-    const spawnPhase = Math.floor(this.mapT / 60);
+    // each map reaches its mini bosses faster — map 1 every 3:00, map 2 every
+    // 1:30, halving down to a 30s floor (phases also drive the danger ramp)
+    const phaseLen = Math.max(30, 180 / Math.pow(2, this.mapTier - 1));
+    const spawnPhase = Math.floor(this.mapT / phaseLen);
     const banners: string[] = [];
     const nextWave = totalMinute + 1;
     if (nextWave !== this.wave) {
       this.wave = nextWave;
       banners.push(this.t().outlandsHour.replace('{m}', String(totalMinute)));
+      music.action('chest');
+    }
+    //10 minutes in — total madness: maximum storm pressure from here on
+    if (this.runT >= 600 && !this.stormGodShown) {
+      this.stormGodShown = true;
+      banners.push(this.t().stormGodMax);
+      music.action('boss');
     }
     // spawn phase resets per map — and every phase minute spawns a mini boss
     if (spawnPhase !== this.spawnPhase) {
       this.spawnPhase = spawnPhase;
-      if (spawnPhase > 0) {
+      if (spawnPhase > 0 && !this.arena) {
         this.spawnMiniBoss(spawnPhase);
         banners.push(this.t().miniBoss);
       }
@@ -5900,31 +6372,27 @@ export class Game {
       this.emitHud();
     }
 
-    // spawn pressure: deliberately small — a few dangerous enemies beat a crowd
+    // STORM DIRECTOR — difficulty climbs with run time: storm1 spawns a
+    // trickle (cap5), storm god after10 minutes floods the field (cap25,
+    // interval collapses, burst spawns). Survival = chests + blessings.
     const mobs = this.enemies.filter((e) => !isBoss(e.kind)).length;
-    const cap = Math.min(14, 5 + spawnPhase);
-    this.survSpawnT -= dt;
-    if (this.survSpawnT <= 0 && mobs < cap) {
-      this.survSpawnT = Math.max(0.5, 2.0 - spawnPhase * 0.1) * rand(1.15, 0.85);
-      const pool = this.survPool(spawnPhase);
-      const kind = pool[Math.floor(Math.random() * pool.length)];
-      const ang = rand(0, TAU);
-      const d0 = Math.min(this.viewW, this.viewH) * rand(0.42, 0.55);
-      const x = clamp(this.px + Math.cos(ang) * d0, 40, this.W - 40);
-      const y = clamp(this.py + Math.sin(ang) * d0, 40, this.H - 40);
-      this.spawnEnemy(kind, x, y);
-    }
-
-    // chest cadence — very generous: buffs every 18s (max 4), blades every 60s (max 3)
-    this.buffChestT -= dt;
-    if (this.buffChestT <= 0) {
-      this.buffChestT = 18;
-      if (this.chests.filter((c) => c.kind === 'buff').length < 4) this.dropChest('buff');
-    }
-    this.swordChestT -= dt;
-    if (this.swordChestT <= 0) {
-      this.swordChestT = 60;
-      if (this.chests.filter((c) => c.kind === 'sword').length < 3) this.dropChest('sword');
+    const stormProg = Math.min(1, this.runT / 600);
+    const cap = Math.round(5 + 20 * stormProg); //5 →25 concurrent mobs
+    if (!this.arena) {
+      this.survSpawnT -= dt;
+      if (this.survSpawnT <= 0 && mobs < cap) {
+        this.survSpawnT = (2.0 - 1.55 * stormProg) * rand(1.15, 0.85); //2.0s →0.45s
+        const burst = stormProg >= 0.85 ? 3 : stormProg >= 0.5 ? 2 : 1;
+        const pool = this.survPool(spawnPhase);
+        for (let bi = 0; bi < burst && mobs + bi < cap; bi++) {
+          const kind = pool[Math.floor(Math.random() * pool.length)];
+          const ang = rand(0, TAU);
+          const d0 = Math.min(this.viewW, this.viewH) * rand(0.42, 0.55);
+          const x = clamp(this.px + Math.cos(ang) * d0, 40, this.W - 40);
+          const y = clamp(this.py + Math.sin(ang) * d0, 40, this.H - 40);
+          this.spawnEnemy(kind, x, y);
+        }
+      }
     }
 
     // proximity open — freezes the sim until a choice is made
@@ -5933,10 +6401,36 @@ export class Game {
       if (dist(c.x, c.y, this.px, this.py) >= 52) continue;
       if (this.credits >= c.cost) {
         this.credits -= c.cost;
-        this.chestPick = { kind: c.kind, options: this.pickChestOptions(c.kind), tier: c.kind === 'buff' ? c.tier : 0 };
+        const opts = this.pickChestOptions(c.kind, c.kind === 'buff' ? c.tier ?? 1 : 2);
+        if (c.kind === 'buff' && opts.length === 0) {
+          // every blessing is maxed — the chest becomes a supply cache
+          this.credits += c.cost; // nothing to buy: refund the entry
+          this.chests.splice(this.chests.indexOf(c), 1);
+          const heal = Math.round(this.maxHp * 0.3);
+          this.hp = Math.min(this.maxHp, this.hp + heal);
+          this.score += 300 * this.mapTier;
+          this.text(c.x, c.y - 44, this.t().supplyFull, '#7dffb2', 18);
+          this.ring(c.x, c.y, 96, '#7dffb2', 0.6, 4);
+          this.motes(c.x, c.y, 10, '#7dffb2', 90, 6);
+          sfx.heal();
+          this.emitHud();
+          break;
+        }
+        this.chestPick = {
+          kind: c.kind,
+          options: opts,
+          tier: c.kind === 'buff' ? c.tier : 0,
+          now: c.kind === 'buff' ? Object.fromEntries(opts.map((o) => [o, this.buffs[o] ?? 0])) : undefined,
+          caps: c.kind === 'buff' ? { ...BUFF_CAPS } : undefined,
+          // projected totals: what the blessing becomes once taken
+          next:
+            c.kind === 'buff'
+              ? Object.fromEntries(opts.map((o) => [o, (this.buffs[o] ?? 0) + this.buffGrant(o, c.tier)]))
+              : undefined,
+        };
         this.chests.splice(this.chests.indexOf(c), 1);
         this.timeScale = 0;
-        sfx.pickup();
+        if (!music.action('chest')) sfx.pickup();
         this.emitHud();
       } else if (this.chestNagT <= 0) {
         this.chestNagT = 2;
@@ -5945,51 +6439,158 @@ export class Game {
       break;
     }
 
-    // portal to the next map — 60s in, but sealed until its guardian dies
-    if (!this.portal) {
-      this.portalT -= dt;
-      if (this.portalT <= 0) {
-        const ang = rand(0, TAU);
-        const d0 = Math.min(this.viewW, this.viewH) * 0.62;
-        this.portal = {
-          x: clamp(this.px + Math.cos(ang) * d0, 90, this.W - 90),
-          y: clamp(this.py + Math.sin(ang) * d0, 90, this.H - 90),
-        };
-        // guardian scales to THIS player: sword power already feeds boss HP,
-        // blessings and map tier stack on top — buffs are what melt it
-        const guardians: EnemyKind[] = ['boss_warden', 'boss_gargoyle', 'boss_serpent', 'boss_colossus', 'boss_sovereign'];
-        const gk = guardians[(this.mapTier - 1) % guardians.length];
-        this.spawnEnemy(gk, clamp(this.portal.x + rand(-80, 80), 70, this.W - 70), clamp(this.portal.y + rand(-80, 80), 70, this.H - 70));
-        const ge = this.enemies[this.enemies.length - 1];
-        const stacks = Object.values(this.buffs).reduce((a, b) => a + b, 0);
-        const extra = (1 + 0.1 * stacks) * (1 + 0.4 * (this.mapTier - 1));
-        ge.maxHp = Math.round(ge.maxHp * extra);
-        ge.hp = ge.maxHp;
-        ge.score = Math.round(ge.score * 2);
-        this.portalGuardId = ge.id;
-        this.waveBanner = 2.4;
-        this.waveBannerText = this.t().portalGuard;
-        this.ring(this.portal.x, this.portal.y, 90, '#ff4d6d', 0.7, 4);
-        sfx.wave();
-        this.emitHud();
-      }
-    } else {
-      const guardAlive = this.portalGuardId > 0 && this.enemies.some((e) => e.id === this.portalGuardId && e.hp > 0);
-      if (guardAlive) {
-        if (dist(this.portal.x, this.portal.y, this.px, this.py) < 70 && this.chestNagT <= 0) {
-          this.chestNagT = 2;
-          this.text(this.portal.x, this.portal.y - 60, this.t().guardianNag, '#ff4d6d', 17);
+    // exit portal — on the map from the first second, gated by the kill bar
+    if (this.portal) {
+      const guardAlive = this.portalGuardAlive();
+      // the guardian only scales the first time the player comes near it,
+      // so it always faces THIS player's sword power + blessings + map tier
+      if (guardAlive && !this.portalGuardScaled && dist(this.portal.x, this.portal.y, this.px, this.py) < Math.max(this.viewW, this.viewH) * 0.85) {
+        this.portalGuardScaled = true;
+        const ge = this.enemies.find((e) => e.id === this.portalGuardId);
+        if (ge) {
+          const stacks = Object.values(this.buffs).reduce((a, b) => a + b, 0);
+          const extra = (1 + 0.1 * stacks) * (1 + 0.4 * (this.mapTier - 1));
+          ge.maxHp = Math.round(ge.maxHp * extra);
+          ge.hp = ge.maxHp;
         }
-      } else if (dist(this.portal.x, this.portal.y, this.px, this.py) < 46) {
-        this.portalEnter();
       }
+      const promptBefore = this.portalPrompt;
+      const portalNear = dist(this.portal.x, this.portal.y, this.px, this.py) < 90;
+      if (!this.portalOpen) {
+        this.portalPrompt = null;
+        if (portalNear && this.chestNagT <= 0) {
+          this.chestNagT = 2;
+          this.text(this.portal.x, this.portal.y - 60, `${this.portalKills}/${this.portalKillsNeed()}`, '#ffd166', 17);
+        }
+      } else if (guardAlive) {
+        // the gate is open, but the guardian must fall before the way is clear
+        this.portalPrompt = null;
+        if (portalNear && this.chestNagT <= 0) {
+          this.chestNagT = 2;
+          this.text(this.portal.x, this.portal.y - 60, this.t().guardianNag, '#ff4d6d', 16);
+        }
+      } else if (portalNear) {
+        // ready — the button/E starts the fight or steps through; never by walking in
+        this.portalPrompt = this.portalBossStarted ? 'enter' : 'start';
+        if (this.chestNagT <= 0) {
+          this.chestNagT = 2;
+          this.text(
+            this.portal.x,
+            this.portal.y - 60,
+            this.portalBossStarted ? this.t().portalEnterHint : this.t().portalStartHint,
+            '#7dffb2',
+            16,
+          );
+        }
+      } else {
+        this.portalPrompt = null;
+      }
+      if (promptBefore !== this.portalPrompt) this.emitHud();
+    } else {
+      this.portalPrompt = null;
     }
+  }
+
+  /** How many beasts must fall before the exit unseals (per map tier). */
+  portalKillsNeed() {
+    // Outlands rounds demand far more kills per map — the storm director
+    // feeds the bar with far denser spawns (storm god ≈5× storm one)
+    return 50 + 50 * (this.mapTier - 1);
+  }
+
+  /** Storm difficulty: 1 at drop-in,10 = STORM GOD after10 minutes. */
+  stormLevel() {
+    return Math.min(10, Math.floor(this.runT / 60) + 1);
+  }
+
+  /** The exit exists from the first second: portal + its guardian, kill-gated. */
+  private spawnOutlandsPortal() {
+    const ang = rand(0, TAU);
+    const d0 = Math.min(this.viewW, this.viewH) * 0.62;
+    this.portal = {
+      x: clamp(this.px + Math.cos(ang) * d0, 90, this.W - 90),
+      y: clamp(this.py + Math.sin(ang) * d0, 90, this.H - 90),
+    };
+    this.portalKills = 0;
+    this.portalOpen = false;
+    this.portalGuardId = -1;
+    this.portalGuardScaled = false;
+    this.portalBossStarted = false;
+    this.portalPrompt = null;
+    // no guardian yet — the player starts that fight from the button
+  }
+
+  /** Enough beasts fell — the exit rips open. The guardian fight is the
+   *  player's call: tryPortalInteract() arms it while standing on the gate. */
+  private openOutlandsPortal() {
+    if (this.portalOpen || !this.portal) return;
+    this.portalOpen = true;
+    this.portalBossStarted = false;
+    this.portalPrompt = null;
+    this.waveBanner = 2.4;
+    this.waveBannerText = this.t().portalOpen;
+    this.ring(this.portal.x, this.portal.y, 100, '#7dffb2', 0.8, 4);
+    this.motes(this.portal.x, this.portal.y, 14, '#7dffb2', 100, 6);
+    if (!music.action('portal')) {
+      sfx.wave();
+      sfx.victory();
+    }
+    this.emitHud();
+  }
+
+  private portalGuardAlive() {
+    return this.portalGuardId > 0 && this.enemies.some((e) => e.id === this.portalGuardId && e.hp > 0);
+  }
+
+  /** E key / the teleport button: arm the guardian, or step through after it falls. */
+  tryPortalInteract(): boolean {
+    if (this.mode !== 'outlands' || !this.portal || !this.portalOpen) return false;
+    if (this.chestPick) return false;
+    if (dist(this.portal.x, this.portal.y, this.px, this.py) >= 90) return false;
+    if (!this.portalBossStarted) {
+      this.startPortalBoss();
+      return true;
+    }
+    if (!this.portalGuardAlive()) {
+      this.portalEnter();
+      return true;
+    }
+    return false;
+  }
+
+  /** The player pressed the button — the guardian lands on the open gate. */
+  private startPortalBoss() {
+    if (this.portalBossStarted || !this.portal) return;
+    this.portalBossStarted = true;
+    const guardians: EnemyKind[] = ['boss_warden', 'boss_gargoyle', 'boss_serpent', 'boss_colossus', 'boss_sovereign'];
+    const gk = guardians[(this.mapTier - 1) % guardians.length];
+    this.spawnEnemy(gk, clamp(this.portal.x + rand(-80, 80), 70, this.W - 70), clamp(this.portal.y + rand(-80, 80), 70, this.H - 70));
+    const ge = this.enemies[this.enemies.length - 1];
+    ge.score = Math.round(ge.score * 2);
+    // boss damage vs the player: always felt (≥30% max HP), never a one-shot
+    ge.dmg = clamp(ge.dmg, this.maxHp * 0.3, this.maxHp * 0.55);
+    this.portalGuardId = ge.id;
+    music.setBoss(true);
+    this.waveBanner = 2.4;
+    this.waveBannerText = this.t().portalGuard;
+    this.ring(this.portal.x, this.portal.y, 100, '#ff4d66', 0.8, 4);
+    if (!music.action('boss')) sfx.bossDown();
+    this.emitHud();
   }
 
   /** Step into the portal: next map, credits reset, spawn phase restarts —
    *  buffs and blades carry over. Each map is deadlier than the last. */
   private portalEnter() {
     this.mapTier++;
+    this.enterCurrentMap();
+  }
+
+  /** Arena duel maps (3/6/9/12/15) are boss-fight-only rooms. */
+  private enterCurrentMap() {
+    if (GOD_FOR_MAP[this.mapTier]) {
+      this.enterArena();
+      return;
+    }
     const ids = ['storm', 'circuit', 'volcano'];
     const cur = Math.max(0, ids.indexOf(this.mapSkin.id));
     const next = ids[(cur + 1) % ids.length];
@@ -6005,17 +6606,15 @@ export class Game {
     this.mapT = 0;
     this.spawnPhase = 0;
     this.survSpawnT = 1.2;
-    this.portal = null;
-    this.portalT = 360;
-    this.portalGuardId = -1;
     this.px = this.W / 2;
     this.py = this.H / 2;
     this.pvx = this.pvy = 0;
-    this.buffChestT = Math.min(this.buffChestT, 10);
-    this.swordChestT = Math.min(this.swordChestT, 45);
     this.scorches.length = 0;
     this.auraT = 0;
     this.scorchT = 0;
+    this.layoutChests();
+    this.spawnOutlandsPortal();
+    music.setBoss(false);
     this.waveBanner = 2.4;
     this.waveBannerText = this.t().mapLabel.replace('{n}', String(this.mapTier));
     this.shake(0.6);
@@ -6023,6 +6622,114 @@ export class Game {
     this.flashColor = '#7dffb2';
     sfx.wave();
     this.emitHud();
+  }
+
+  /** Every 3rd map opens in the cloud arena — a 1v1 against a storm god. */
+  private enterArena() {
+    const kind = GOD_FOR_MAP[this.mapTier] ?? 'stormfather';
+    const skin = MAP_SKINS.find((m) => m.id === 'clouds') ?? MAP_SKINS[0];
+    this.mapSkin = skin;
+    this.onMapChange?.(skin);
+    this.genMap();
+    this.enemies.length = 0;
+    this.projs.length = 0;
+    this.zones.length = 0;
+    this.pickups.length = 0;
+    this.chests.length = 0;
+    this.credits = 0;
+    this.mapT = 0;
+    this.spawnPhase = 0;
+    this.survSpawnT = 1.2;
+    this.px = this.W / 2;
+    this.py = this.H * 0.66;
+    this.pvx = this.pvy = 0;
+    this.scorches.length = 0;
+    this.auraT = 0;
+    this.scorchT = 0;
+    this.arena = true;
+    this.portalPrompt = null;
+    // the previous map's exit is gone — the god IS the way forward
+    this.portal = null;
+    this.portalGuardId = -1;
+    this.portalKills = 0;
+    this.portalOpen = false;
+    this.portalBossStarted = false;
+    this.spawnGod(kind);
+    music.setBoss(true);
+    music.action('boss');
+    this.waveBanner = 3;
+    this.waveBannerText = this.t().arenaIntro.replace('{name}', this.godName(kind));
+    this.flash = 0.45;
+    this.flashColor = '#b388ff';
+    this.shake(0.8);
+    sfx.bossDown();
+    this.emitHud();
+  }
+
+  private godName(kind: EnemyKind): string {
+    const labels = this.t() as unknown as Record<string, string>;
+    return labels[`godName_${kind}`] ?? kind;
+  }
+
+  private spawnGod(kind: EnemyKind): Enemy {
+    this.spawnEnemy(kind, this.W / 2, this.H * 0.3);
+    const e = this.enemies[this.enemies.length - 1];
+    e.god = true;
+    e.godForm = 1;
+    e.godGrow = 1;
+    const idx = Math.max(0, GOD_KINDS.indexOf(kind));
+    // "100% scaled with your buffs and damage": weapon + blessing output feeds
+    // the pool, and a hard floor guarantees ≥30 full hits — no one-shots
+    const perHit = Math.max(0.1, this.dmg(1));
+    const buffMult = Math.max(1, perHit / Math.max(0.1, this.swordPower.dmg));
+    const hp = Math.max(
+      Math.round(DEFS[kind].hp * BOSS_HP_MULT * Math.pow(this.swordPower.dmg, BOSS_HP_EXP) * buffMult * (1 + idx * 0.35)),
+      Math.round(perHit * 30),
+      80,
+    );
+    e.hp = e.maxHp = hp;
+    e.r = Math.round(DEFS[kind].r * 1.5);
+    e.score = DEFS[kind].score * 3;
+    e.state = 'chase';
+    e.cd = 1.4;
+    this.godId = e.id;
+    return e;
+  }
+
+  /** God fallen: the arena opens into the map — or the campaign ends at map 15. */
+  private onGodDefeated(e: Enemy) {
+    this.godId = -1;
+    this.arena = false;
+    this.defeatedGods.push(e.kind);
+    music.setBoss(false);
+    this.text(this.px, this.py - 80, this.t().arenaCleared, '#7dffb2', 30);
+    this.ring(e.x, e.y, 320, '#7dffb2', 1, 8);
+    this.flash = 0.5;
+    this.flashColor = '#7dffb2';
+    this.shake(0.8);
+    sfx.victory();
+    if (this.mapTier >= 15) {
+      this.outlandsWon = true;
+      this.emitHud();
+      this.onOutlandsWin?.();
+      return;
+    }
+    // no chests, no exit on the arena — the duel WAS the map: step through
+    this.mapTier++;
+    this.enterCurrentMap();
+  }
+
+  private godBarState() {
+    if (this.godId < 0) return undefined;
+    const g = this.enemies.find((x) => x.id === this.godId && x.hp > 0);
+    if (!g) return undefined;
+    return {
+      name: this.godName(g.kind),
+      hp: Math.max(0, Math.ceil(g.hp)),
+      maxHp: g.maxHp,
+      form: g.godForm ?? 1,
+      rage: !!g.godRage,
+    };
   }
 
   /** Seeded map layout: monuments, spires, crystals, decals and paths. */
@@ -6131,11 +6838,20 @@ export class Game {
   /** Apply the picked chest choice; unfreezes the world. */
   chooseChest(i: number) {
     if (!this.chestPick) return;
+    if (i < 0) {
+      // "keep current sword" — close the choice without swapping blades
+      this.chestPick = null;
+      this.timeScale = 1;
+      this.emitHud();
+      sfx.ui('back');
+      return;
+    }
     const id = this.chestPick.options[i];
     if (id === undefined) return;
     if (this.chestPick.kind === 'buff') {
-      // tier I grants 2 stacks, tier II 3, tier III 4 (clamped by the buff's cap)
-      this.applyOutBuff(id, Math.min(3, this.chestPick.tier ?? 0) + 1);
+      // tier rules: I = weak at 5%/1 stack (slow), II = mid pace (never GOOD),
+      // III = two GOOD in full + one mid at the two-tier grant
+      this.applyOutBuff(id, this.buffGrant(id, this.chestPick.tier || 2));
     } else {
       this.swordPower = swordPowerOf(id) ?? DEFAULT_POWER;
       this.bladeId = id;
@@ -6164,14 +6880,229 @@ export class Game {
       this.sw.maxDist = this.baseReach() * (this.swordPower.reach ?? 1) * this.reachMul();
     }
     const labels = this.t() as unknown as Record<string, string>;
-    this.text(this.px, this.py - 56, labels[`outB_${id}`] ?? id, '#ffd166', 18);
+    const pv = PCT_V[id];
+    const gain = pv ? `+${Math.round(granted * pv)}%` : `+${granted}`;
+    const total = pv ? `${Math.round((this.buffs[id] ?? 0) * pv)}%` : `${this.buffs[id]}/${cap}`;
+    // the overall value right after the pick — no math left for the player
+    this.text(this.px, this.py - 56, `${labels[`outB_${id}`] ?? id} ${gain} → ${total}`, '#ffd166', 18);
     this.ring(this.px, this.py, 70, '#ffd166', 0.5, 3);
     sfx.heal();
   }
 
-  private updateWaves(dt: number) {
-    if (this.waveBanner > 0) this.waveBanner -= dt;
+  /** Storm-god brain: 3 phases — base, transform at 50%, invulnerable rage at 25%. */
+  private updateGodAI(e: Enemy, dt: number) {
+    const frac = e.hp / Math.max(1, e.maxHp);
+    // PHASE 2 at 50% (arena duel only): transform — grow + change design,
+    // never a teleport-swap. Map elites keep constant pressure instead.
+    if (e.god && frac <= 0.5 && (e.godForm ?? 1) === 1) {
+      e.godForm = 2;
+      e.godGrow = 0;
+      this.text(e.x, e.y - e.r - 30, this.t().godTransform, '#b388ff', 26);
+      this.ring(e.x, e.y, e.r * 2.4, '#b388ff', 0.9, 6);
+      this.ring(e.x, e.y, e.r * 1.4, '#ffffff', 0.5, 4);
+      this.flash = 0.35;
+      this.flashColor = '#b388ff';
+      this.shake(0.6);
+      sfx.overcharge();
+    }
+    if ((e.godGrow ?? 1) < 1) e.godGrow = Math.min(1, (e.godGrow ?? 0) + dt * 1.2);
+    // PHASE 3 at 25%: RAGE — the god takes no damage, only massive attacks
+    if (e.god && frac <= 0.25 && (e.godForm ?? 1) < 3) {
+      e.godForm = 3;
+      e.godRage = true;
+      e.godRageT = 12;
+      e.vx = 0;
+      e.vy = 0;
+      this.text(e.x, e.y - e.r - 34, this.t().godRage, '#ff2e55', 30);
+      this.ring(e.x, e.y, 360, '#ff2e55', 1, 8);
+      this.flash = 0.5;
+      this.flashColor = '#ff2e55';
+      this.shake(1);
+      music.setBoss(true);
+      sfx.overcharge();
+      tgHaptic('error');
+    }
+    if (e.godRage) {
+      e.godRageT = (e.godRageT ?? 0) - dt;
+      e.vx *= 1 - 5 * dt;
+      e.vy *= 1 - 5 * dt;
+      e.cd -= dt;
+      if (e.cd <= 0) {
+        e.cd = 1.05;
+        this.godMassive(e);
+      }
+      if ((e.godRageT ?? 0) <= 0) {
+        e.godRage = false;
+        this.text(e.x, e.y - e.r - 28, this.t().godVulnerable, '#7dffb2', 24);
+        this.ring(e.x, e.y, e.r * 2, '#7dffb2', 0.6, 5);
+      }
+      return;
+    }
+    // base kit — chase and cast, faster and wider once transformed
+    const dx = this.px - e.x;
+    const dy = this.py - e.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const f2 = (e.godForm ?? 1) >= 2;
+    const spd = e.speed * (f2 ? 1.15 : 1);
+    e.vx += ((dx / d) * spd - e.vx) * smooth(2.4, dt);
+    e.vy += ((dy / d) * spd - e.vy) * smooth(2.4, dt);
+    e.cd -= dt;
+    if (e.cd <= 0) {
+      if (e.god) {
+        e.cd = (f2 ? 0.8 : 1.15) * rand(1.25, 0.8);
+        this.godKit(e, f2);
+      } else {
+        // pool minion: its own boss-grade kit, not the duel pattern
+        e.cd = 1.5 * rand(1.25, 0.8);
+        this.poolGodKit(e);
+      }
+    }
+  }
 
+  /** Per-god signature kit — ground-covering, blink-punishing, lethal. */
+  private godKit(e: Enemy, f2: boolean) {
+    const aim = Math.atan2(this.py - e.y, this.px - e.x);
+    const big = f2 ? 1.35 : 1;
+    if (e.kind === 'stormfather') {
+      // Zeus-like: aimed trident bolts + (form2) a sky strike under the player
+      for (const off of [-0.24, 0, 0.24]) {
+        const a = aim + off;
+        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 300, vy: Math.sin(a) * 300, r: 14 * big, life: 5, t: 0, dmg: e.dmg });
+      }
+      if (f2) {
+        this.zones.push({ x: this.px, y: this.py, r: 95 * big, t: 0, dur: 1.0, dmg: e.dmg * 1.2, owner: e.id, kind: 'burst' });
+        this.ring(this.px, this.py, 95 * big, '#ffe27a', 1.0, 3);
+      }
+      this.spark(e.x, e.y, 8, '#ffe27a', 260, 2.6);
+    } else if (e.kind === 'skyhunter') {
+      // Hermes-like dive: burst of speed trailing sparks, shockwave landing
+      e.vx = Math.cos(aim) * e.speed * 3.2;
+      e.vy = Math.sin(aim) * e.speed * 3.2;
+      for (let i = 0; i < 3; i++) {
+        const a = aim + Math.PI + rand(0.7, -0.7);
+        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 200, vy: Math.sin(a) * 200, r: 12, life: 2.2, t: 0, dmg: e.dmg });
+      }
+      this.ring(e.x, e.y, 70 * big, '#7af5ff', 0.5, 4);
+      if (f2) this.zones.push({ x: e.x + Math.cos(aim) * 150, y: e.y + Math.sin(aim) * 150, r: 80, t: 0, dur: 1.4, dmg: e.dmg, owner: e.id, kind: 'field' });
+    } else if (e.kind === 'aegis') {
+      // Ares-like charge across the arena leaving a lightning trail
+      e.vx = Math.cos(aim) * e.speed * 2.6;
+      e.vy = Math.sin(aim) * e.speed * 2.6;
+      for (let i = 0; i < (f2 ? 5 : 3); i++) {
+        this.zones.push({ x: e.x + rand(40, -40), y: e.y + rand(40, -40), r: 46, t: 0, dur: 1.6, dmg: e.dmg * 0.8, owner: e.id, kind: 'field' });
+      }
+      this.projs.push({ x: e.x, y: e.y, vx: Math.cos(aim) * 340, vy: Math.sin(aim) * 340, r: 13, life: 4, t: 0, dmg: e.dmg });
+      this.ring(e.x, e.y, 60 * big, '#ff9e64', 0.45, 4);
+    } else if (e.kind === 'gorgon') {
+      // Medusa-like spiral nova + lingering static field
+      const base = (e.mechA ?? 0) + 0.6;
+      e.mechA = base;
+      const n = f2 ? 8 : 6;
+      for (let i = 0; i < n; i++) {
+        const a = base + (i / n) * TAU;
+        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 230, vy: Math.sin(a) * 230, r: 13, life: 4.5, t: 0, dmg: e.dmg });
+      }
+      if (f2) this.zones.push({ x: this.px, y: this.py, r: 85, t: 0, dur: 1.8, dmg: e.dmg * 0.9, owner: e.id, kind: 'field' });
+      this.ring(e.x, e.y, 80 * big, '#c77dff', 0.55, 4);
+    } else {
+      // Typhon-like ground slam + burning debris rain
+      const R = 150 * big;
+      this.ring(e.x, e.y, R, '#ff5c8a', 0.6, 7);
+      this.ring(e.x, e.y, R * 0.6, '#ffffff', 0.4, 4);
+      if (dist(e.x, e.y, this.px, this.py) < R) this.hurtPlayer(e.dmg, e.x, e.y);
+      this.shake(0.5);
+      for (let i = 0; i < (f2 ? 5 : 3); i++) {
+        const rx = clamp(this.px + rand(260, -260), 40, this.W - 40);
+        this.projs.push({ x: rx, y: -20, vx: rand(30, -30), vy: rand(300, 220), r: 16, life: 5, t: 0, dmg: e.dmg });
+      }
+      this.zones.push({ x: e.x, y: e.y, r: R * 0.8, t: 0, dur: 1.1, dmg: e.dmg, owner: e.id, kind: 'burst' });
+    }
+  }
+
+  /** Rage window attacks — screen-wide, fearless, unblockable by damage. */
+  private godMassive(e: Enemy) {
+    const aim = Math.atan2(this.py - e.y, this.px - e.x);
+    this.shake(0.7);
+    sfx.throwSword();
+    if (e.kind === 'stormfather') {
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * TAU + e.t;
+        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 260, vy: Math.sin(a) * 260, r: 18, life: 5, t: 0, dmg: e.dmg });
+      }
+      this.zones.push({ x: this.px, y: this.py, r: 150, t: 0, dur: 1.1, dmg: e.dmg * 1.5, owner: e.id, kind: 'burst' });
+      this.ring(this.px, this.py, 150, '#ffe27a', 1.1, 4);
+    } else if (e.kind === 'skyhunter') {
+      for (const a of [aim, aim + Math.PI / 2, aim - Math.PI / 2, aim + Math.PI]) {
+        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 380, vy: Math.sin(a) * 380, r: 15, life: 4, t: 0, dmg: e.dmg });
+      }
+      e.vx = Math.cos(aim) * e.speed * 3.6;
+      e.vy = Math.sin(aim) * e.speed * 3.6;
+      this.ring(e.x, e.y, 120, '#7af5ff', 0.5, 5);
+    } else if (e.kind === 'aegis') {
+      e.vx = Math.cos(aim) * e.speed * 3.2;
+      e.vy = Math.sin(aim) * e.speed * 3.2;
+      this.ring(this.px, this.py, 200, '#ff9e64', 1.0, 6);
+      this.zones.push({ x: this.px, y: this.py, r: 200, t: 0, dur: 1.2, dmg: e.dmg * 1.3, owner: e.id, kind: 'burst' });
+      for (let i = 0; i < 4; i++) this.zones.push({ x: e.x + rand(90, -90), y: e.y + rand(90, -90), r: 60, t: 0, dur: 2, dmg: e.dmg, owner: e.id, kind: 'field' });
+    } else if (e.kind === 'gorgon') {
+      for (let round = 0; round < 2; round++) {
+        const base = (e.mechA ?? 0) + round * 0.35;
+        for (let i = 0; i < 8; i++) {
+          const a = base + (i / 8) * TAU;
+          this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * (240 + round * 70), vy: Math.sin(a) * (240 + round * 70), r: 16, life: 5, t: 0, dmg: e.dmg });
+        }
+      }
+      e.mechA = (e.mechA ?? 0) + 0.7;
+      this.ring(e.x, e.y, 170, '#c77dff', 0.8, 6);
+    } else {
+      for (let st = 0; st < 3; st++) {
+        const R = 130 + st * 70;
+        this.ring(e.x, e.y, R, '#ff5c8a', 0.7 + st * 0.2, 6);
+        if (st === 0 && dist(e.x, e.y, this.px, this.py) < R) this.hurtPlayer(e.dmg * 1.4, e.x, e.y);
+        this.zones.push({ x: e.x, y: e.y, r: R, t: 0, dur: 0.7 + st * 0.35, dmg: e.dmg * 1.2, owner: e.id, kind: 'burst' });
+      }
+      for (let i = 0; i < 6; i++) {
+        const rx = clamp(this.px + rand(300, -300), 40, this.W - 40);
+        this.projs.push({ x: rx, y: -20, vx: rand(30, -30), vy: rand(320, 240), r: 17, life: 5, t: 0, dmg: e.dmg });
+      }
+      this.shake(0.9);
+    }
+  }
+
+  /** Kit for a fallen god walking as a map-4 pool minion — a genuine boss
+   *  presence: telegraphed smites, a few heavy orbs, and a blink. Deliberately
+   *  NOT the weavers' triple-orb volley (that's the octopus kit). */
+  private poolGodKit(e: Enemy) {
+    const cast = Math.floor(e.mechA ?? 0) % 3;
+    e.mechA = Math.floor(e.mechA ?? 0) + 1;
+    const aim = Math.atan2(this.py - e.y, this.px - e.x);
+    if (cast === 0) {
+      // Judgment smite — telegraphed burst under the player, then it lands
+      this.zones.push({ x: this.px, y: this.py, r: 115, t: 0, dur: 0.95, dmg: e.dmg * 1.6, owner: e.id, kind: 'burst' });
+      this.ring(this.px, this.py, 115, '#ffe27a', 0.7, 5);
+      this.spark(e.x, e.y, 8, '#ffe27a', 260, 2.6);
+    } else if (cast === 1) {
+      // Heavy trident fan — few, big, slow (one big projectile beats twenty small)
+      for (const off of [-0.34, 0, 0.34]) {
+        const a = aim + off;
+        this.projs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 235, vy: Math.sin(a) * 235, r: 22, life: 4.5, t: 0, dmg: e.dmg });
+      }
+      this.ring(e.x, e.y, 74, '#ffe27a', 0.5, 4);
+    } else {
+      // Blink — close the gap, keep the pressure on
+      const a = Math.random() * TAU;
+      const gap = rand(260, 190);
+      e.x = clamp(this.px + Math.cos(a) * gap, 60, this.W - 60);
+      e.y = clamp(this.py + Math.sin(a) * gap, 60, this.H - 60);
+      e.vx = 0;
+      e.vy = 0;
+      this.ring(e.x, e.y, e.r * 2.2, '#ffe27a', 0.65, 5);
+      this.ring(e.x, e.y, e.r * 1.2, '#ffffff', 0.4, 3);
+      this.spark(e.x, e.y, 12, '#ffe27a', 300, 3);
+    }
+  }
+
+  private updateWaves(dt: number) {
     for (let i = this.marks.length - 1; i >= 0; i--) {
       const m = this.marks[i];
       m.t += dt;
@@ -6224,7 +7155,8 @@ export class Game {
         }
         this.gems.push({ x, y, t: 0, life: this.scrolling ? 999 : 16 });
         this.ring(x, y, 120, '#7af5ff', 0.5, 4);
-        this.spark(x, y, 14, '#d6fbff', 260, 2.6);
+        // pickup tells bypass particle reduction — score gems stay unmissable
+        this.spark(x, y, 14, '#d6fbff', 260, 2.6, TAU, 0, true);
         // 25–45s before the next one can even be considered
         this.gemCd = rand(45, 25);
       }
@@ -6490,7 +7422,7 @@ export class Game {
         sfx.heal();
       }
     }
-    sfx.pickup();
+    if (!music.action('pickup')) sfx.pickup();
     tgHaptic(correct ? 'light' : 'rigid');
     this.shake(correct ? 0.14 : 0.28);
     if (!correct) {
@@ -6742,14 +7674,24 @@ export class Game {
       // FROST blades lock the beast solid for a tiered duration
       // bosses shrug off hard control — mechanics must stay relevant
       const fz = (this.swordPower.freeze || 0) * (isBoss(e.kind) ? 0.4 : 1);
-      if (fz > 0) {
+      if ((e.stunResT ?? 0) > 0) {
+        // STUN IMMUNITY — control slides off for3s; damage still lands
+        this.text(e.x, e.y - e.r - 16, this.t().stunImmune, '#9be9ff', 13);
+      } else if (fz > 0) {
         e.frozenT = Math.max(e.frozenT ?? 0, fz);
         e.vx = 0;
         e.vy = 0;
         this.ring(e.x, e.y, e.r * 3, '#bfe9ff', 0.35, 3);
+        // repeated locks trip the stun break — no perma-freeze, ever
+        e.stunWinT = 2.5;
+        e.stunHits = (e.stunHits ?? 0) + 1;
+        e.stunAccum = (e.stunAccum ?? 0) + fz;
+        if (e.stunHits >= 3 || e.stunAccum >= 3.2) this.stunBreak(e);
       }
-      e.chillT = Math.max(e.chillT ?? 0, fz + 1.2);
-      this.spark(e.x, e.y, 6, '#bfe9ff', 150, 2.2);
+      if ((e.stunResT ?? 0) <= 0) {
+        e.chillT = Math.max(e.chillT ?? 0, fz + 1.2);
+        this.spark(e.x, e.y, 6, '#bfe9ff', 150, 2.2);
+      }
     } else if (el === 'shock') {
       // arcs to one nearby beast
       let best: Enemy | null = null;
@@ -6905,6 +7847,18 @@ export class Game {
           if (e.hp <= 0) continue;
         }
       }
+      if (e.stunResT && e.stunResT > 0) {
+        e.stunResT -= dt;
+        if (e.stunResT <= 0) e.stunResT = 0;
+      }
+      if (e.stunWinT && e.stunWinT > 0) {
+        e.stunWinT -= dt;
+        if (e.stunWinT <= 0) {
+          e.stunWinT = 0;
+          e.stunHits = 0;
+          e.stunAccum = 0;
+        }
+      }
       if (e.frozenT && e.frozenT > 0) {
         e.frozenT -= dt;
         if (!guarded) {
@@ -7042,7 +7996,7 @@ export class Game {
         this.obstaclesDodged++;
         const scoreMult = (this.score2xT > 0 ? 2 : 1) * (this.hyperSpeedT > 0 ? 2.5 : 1.0);
         this.score += 100 * scoreMult;
-        sfx.pickup();
+        if (!music.action('pickup')) sfx.pickup();
       }
       // collision check with player
       if (this.iframes <= 0 && this.state === 'playing') {

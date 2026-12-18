@@ -54,34 +54,75 @@ jobs:
 
       - name: Sign release APK
         id: sign
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          set -e
-          UNSIGNED=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n1)
-          [ -z "$UNSIGNED" ] && { echo "no release apk"; exit 0; }
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)
-          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
-            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > ks.jks
-            STOREPASS='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}'
-            KEYALIAS='${{ secrets.ANDROID_KEY_ALIAS }}'
-            KEYPASS='${{ secrets.ANDROID_KEY_PASSWORD }}'
-          else
-            echo "No release keystore secret found — generating a throwaway debug-grade key."
-            keytool -genkeypair -v -keystore ks.jks -alias stormblade -keyalg RSA \
-              -keysize 2048 -validity 10000 -storepass stormblade -keypass stormblade \
-              -dname "CN=Picksaw Studio, O=Picksaw, C=US"
-            STOREPASS=stormblade; KEYALIAS=stormblade; KEYPASS=stormblade
+          set -euo pipefail
+          UNSIGNED=$(find android/app/build/outputs/apk/release -name "*.apk" -print -quit)
+          if [ -z "$UNSIGNED" ]; then
+            echo "::error::assembleRelease produced no APK — refusing to continue."
+            exit 1
           fi
-          "$BT/zipalign" -p -f 4 "$UNSIGNED" aligned.apk
-          "$BT/apksigner" sign --ks ks.jks --ks-pass "pass:$STOREPASS" \
-            --ks-key-alias "$KEYALIAS" --key-pass "pass:$KEYPASS" \
-            --out STORMBLADE-release.apk aligned.apk
-          rm -f ks.jks aligned.apk
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ] || [ -z "${ANDROID_KEY_PASSWORD:-}" ]; then
+            echo "::error::Permanent signing secrets are missing — refusing to sign with a temporary key."
+            exit 1
+          fi
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)
+          KS="$RUNNER_TEMP/ks.jks"
+          ALIGNED="$RUNNER_TEMP/aligned.apk"
+          cleanup() { rm -f "$KS" "$ALIGNED"; }
+          trap cleanup EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KS"
+          if [ ! -s "$KS" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 did not decode to a keystore."
+            exit 1
+          fi
+          "$BT/zipalign" -p -f 4 "$UNSIGNED" "$ALIGNED"
+          "$BT/apksigner" sign --ks "$KS" --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD" \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" --key-pass "pass:$ANDROID_KEY_PASSWORD" \
+            --out STORMBLADE-release.apk "$ALIGNED"
+
+      - name: Verify signature and certificate fingerprint
+        id: verify
+        env:
+          EXPECTED_CERT_SHA256: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [ ! -f STORMBLADE-release.apk ]; then
+            echo "::error::STORMBLADE-release.apk not found — nothing to verify."
+            exit 1
+          fi
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)
+          "$BT/apksigner" verify --verbose --print-certs STORMBLADE-release.apk
+          ACTUAL=$("$BT/apksigner" verify --print-certs STORMBLADE-release.apk \
+            | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' \
+            | tr -d '[:space:]' | tr 'A-F' 'a-f')
+          EXPECTED=$(printf '%s' "${EXPECTED_CERT_SHA256:-}" | tr -d '[:space:]:' | tr 'A-F' 'a-f')
+          if [ -z "$EXPECTED" ]; then
+            echo "::error::Repository variable vars.ANDROID_RELEASE_CERT_SHA256 is not set — set it to the SHA-256 fingerprint of the permanent StormBlade release certificate (Settings → Secrets and variables → Actions → Variables)."
+            exit 1
+          fi
+          if [ -z "$ACTUAL" ]; then
+            echo "::error::Could not read the SHA-256 certificate fingerprint from the signed APK."
+            exit 1
+          fi
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::Certificate fingerprint mismatch — APK is not signed with the permanent StormBlade release key."
+            echo "expected sha256: $EXPECTED"
+            echo "actual   sha256: $ACTUAL"
+            exit 1
+          fi
+          echo "Certificate fingerprint verified: $ACTUAL"
 
       - name: Collect artifacts
         run: |
+          set -euo pipefail
           mkdir -p out
+          cp STORMBLADE-release.apk out/STORMBLADE-release.apk
           cp android/app/build/outputs/apk/debug/*.apk out/STORMBLADE-debug.apk || true
-          cp STORMBLADE-release.apk out/ || true
           ls -la out
 
       - uses: actions/upload-artifact@v6
@@ -94,7 +135,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: out/*.apk
+          files: out/STORMBLADE-release.apk
 
   windows:
     name: Windows EXE

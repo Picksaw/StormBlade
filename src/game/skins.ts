@@ -275,6 +275,30 @@ export interface MapSkin {
 
 export const MAP_SKINS: MapSkin[] = [
   {
+    // the storm gods' realm — never sold, entered only from the portal
+    id: 'clouds',
+    name: 'Cloud Arena',
+    cost: 0,
+    tag: 'NEON SKY',
+    bg0: '#0a0618',
+    floorCenter: '#241a4e',
+    floorMid: '#160f38',
+    floorEdge: '#0b0722',
+    grid: 'rgba(179,136,255,0.16)',
+    gridHot: 'rgba(125,255,178,0.26)',
+    cracks: 'rgba(255,126,214,0.16)',
+    rings: 'rgba(179,136,255,0.14)',
+    borderOuter: 'rgba(179,136,255,0.75)',
+    borderInner: 'rgba(125,255,178,0.35)',
+    enemyAccent: '#ff7ed6',
+    enemyBody: '#170b2a',
+    enemyEye: '#ffe27a',
+    enemyGlow: '#b388ff',
+    ringColor: '#ff7ed6',
+    chunkColor: '#241547',
+    sparkColor: '#7dffb2',
+  },
+  {
     id: 'storm',
     name: 'Storm Arena',
     cost: 0,
@@ -529,10 +553,24 @@ export const isGemItem = (id: string) => id in GEM_PRICES;
  */
 export function coinCostOf(id: string): number {
   if (isGemItem(id)) return 0; // gem-exclusive
-  const item = SWORD_SKINS.find((s) => s.id === id) ?? HERO_SKINS.find((h) => h.id === id);
-  if (!item || item.cost === 0) return 0;
-  // map the old 80–4500 range onto a 1,000+ curve
-  return Math.round((1000 + item.cost * 1.9) / 50) * 50;
+  const sword = SWORD_SKINS.find((s) => s.id === id);
+  if (sword) {
+    if (sword.cost === 0) return 0; // free starter blade
+    // Armory coin ladder: the first four blades keep the legacy 1,000+ curve
+    // (≈1,150 / 1,250 / 1,350); every blade after them steps +5,000 coins —
+    // 5k, 10k, 15k … Halls/Outlands income made the old 1k–14k curve buyable
+    // inside the first hour. Rank by raw cost so the ladder follows armory
+    // order; gem-only blades are excluded (they never take coins).
+    const rank = SWORD_SKINS.filter((s) => s.cost > 0 && !isGemItem(s.id))
+      .sort((a, b) => a.cost - b.cost)
+      .findIndex((s) => s.id === id);
+    if (rank > 2) return (rank - 2) * 5000;
+    return Math.round((1000 + sword.cost * 1.9) / 50) * 50;
+  }
+  const hero = HERO_SKINS.find((h) => h.id === id);
+  if (!hero || hero.cost === 0) return 0;
+  // heroes keep the original curve: map the old 80–4500 range onto 1,000+
+  return Math.round((1000 + hero.cost * 1.9) / 50) * 50;
 }
 
 /**

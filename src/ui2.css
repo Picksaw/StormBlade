@@ -1,0 +1,854 @@
+/* ═══════════════════════════════════════════════════════════════════
+   STORMBLADE UI 2.0 — neon graffiti lightning design system
+   Loaded after index.css (frozen): later rules of equal specificity win.
+   Everything here is presentation only — no gameplay logic lives in CSS.
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* ── Responsive root unit ───────────────────────────────────────────
+   Design reference: 1920×1080 → 16px root. Scales down to 15px on
+   small desktops, up to 26px on 4K. rem-based layout follows along;
+   px-fixed canvas/HUD overlays stay anchored. Deliberate, not a
+   blanket percentage enlarge: min/max clamps keep type readable. */
+html {
+  font-size: calc(clamp(15px, 0.8333vw, 26px) * var(--sb-ui-scale, 1));
+}
+
+:root {
+  /* surfaces */
+  --sb2-ink: #04060f;
+  --sb2-navy: #0a0f1e;
+  --sb2-navy-2: #0d1428;
+  --sb2-panel: rgba(10, 15, 30, 0.78);
+  --sb2-panel-2: rgba(13, 20, 40, 0.92);
+  --sb2-line: rgba(121, 242, 255, 0.14);
+  --sb2-line-soft: rgba(148, 163, 184, 0.16);
+
+  /* electric accents */
+  --sb2-cyan: #79f2ff;
+  --sb2-cyan-deep: #22a5cc;
+  --sb2-storm: #4cc9f0;
+  --sb2-violet: #a97bff;
+  --sb2-magenta: #f472b6;
+  --sb2-emerald: #6dffb0;
+  --sb2-gold: #ffd166;
+  --sb2-crimson: #ff4d6d;
+
+  /* type */
+  --sb2-track: 0.22em;
+
+  /* motion */
+  --sb2-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --sb2-fast: 140ms;
+  --sb2-med: 260ms;
+
+  /* shape */
+  --sb2-r: 0.6rem;
+  --sb2-r-lg: 1rem;
+}
+
+/* ── panels ──────────────────────────────────────────────────────── */
+.sb2-panel {
+  position: relative;
+  background:
+    linear-gradient(rgba(121, 242, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(121, 242, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(180deg, rgba(13, 20, 40, 0.82), rgba(8, 12, 24, 0.88));
+  background-size: 26px 26px, 26px 26px, 100% 100%;
+  border: 1px solid var(--sb2-line-soft);
+  border-radius: var(--sb2-r-lg);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(148, 197, 255, 0.06);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+/* electric hairline along the top edge — restrained current */
+.sb2-panel::before {
+  content: '';
+  position: absolute;
+  inset: 0 12% auto 12%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(121, 242, 255, 0.45), transparent);
+  pointer-events: none;
+}
+
+.sb2-etch {
+  border-color: var(--sb2-line);
+}
+
+/* geometric corner tick — graffiti tape mark */
+.sb2-corner::after {
+  content: '';
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 14px;
+  height: 14px;
+  background:
+    linear-gradient(135deg, transparent 46%, rgba(121, 242, 255, 0.55) 47%, rgba(121, 242, 255, 0.55) 53%, transparent 54%);
+  pointer-events: none;
+}
+
+/* ── eyebrows / section titles ───────────────────────────────────── */
+.sb2-eyebrow {
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: var(--sb2-track);
+  text-transform: uppercase;
+  color: rgba(148, 163, 184, 0.85);
+}
+
+/* ── buttons ─────────────────────────────────────────────────────── */
+.sb2-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  border-radius: var(--sb2-r);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-size: 0.8125rem;
+  padding: 0.72rem 1.4rem;
+  transition:
+    transform var(--sb2-fast) var(--sb2-ease),
+    box-shadow var(--sb2-med) var(--sb2-ease),
+    background-color var(--sb2-fast) linear,
+    border-color var(--sb2-fast) linear,
+    color var(--sb2-fast) linear;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.sb2-btn:active {
+  transform: translateY(1px) scale(0.985);
+}
+
+/* primary — cyan current with a sweep on hover */
+.sb2-btn-primary {
+  background: linear-gradient(115deg, #8af5ff 0%, #b8fbff 28%, #37b8dd 55%, #8af5ff 100%);
+  background-size: 220% 100%;
+  animation: sb2BtnFlow 5.5s ease-in-out infinite;
+  color: #04121f;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 8px 24px rgba(34, 165, 204, 0.28);
+}
+.sb2-btn-primary:hover {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 10px 32px rgba(34, 165, 204, 0.45);
+}
+
+/* ghost — dark glass with electric border on hover */
+.sb2-btn-ghost {
+  background: rgba(121, 242, 255, 0.05);
+  border: 1px solid rgba(121, 242, 255, 0.22);
+  color: #bfe9ff;
+}
+.sb2-btn-ghost:hover {
+  background: rgba(121, 242, 255, 0.1);
+  border-color: rgba(121, 242, 255, 0.5);
+  box-shadow: 0 0 18px rgba(34, 165, 204, 0.22);
+}
+
+/* quiet — neutral, for secondary rows */
+.sb2-btn-quiet {
+  background: rgba(148, 163, 184, 0.06);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: #cbd5e1;
+}
+.sb2-btn-quiet:hover {
+  border-color: rgba(148, 163, 184, 0.45);
+  background: rgba(148, 163, 184, 0.1);
+}
+
+/* ── chips / badges ──────────────────────────────────────────────── */
+.sb2-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 999px;
+  padding: 0.18rem 0.6rem;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  background: rgba(121, 242, 255, 0.08);
+  border: 1px solid rgba(121, 242, 255, 0.22);
+  color: #a5ecff;
+}
+
+/* ── bars: energy current flowing through the fill ───────────────── */
+.sb2-bar {
+  position: relative;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+.sb2-bar > i {
+  display: block;
+  position: relative;
+  height: 100%;
+  border-radius: inherit;
+  transition: width 180ms linear;
+}
+/* moving electric highlight inside any fill */
+.sb2-bar > i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, 0.35) 50%, transparent 80%);
+  background-size: 220% 100%;
+  animation: sb2Current 2.4s linear infinite;
+  opacity: 0.5;
+}
+@keyframes sb2Current {
+  from { background-position: 140% 0; }
+  to { background-position: -140% 0; }
+}
+
+/* ── mode cards ──────────────────────────────────────────────────── */
+.sb2-mode {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.85rem 0.5rem 0.75rem;
+  border-radius: var(--sb2-r);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.55), rgba(9, 13, 26, 0.75));
+  color: #94a3b8;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  transition:
+    transform var(--sb2-fast) var(--sb2-ease),
+    border-color var(--sb2-fast) linear,
+    color var(--sb2-fast) linear,
+    box-shadow var(--sb2-med) var(--sb2-ease),
+    background-color var(--sb2-fast) linear;
+  -webkit-tap-highlight-color: transparent;
+}
+.sb2-mode:hover {
+  transform: translateY(-2px);
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.4);
+}
+.sb2-mode:active {
+  transform: translateY(0) scale(0.97);
+}
+.sb2-mode[data-on='true'] {
+  color: var(--sb2-accent, var(--sb2-cyan));
+  border-color: var(--sb2-accent, var(--sb2-cyan));
+  background: linear-gradient(180deg, rgba(121, 242, 255, 0.1), rgba(9, 13, 26, 0.8));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--sb2-accent, var(--sb2-cyan)) 35%, transparent),
+    0 0 22px color-mix(in srgb, var(--sb2-accent, var(--sb2-cyan)) 28%, transparent),
+    inset 0 0 18px color-mix(in srgb, var(--sb2-accent, var(--sb2-cyan)) 10%, transparent);
+}
+/* jagged energy tick on the selected card */
+.sb2-mode[data-on='true']::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: 18%;
+  right: 18%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--sb2-accent, var(--sb2-cyan)), transparent);
+  filter: drop-shadow(0 0 6px var(--sb2-accent, var(--sb2-cyan)));
+}
+
+/* ── inputs ──────────────────────────────────────────────────────── */
+.sb2-input {
+  border-radius: var(--sb2-r);
+  background: rgba(4, 6, 15, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #e2e8f0;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  outline: none;
+  transition: border-color var(--sb2-fast) linear, box-shadow var(--sb2-fast) linear;
+}
+.sb2-input:focus {
+  border-color: rgba(121, 242, 255, 0.65);
+  box-shadow: 0 0 0 3px rgba(34, 165, 204, 0.2);
+}
+
+/* ── leaderboard rows ────────────────────────────────────────────── */
+.sb2-rank {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.55rem;
+  border-radius: 0.45rem;
+  font-size: 0.75rem;
+  transition: background-color var(--sb2-fast) linear;
+}
+.sb2-rank:hover {
+  background: rgba(121, 242, 255, 0.05);
+}
+.sb2-rank[data-me='true'] {
+  background: rgba(121, 242, 255, 0.08);
+  border: 1px solid rgba(121, 242, 255, 0.25);
+}
+
+/* ── overlay shell (pause / modals) ──────────────────────────────── */
+.sb2-scrim {
+  background:
+    radial-gradient(ellipse 90% 70% at 50% 30%, rgba(10, 15, 35, 0.55), rgba(4, 6, 15, 0.9));
+  backdrop-filter: blur(10px) saturate(1.1);
+  -webkit-backdrop-filter: blur(10px) saturate(1.1);
+}
+
+/* ── entrance animations ─────────────────────────────────────────── */
+@keyframes sb2Enter {
+  from { opacity: 0; transform: translateY(14px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.sb2-enter {
+  animation: sb2Enter 0.34s var(--sb2-ease) both;
+}
+.sb2-enter-2 { animation-delay: 60ms; }
+.sb2-enter-3 { animation-delay: 120ms; }
+.sb2-enter-4 { animation-delay: 180ms; }
+
+@keyframes sb2Rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.sb2-rise {
+  animation: sb2Rise 0.3s var(--sb2-ease) both;
+}
+
+/* score / reward pop */
+@keyframes sb2Pop {
+  0% { transform: scale(0.86); opacity: 0.4; }
+  60% { transform: scale(1.06); }
+  100% { transform: scale(1); opacity: 1; }
+}
+.sb2-pop {
+  animation: sb2Pop 0.32s var(--sb2-ease) both;
+}
+
+/* neon flicker — used sparingly on the wordmark */
+@keyframes sb2Flicker {
+  0%, 100% { opacity: 1; }
+  92% { opacity: 1; }
+  93% { opacity: 0.55; }
+  94% { opacity: 1; }
+  96% { opacity: 0.7; }
+  97% { opacity: 1; }
+}
+.sb2-flicker {
+  animation: sb2Flicker 6s linear infinite;
+}
+
+/* boss bar damage shake (canvas mirrors this in render) */
+@keyframes sb2Shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-3px); }
+  75% { transform: translateX(3px); }
+}
+
+/* ── big play button: energy sweep across the face ───────────────── */
+.sb2-play {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.sb2-play::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.55) 50%, transparent 70%);
+  background-size: 250% 100%;
+  background-position: 140% 0;
+  transition: background-position 0.7s var(--sb2-ease);
+  pointer-events: none;
+  mix-blend-mode: soft-light;
+}
+.sb2-play:hover::after {
+  background-position: -140% 0;
+}
+
+/* ── reduced motion ──────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .sb2-enter, .sb2-enter-2, .sb2-enter-3, .sb2-enter-4,
+  .sb2-rise, .sb2-pop, .sb2-flicker {
+    animation: none !important;
+  }
+  .sb2-bar > i::after {
+    animation: none;
+    opacity: 0;
+  }
+  .sb2-play::after {
+    transition: none;
+  }
+}
+
+/* ── RTL: keep the electric ticks mirrored correctly ─────────────── */
+[dir='rtl'] .sb2-mode[data-on='true']::before {
+  /* symmetric — nothing to flip, kept for clarity */
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════
+   UI 2.1 — reference pass: chamfered arcade geometry, settings controls,
+   high-visibility vitals, reduce-motion class hook
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* ── chamfered corners — the angular Stormblade frame ─────────────── */
+.sb2-panel {
+  clip-path: polygon(
+    14px 0, calc(100% - 14px) 0, 100% 14px,
+    100% calc(100% - 14px), calc(100% - 14px) 100%,
+    14px 100%, 0 calc(100% - 14px), 0 14px
+  );
+}
+.sb2-btn {
+  clip-path: polygon(
+    9px 0, calc(100% - 9px) 0, 100% 9px,
+    100% calc(100% - 9px), calc(100% - 9px) 100%,
+    9px 100%, 0 calc(100% - 9px), 0 9px
+  );
+}
+.sb2-mode {
+  clip-path: polygon(
+    10px 0, calc(100% - 10px) 0, 100% 10px,
+    100% calc(100% - 10px), calc(100% - 10px) 100%,
+    10px 100%, 0 calc(100% - 10px), 0 10px
+  );
+}
+/* clip-path eats box-shadow — fake the depth with a gradient border ring */
+.sb2-panel-halo {
+  filter: drop-shadow(0 18px 40px rgba(0, 0, 0, 0.5));
+}
+
+/* ── mode-card artwork ────────────────────────────────────────────── */
+.sb2-art {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  opacity: 0.55;
+  transition: opacity var(--sb2-med) var(--sb2-ease), transform 400ms var(--sb2-ease);
+  pointer-events: none;
+}
+.sb2-mode:hover .sb2-art { opacity: 0.8; transform: scale(1.04); }
+.sb2-mode[data-on='true'] .sb2-art { opacity: 1; }
+
+/* ── high-visibility vitals plate ─────────────────────────────────── */
+.sb2-vital {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.55rem;
+  border-radius: 0.5rem;
+  background: linear-gradient(180deg, rgba(10, 14, 28, 0.85), rgba(6, 9, 18, 0.9));
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+.sb2-vital-hp {
+  border-color: rgba(255, 77, 109, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 16px rgba(255, 77, 109, 0.22);
+}
+@keyframes sb2HpLow {
+  0%, 100% { box-shadow: inset 0 1px 0 rgba(255,255,255,0.06), 0 0 10px rgba(255,77,109,0.25); }
+  50% { box-shadow: inset 0 1px 0 rgba(255,255,255,0.06), 0 0 26px rgba(255,77,109,0.6); }
+}
+.sb2-vital-low {
+  animation: sb2HpLow 0.9s ease-in-out infinite;
+}
+@keyframes sb2HitFlash {
+  0% { filter: brightness(2.2); }
+  100% { filter: brightness(1); }
+}
+.sb2-hit { animation: sb2HitFlash 0.35s ease-out; }
+
+/* ── range sliders (settings) ─────────────────────────────────────── */
+.sb2-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(121, 242, 255, 0.75) var(--sb-fill, 50%), rgba(148, 163, 184, 0.18) var(--sb-fill, 50%));
+  outline: none;
+  cursor: pointer;
+}
+.sb2-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  transform: rotate(45deg);
+  background: #b8fbff;
+  border: 2px solid #0a0f1e;
+  box-shadow: 0 0 12px rgba(121, 242, 255, 0.7);
+}
+.sb2-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: #b8fbff;
+  border: 2px solid #0a0f1e;
+  box-shadow: 0 0 12px rgba(121, 242, 255, 0.7);
+}
+
+/* ── toggle switch ────────────────────────────────────────────────── */
+.sb2-toggle {
+  position: relative;
+  width: 52px;
+  height: 28px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  transition: background var(--sb2-fast) linear, border-color var(--sb2-fast) linear;
+  flex: none;
+}
+.sb2-toggle::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #cbd5e1;
+  transition: transform var(--sb2-med) var(--sb2-ease), background var(--sb2-fast) linear;
+}
+.sb2-toggle[data-on='true'] {
+  background: rgba(34, 165, 204, 0.55);
+  border-color: rgba(121, 242, 255, 0.7);
+}
+.sb2-toggle[data-on='true']::after {
+  transform: translateX(24px);
+  background: #eaffff;
+  box-shadow: 0 0 10px rgba(121, 242, 255, 0.9);
+}
+[dir='rtl'] .sb2-toggle::after { left: auto; right: 3px; }
+[dir='rtl'] .sb2-toggle[data-on='true']::after { transform: translateX(-24px); }
+
+/* settings rows */
+.sb2-set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.7rem 0.15rem;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+}
+.sb2-set-row:last-of-type { border-bottom: 0; }
+.sb2-set-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #cbd5e1;
+}
+
+/* ── global reduce-motion switch (settings toggle) ────────────────── */
+.sb-reduce .sb2-enter, .sb-reduce .sb2-enter-2, .sb-reduce .sb2-enter-3,
+.sb-reduce .sb2-enter-4, .sb-reduce .sb2-rise, .sb-reduce .sb2-pop,
+.sb-reduce .sb2-flicker, .sb-reduce .sb2-vital-low, .sb-reduce .sb2-hit,
+.sb-reduce .sb2-mm-sweep, .sb-reduce .sb2-mm-dot-big, .sb-reduce .sb2-mm-me::after,
+.sb-reduce .sb2-shine, .sb-reduce .sb2-wordmark, .sb-reduce .sb2-gridpan,
+.sb-reduce .sb2-panel::after, .sb-reduce .sb2-mode::after,
+.sb-reduce .sb2-mode[data-on='true'], .sb-reduce .sb2-btn-primary,
+.sb-reduce .sb2-draw, .sb-reduce .sb2-spray, .sb-reduce .sb2-live i {
+  animation: none !important;
+}
+.sb-reduce .sb2-draw { stroke-dashoffset: 0; }
+.sb-reduce .sb2-btn:hover, .sb-reduce .sb2-mode:hover { transform: none; }
+.sb-reduce .sb2-bar > i::after { animation: none; opacity: 0; }
+.sb-reduce .sb2-play::after { transition: none; }
+.sb-reduce * { scroll-behavior: auto; }
+
+
+/* ── radar minimap (outlands) ─────────────────────────────────────── */
+.sb2-mm {
+  /* in-flow inside the right-side HUD column (was absolute — it stacked on
+     top of the status chips on tall phone aspect ratios) */
+  position: relative;
+  padding: 2px;
+  border-radius: 10px;
+  background: linear-gradient(160deg, rgba(121, 242, 255, 0.6), rgba(169, 123, 255, 0.34) 45%, rgba(121, 242, 255, 0.16));
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55), 0 0 20px rgba(121, 242, 255, 0.16);
+}
+.sb2-mm-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 8px;
+  background:
+    linear-gradient(rgba(121, 242, 255, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(121, 242, 255, 0.07) 1px, transparent 1px),
+    radial-gradient(130% 100% at 50% 15%, rgba(14, 22, 46, 0.97), rgba(4, 6, 15, 0.99));
+  background-size: 25% 25%, 25% 25%, 100% 100%;
+}
+.sb2-mm-cross::before,
+.sb2-mm-cross::after {
+  content: '';
+  position: absolute;
+  background: rgba(121, 242, 255, 0.22);
+}
+.sb2-mm-cross::before {
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+.sb2-mm-cross::after {
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+.sb2-mm-sweep {
+  position: absolute;
+  inset: -20%;
+  background: conic-gradient(from 0deg, transparent 0deg, rgba(121, 242, 255, 0.24) 46deg, rgba(121, 242, 255, 0.05) 62deg, transparent 78deg);
+  animation: sb2Sweep 3.8s linear infinite;
+  pointer-events: none;
+}
+@keyframes sb2Sweep {
+  to { transform: rotate(360deg); }
+}
+.sb2-mm-dot {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  border: 1px solid rgba(4, 7, 16, 0.9);
+}
+.sb2-mm-dot-big {
+  animation: sb2DotPulse 1.3s ease-in-out infinite;
+}
+@keyframes sb2DotPulse {
+  50% { transform: translate(-50%, -50%) scale(1.3); }
+}
+.sb2-mm-me {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  transform: translate(-50%, -50%) rotate(45deg);
+  background: #eaffff;
+  border: 2px solid #79f2ff;
+  border-radius: 3px;
+  box-shadow: 0 0 9px #79f2ff, 0 0 20px rgba(121, 242, 255, 0.65);
+  z-index: 2;
+}
+.sb2-mm-me::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  border: 1px solid rgba(121, 242, 255, 0.65);
+  animation: sb2MePulse 1.7s ease-out infinite;
+}
+@keyframes sb2MePulse {
+  0% { transform: scale(0.55); opacity: 1; }
+  100% { transform: scale(1.5); opacity: 0; }
+}
+.sb2-mm-tick {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  pointer-events: none;
+}
+.sb2-mm-tick-a {
+  top: -1px;
+  left: -1px;
+  border-top: 2px solid #b8fbff;
+  border-left: 2px solid #b8fbff;
+  border-radius: 10px 0 0;
+}
+.sb2-mm-tick-b {
+  bottom: -1px;
+  right: -1px;
+  border-bottom: 2px solid #b8fbff;
+  border-right: 2px solid #b8fbff;
+  border-radius: 0 0 10px;
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════
+   UI 3.0 — graffiti-lightning motion: living grid, sheens, kinetic type
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* crisp grid sheet drifting above the canvas backdrop */
+.sb2-gridpan {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(121, 242, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(169, 123, 255, 0.045) 1px, transparent 1px);
+  background-size: 44px 44px, 44px 44px;
+  animation: sb2GridPan 36s linear infinite;
+  mask-image: radial-gradient(130% 95% at 50% 38%, black 35%, transparent 100%);
+  -webkit-mask-image: radial-gradient(130% 95% at 50% 38%, black 35%, transparent 100%);
+}
+@keyframes sb2GridPan {
+  to { background-position: 44px 132px, -132px 44px; }
+}
+
+/* panel sheen — a slow current sweeping across every panel face */
+.sb2-panel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 40%,
+    rgba(121, 242, 255, 0.07) 47%,
+    rgba(169, 123, 255, 0.07) 53%,
+    transparent 60%
+  );
+  background-size: 320% 100%;
+  background-position: 130% 0;
+  animation: sb2Sheen 9s ease-in-out infinite;
+}
+@keyframes sb2Sheen {
+  0%, 12% { background-position: 130% 0; }
+  55%, 100% { background-position: -130% 0; }
+}
+
+/* mode tiles: hover light-sweep + selected electric bloom */
+.sb2-mode::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 34%, rgba(255, 255, 255, 0.15) 50%, transparent 66%);
+  background-size: 260% 100%;
+  background-position: 140% 0;
+  opacity: 0;
+  transition: opacity 0.35s ease, background-position 0.6s var(--sb2-ease);
+}
+.sb2-mode:hover::after {
+  opacity: 1;
+  background-position: -140% 0;
+}
+.sb2-mode[data-on='true'] {
+  animation: sb2SelGlow 2.8s ease-in-out infinite;
+}
+@keyframes sb2SelGlow {
+  0%, 100% { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--sb2-accent, #79f2ff) 55%, transparent)); }
+  50% { filter: drop-shadow(0 0 20px color-mix(in srgb, var(--sb2-accent, #79f2ff) 90%, transparent)); }
+}
+
+/* kinetic wordmark — electric gradient pan + micro flicker */
+.sb2-wordmark {
+  background-image: linear-gradient(
+    100deg,
+    #a5f3fc 0%,
+    #e0faff 16%,
+    #79f2ff 32%,
+    #ffffff 48%,
+    #a97bff 64%,
+    #79f2ff 82%,
+    #a5f3fc 100%
+  );
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: sb2WordPan 9s linear infinite, sb2Flicker 7s linear infinite;
+}
+@keyframes sb2WordPan {
+  to { background-position: -300% 0; }
+}
+
+/* primary button energy flow */
+@keyframes sb2BtnFlow {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+.sb2-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.1);
+}
+
+/* one-shot bolt draw-on (hero ornament) */
+.sb2-draw {
+  stroke-dasharray: 240;
+  stroke-dashoffset: 240;
+  animation: sb2Draw 1.4s var(--sb2-ease) 0.35s forwards;
+}
+@keyframes sb2Draw {
+  to { stroke-dashoffset: 0; }
+}
+
+/* graffiti spray cluster */
+.sb2-spray {
+  position: absolute;
+  pointer-events: none;
+  animation: sb2SprayDrift 12s ease-in-out infinite;
+}
+@keyframes sb2SprayDrift {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); opacity: 0.5; }
+  50% { transform: translate(4px, -6px) rotate(2deg); opacity: 0.75; }
+}
+
+/* live status pip */
+.sb2-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.sb2-live i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #6dffb0;
+  box-shadow: 0 0 8px #6dffb0;
+  animation: sb2LivePip 1.8s ease-in-out infinite;
+}
+@keyframes sb2LivePip {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.8); }
+}
+
+
+/* ── large UI scale: width-based breakpoints can't see the font scale,
+      so at ≥115% we force the stacked (mobile) composition — sections
+      keep full width instead of being crushed into slivers ─────────── */
+.sb-ui-lg .sb2-maingrid {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+.sb-ui-lg .sb2-maingrid > * {
+  /* let every section claim the full width in the stack */
+  width: 100%;
+  min-width: 0;
+}
+
+/* ── outlands minimap: pulsing ring around the exit portal ── */
+.sb2-mm-ring {
+  position: absolute;
+  width: 17px;
+  height: 17px;
+  border: 1.5px solid;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  animation: sb2RingPulse 1.4s ease-out infinite;
+  pointer-events: none;
+}
+@keyframes sb2RingPulse {
+  0% { transform: translate(-50%, -50%) scale(0.55); opacity: 0.95; }
+  75% { transform: translate(-50%, -50%) scale(1.35); opacity: 0.15; }
+  100% { transform: translate(-50%, -50%) scale(1.4); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sb2-mm-ring { animation: none; opacity: 0.9; transform: translate(-50%, -50%) scale(1); }
+}

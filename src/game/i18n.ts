@@ -33,6 +33,57 @@ export interface Strings {
   soundOn: string;
   soundOff: string;
   mainMenu: string;
+  pauseSettings: string;
+  settingsTitle: string;
+  setUiSize: string;
+  setCamSmooth: string;
+  setMasterVol: string;
+  setMusicVol: string;
+  setSfxVol: string;
+  setAudioExp: string;
+  setMusicStyle: string;
+  styleHipHop: string;
+  styleJazz: string;
+  styleMetal: string;
+  stylePhonk: string;
+  tpBar: string;
+  setShake: string;
+  setReduceMotion: string;
+  setFx: string;
+  setGfx: string;
+  gfxTitle: string;
+  gfxPreset: string;
+  gfxSmooth: string;
+  gfxBalanced: string;
+  gfxCrispy: string;
+  gfxGlow: string;
+  gfxFlash: string;
+  gfxHint: string;
+  setMinimap: string;
+  setAdvAudio: string;
+  advAudioTitle: string;
+  advAudioBack: string;
+  advAudioHint: string;
+  cueMusic: string;
+  cueThrow: string;
+  cueSlash: string;
+  cueReturn: string;
+  cueHit: string;
+  cueKill: string;
+  cueTeleport: string;
+  cueScore: string;
+  cueCombo: string;
+  cueChest: string;
+  cueBoss: string;
+  cuePortal: string;
+  cueWave: string;
+  cueHurt: string;
+  cueHeal: string;
+  cueCharge: string;
+  cueUi: string;
+  cueDeath: string;
+  setReset: string;
+  setClose: string;
   youFell: string;
   newRecord: string;
   finalScore: string;
@@ -228,6 +279,7 @@ export interface Strings {
   err_bad_pw: string;
   err_offline: string;
   err_server: string;
+  err_rate_limited: string;
   boardGlobal: string;
   boardGuestNote: string;
   authOnline: string;
@@ -281,9 +333,55 @@ export interface Strings {
   outB_bountyD: string;
   outB_reach: string;
   outB_reachD: string;
+  keepSword: string;
+  twinPick: string;
+  nowSiphon: string;
+  nowMight: string;
+  nowCrit: string;
+  nowArmor: string;
+  nowHp: string;
+  nowBounty: string;
+  nowThorns: string;
+  nowChain: string;
+  godImmune: string;
+  godTransform: string;
+  godRage: string;
+  godVulnerable: string;
+  arenaIntro: string;
+  arenaCleared: string;
+  godName_stormfather: string;
+  godName_skyhunter: string;
+  godName_aegis: string;
+  godName_gorgon: string;
+  godName_typhon: string;
+  outlandsVictoryTitle: string;
+  outlandsVictorySub: string;
+  victoryGems: string;
+  victoryCoins: string;
+  victoryBoxBtn: string;
+  victoryBoxReveal: string;
+  victoryBoxEmpty: string;
+  victoryContinue: string;
+  nowAtkSpd: string;
+  nowRift: string;
+  nowThrow: string;
+  nowSwift: string;
+  nowReach: string;
+  nowTwin: string;
+  nowStacks: string;
   portalOpen: string;
+  stunBreak: string;
+  stunImmune: string;
+  supplyFull: string;
+  stormGodMax: string;
+  stormLvl: string;
+  stormGod: string;
   portalGuard: string;
   guardianNag: string;
+  portalStartHint: string;
+  portalEnterHint: string;
+  tpReady: string;
+  tpEnter: string;
   miniBoss: string;
   mapLabel: string;
   wordSolved: string;
@@ -354,6 +452,10 @@ export interface Strings {
   ch_gems5: string;
   ch_score30k: string;
   ch_play3modes: string;
+  ch_hallsBoss1: string;
+  ch_hallsBoss3: string;
+  ch_outlandsGuardian: string;
+  ch_outlandsMinute6: string;
   modeRush: string;
   rushStrategy: string;
   rushBladeLabel: string;
@@ -411,6 +513,57 @@ export const STR: Record<Lang, Strings> = {
     soundOn: 'On',
     soundOff: 'Off',
     mainMenu: 'Main Menu',
+    pauseSettings: 'Settings',
+    settingsTitle: 'SETTINGS',
+    setUiSize: 'UI Size',
+    setCamSmooth: 'Camera Smoothness',
+    setMasterVol: 'Master Volume',
+    setMusicVol: 'Music Volume',
+    setSfxVol: 'SFX Volume',
+    setAudioExp: 'Experimental Audio',
+    setMusicStyle: 'Music Style',
+    styleHipHop: 'Ivory Pulse',
+    styleJazz: 'Velvet Noir',
+    styleMetal: 'Iron Tempest',
+    stylePhonk: 'Neon Drift',
+    tpBar: 'TELEPORT',
+    setShake: 'Screen Shake',
+    setReduceMotion: 'Reduce motion',
+    setFx: 'Reduce particles',
+  setGfx: 'Graphics',
+  gfxTitle: 'GRAPHICS',
+  gfxPreset: 'Preset',
+  gfxSmooth: 'Smooth',
+  gfxBalanced: 'Balanced',
+  gfxCrispy: 'Crispy',
+  gfxGlow: 'Glow effects',
+  gfxFlash: 'Hit flashes',
+  gfxHint: 'Smooth caps FX for the highest framerate — even on phones. Balanced keeps glows and drops flashes. Crispy is the full look.',
+    setMinimap: 'Minimap',
+    setAdvAudio: 'Advanced Audio',
+    advAudioTitle: 'ADVANCED AUDIO',
+    advAudioBack: 'Back',
+    advAudioHint: 'Available when Experimental Audio is on',
+    cueMusic: 'Background music',
+    cueThrow: 'Sword throw',
+    cueSlash: 'Slash',
+    cueReturn: 'Sword return',
+    cueHit: 'Enemy hit',
+    cueKill: 'Enemy kill',
+    cueTeleport: 'Teleport',
+    cueScore: 'Score & pickups',
+    cueCombo: 'Combo',
+    cueChest: 'Chest & banners',
+    cueBoss: 'Boss & mini boss',
+    cuePortal: 'Portal & victory',
+    cueWave: 'Wave horn',
+    cueHurt: 'Player hurt',
+    cueHeal: 'Heal & blessings',
+    cueCharge: 'Overcharge',
+    cueUi: 'UI clicks',
+    cueDeath: 'Game over',
+    setReset: 'Reset Defaults',
+    setClose: 'Close',
     youFell: 'YOU FELL',
     newRecord: 'NEW RECORD',
     finalScore: 'FINAL SCORE',
@@ -659,6 +812,7 @@ export const STR: Record<Lang, Strings> = {
     err_bad_pw: 'Incorrect password.',
     err_offline: 'Could not reach the server — check your internet connection and try again.',
     err_server: 'Server error — please try again in a moment.',
+    err_rate_limited: 'Too many attempts — wait a minute and try again.',
     boardGlobal: 'CHAMPIONS',
     boardGuestNote: 'SIGN IN TO SAVE YOUR SCORE',
     authOnline: 'ONLINE — you compete against every player worldwide',
@@ -670,7 +824,7 @@ export const STR: Record<Lang, Strings> = {
       'Straight-up endless boss duels — no minions, no waves. Every fight rolls one of the 50 mechanics at random, the chassis rotates, and each win adds +10% HP to the next boss.',
     modeOutlands: 'OUTLANDS',
     outlandsStrategy:
-      'A vast open world of escalating hordes. Slash minions for credits, crack chests for blessings and blades, and survive the minute-by-minute ramp — a Colossus arrives at 5:00, a Sovereign at 10:00.',
+      'A vast open world of escalating hordes. Slash minions for credits, crack chests for blessings and blades. The exit portal waits from the first second behind a kill bar — fill it and the way out opens. Mini bosses arrive every minute; the ramp never stops.',
     outlandsSurvive: 'SURVIVE THE OUTLANDS',
     outlandsHour: 'HOUR {m}',
     creditsLabel: 'CREDITS',
@@ -678,44 +832,90 @@ export const STR: Record<Lang, Strings> = {
     pickSword: 'CHOOSE A BLADE',
     creditsNeed: 'NEED {n} CREDITS',
     outB_atkSpd: 'Frenzy',
-    outB_atkSpdD: 'Attack speed +15%',
+    outB_atkSpdD: 'Faster attacks',
     outB_twin: 'Twin Edge',
-    outB_twinD: 'Throw one extra sword',
+    outB_twinD: '+1 sword per stack',
     outB_venom: 'Venom Gland',
-    outB_venomD: 'Every hit poisons',
+    outB_venomD: 'Hits poison',
     outB_siphon: 'Siphon',
-    outB_siphonD: 'Steal life on every hit',
+    outB_siphonD: 'Heal on every hit. The stronger your sword, the more it returns.',
     outB_rift: 'Rift Step',
-    outB_riftD: 'Blink recharges 25% faster',
+    outB_riftD: 'Blink recharges faster',
     outB_swiftness: 'Fleet Foot',
-    outB_swiftnessD: 'Move speed +8%',
+    outB_swiftnessD: 'Move faster',
     outB_might: 'Might',
-    outB_mightD: 'Damage +15%',
+    outB_mightD: 'Bigger sword hits',
     outB_fortitude: 'Fortitude',
     outB_fortitudeD: '+25 max health',
     outB_aura: 'Storm Aura',
-    outB_auraD: 'Electric pulse burns nearby foes',
+    outB_auraD: 'Pulse burns nearby foes',
     outB_flameGround: 'Flame Ground',
     outB_flameGroundD: 'Scorch the earth you cross',
     outB_armor: 'Plating',
-    outB_armorD: 'Take 8% less damage',
+    outB_armorD: 'Take less damage',
     outB_throwSpeed: 'Quickthrow',
-    outB_throwSpeedD: 'Blade flies 12% faster',
+    outB_throwSpeedD: 'Blade flies faster',
     outB_returnThrow: 'Return and Throw',
-    outB_returnThrowD: 'Snaps back 20% faster, throws 6% faster',
+    outB_returnThrowD: 'Faster return & throw',
     outB_thorns: 'Thorns',
     outB_thornsD: 'Attackers take damage back',
     outB_crit: 'Thunder Crit',
-    outB_critD: '7% chance to deal double damage',
+    outB_critD: 'Chance to double damage',
     outB_chain: 'Arc',
-    outB_chainD: 'Hits chain lightning to a nearby foe',
+    outB_chainD: 'Hits chain to foes',
     outB_bounty: 'Prospect',
-    outB_bountyD: 'Credits per kill +25%',
+    outB_bountyD: 'More kill credits',
     outB_reach: 'Storm Reach',
-    outB_reachD: 'Blade reaches 8% farther',
+    outB_reachD: 'Longer blade reach',
+    keepSword: 'Keep current sword',
+    twinPick: 'This pick: +{g} extra swords',
+    nowSiphon: 'Life steal: {v}% ({n}/{c} stacks)',
+    nowMight: 'Damage: +{v}% ({n}/{c})',
+    nowCrit: 'Crit chance: +{v}% ({n}/{c})',
+    nowArmor: 'Damage reduction: {v}% ({n}/{c})',
+    nowHp: 'Max health: +{v} ({n}/{c})',
+    nowBounty: 'Kill credits: +{v}% ({n}/{c})',
+    nowThorns: 'Thorns damage: +{v}% ({n}/{c})',
+    nowChain: 'Chain lightning: +{v}% ({n}/{c})',
+    godImmune: 'IMMUNE',
+    godTransform: 'THE GOD TRANSFORMS',
+    godRage: 'RAGE — NO DAMAGE LANDED',
+    godVulnerable: 'VULNERABLE',
+    arenaIntro: 'THE CLOUD ARENA — {name} AWAITS',
+    arenaCleared: 'GOD FALLEN — THE ARENA YIELDS',
+    godName_stormfather: 'Stormfather',
+    godName_skyhunter: 'Sky Hunter',
+    godName_aegis: 'Aegis Templar',
+    godName_gorgon: 'Gorgon Spark',
+    godName_typhon: 'Typhon the Wrathful',
+    outlandsVictoryTitle: 'STORM GOD ASCENDANT',
+    outlandsVictorySub: 'The Outlands are conquered — the sky kneels.',
+    victoryGems: '+{n} gems',
+    victoryCoins: '+{n} coins',
+    victoryBoxBtn: 'OPEN THE ASCENSION BOX',
+    victoryBoxReveal: '{item} — yours!',
+    victoryBoxEmpty: 'Every item already yours — +{n} gems',
+    victoryContinue: 'RETURN TO THE STORM',
+    nowAtkSpd: 'Attack interval: \u2212{v}% ({n}/{c})',
+    nowRift: 'Blink recharge: \u2212{v}% ({n}/{c})',
+    nowThrow: 'Blade speed: +{v}% ({n}/{c})',
+    nowSwift: 'Move speed: +{v}% ({n}/{c})',
+    nowReach: 'Throw reach: +{v}% ({n}/{c})',
+    nowTwin: 'Extra swords per throw: +{v} ({n}/{c})',
+    nowStacks: 'Stacks: {n}/{c}',
     portalOpen: 'PORTAL OPEN!',
+    stunBreak: 'STUN BREAK!',
+    stunImmune: 'IMMUNE',
+    supplyFull: 'ALL BLESSINGS MAXED — SUPPLY CACHE!',
+    stormGodMax: 'STORM GOD — TOTAL MADNESS',
+    stormLvl: 'STORM {n}',
+    stormGod: 'STORM GOD',
     portalGuard: 'PORTAL GUARDED!',
     guardianNag: 'DEFEAT THE GUARDIAN!',
+    portalStartHint: 'PRESS E — START THE GUARDIAN',
+    portalEnterHint: 'PRESS E — ENTER THE PORTAL',
+    tpReady: 'READY',
+    tpEnter: 'ENTER',
     miniBoss: 'MINI BOSS',
     mapLabel: 'MAP {n}',
     wordStrategy:
@@ -790,6 +990,10 @@ export const STR: Record<Lang, Strings> = {
     ch_gems5: 'Collect 5 gems from the arena',
     ch_score30k: 'Score 30,000 in any mode',
     ch_play3modes: 'Play 3 different game modes',
+    ch_hallsBoss1: 'Defeat a boss in Halls of Bosses',
+    ch_hallsBoss3: 'Defeat 3 bosses in Halls of Bosses',
+    ch_outlandsGuardian: 'Slay the Outlands guardian',
+    ch_outlandsMinute6: 'Survive 6 minutes in the Outlands',
     modeRush: 'BLADE RUSH',
     rushStrategy:
       'Obstacles can be DESTROYED! Hurl your blade to shatter them, then blink through the wreckage. Blades drop into the lane — grab them to swap. LONG REACH = huge obstacle damage but slow recovery. SHORT REACH = weak hits but lightning-fast blink for dodging.',
@@ -846,6 +1050,57 @@ export const STR: Record<Lang, Strings> = {
     soundOn: 'روشن',
     soundOff: 'خاموش',
     mainMenu: 'منوی اصلی',
+    pauseSettings: 'تنظیمات',
+    settingsTitle: 'تنظیمات',
+    setUiSize: 'اندازه رابط',
+    setCamSmooth: 'نرمی دوربین',
+    setMasterVol: 'صدای اصلی',
+    setMusicVol: 'موسیقی',
+    setSfxVol: 'صدای افکت',
+    setAudioExp: 'صدای آزمایشی',
+    setMusicStyle: 'سبک موسیقی',
+    styleHipHop: 'آیوری پالس',
+    styleJazz: 'ولوت نوآر',
+    styleMetal: 'آیرون تمپست',
+    stylePhonk: 'نئون دریفت',
+    tpBar: 'جهش',
+    setShake: 'لرزش صفحه',
+    setReduceMotion: 'کاهش حرکت',
+    setFx: 'کاهش ذرات',
+  setGfx: 'گرافیک',
+  gfxTitle: 'گرافیک',
+  gfxPreset: 'پیش‌تنظیم',
+  gfxSmooth: 'روان',
+  gfxBalanced: 'متعادل',
+  gfxCrispy: 'واضح',
+  gfxGlow: 'جلوه‌های درخشان',
+  gfxFlash: 'فلش برخورد',
+  gfxHint: 'حالت «روان» برای بالاترین نرخ فریم — حتی روی موبایل. «متعادل» درخشش را نگه می‌دارد و فلش‌ها را کم می‌کند. «واضح» همان نمای کامل است.',
+    setMinimap: 'نقشه کوچک',
+    setAdvAudio: 'صدای پیشرفته',
+    advAudioTitle: 'صدای پیشرفته',
+    advAudioBack: 'بازگشت',
+    advAudioHint: 'وقتی صدای آزمایشی روشن است در دسترس است',
+    cueMusic: 'موسیقی پس‌زمینه',
+    cueThrow: 'پرتاب شمشیر',
+    cueSlash: 'برش',
+    cueReturn: 'بازگشت شمشیر',
+    cueHit: 'برخورد دشمن',
+    cueKill: 'کشتن دشمن',
+    cueTeleport: 'جهش',
+    cueScore: 'امتیاز و جمع‌آوری',
+    cueCombo: 'کمبو',
+    cueChest: 'صندوق و اعلان‌ها',
+    cueBoss: 'باس و باس کوچک',
+    cuePortal: 'درگاه و پیروزی',
+    cueWave: 'شاخ موج',
+    cueHurt: 'آسیب بازیکن',
+    cueHeal: 'درمان و برکت',
+    cueCharge: 'شارژ اضافه',
+    cueUi: 'کلیک رابط',
+    cueDeath: 'پایان بازی',
+    setReset: 'بازنشانی پیش‌فرض',
+    setClose: 'بستن',
     youFell: 'سقوط کردی',
     newRecord: 'رکورد جدید',
     finalScore: 'امتیاز نهایی',
@@ -1094,6 +1349,7 @@ export const STR: Record<Lang, Strings> = {
     err_bad_pw: 'رمز عبور اشتباه است.',
     err_offline: 'اتصال به سرور برقرار نشد — اینترنت خود را بررسی کن و دوباره تلاش کن.',
     err_server: 'خطای سرور — لطفاً کمی بعد دوباره تلاش کن.',
+    err_rate_limited: 'تعداد تلاش‌ها زیاد شد — یک دقیقه صبر کن و دوباره امتحان کن.',
     boardGlobal: 'قهرمانان',
     boardGuestNote: 'برای ثبت امتیاز وارد شو',
     authOnline: 'آنلاین — با همه بازیکنان جهان رقابت می‌کنی',
@@ -1105,7 +1361,7 @@ export const STR: Record<Lang, Strings> = {
       'نبرد بی‌پایان و مستقیم با غول‌ها — بدون سرباز، بدون موج. هر نبرد یکی از ۵۰ مکانیک را به‌صورت تصادفی انتخاب می‌کند، بدنه عوض می‌شود و هر پیروزی ۱۰٪ HP به غول بعدی اضافه می‌کند.',
     modeOutlands: 'سرزمین‌های دور',
     outlandsStrategy:
-      'جهانی باز و پهناور با امواج رو به رشد. سربازان را بکش تا سکه جمع کنی، صندوق‌ها را باز کن تا نعمت و شمشیر بگیری و هر دقیقه سخت‌تر زنده بمان — در دقیقه ۵ غول کولوسوس و در دقیقه ۱۰ سلطان می‌آید.',
+      'جهانی باز و پهناور با امواج رو به رشد. سربازان را بکش تا سکه جمع کنی، صندوق‌ها را باز کن تا نعمت و شمشیر بگیری. درگاه خروج از همان ثانیه اول پشت یک نوار کشتار بسته است — پرش کن تا راه باز شود. هر دقیقه نیمه‌غول می‌آید؛ شیب هرگز متوقف نمی‌شود.',
     outlandsSurvive: 'زنده بمان!',
     outlandsHour: 'ساعت {m}',
     creditsLabel: 'سکه',
@@ -1113,44 +1369,90 @@ export const STR: Record<Lang, Strings> = {
     pickSword: 'یک شمشیر برگزین',
     creditsNeed: '{n} سکه لازم است',
     outB_atkSpd: 'خشم',
-    outB_atkSpdD: 'سرعت حمله ۱۵٪+',
+    outB_atkSpdD: 'حمله سریع‌تر',
     outB_twin: 'شمشیر دوم',
-    outB_twinD: 'یک شمشیر اضافه پرتاب می‌شود',
+    outB_twinD: '+۱ شمشیر',
     outB_venom: 'غده سمی',
-    outB_venomD: 'هر ضربه دشمن را مسموم می‌کند',
+    outB_venomD: 'ضربه‌ها سمی‌اند',
     outB_siphon: 'مکش جان',
-    outB_siphonD: 'در هر ضربه جان می‌دزدی',
+    outB_siphonD: 'با هر ضربه جان می‌گیری',
     outB_rift: 'گام شکاف',
-    outB_riftD: 'آماده‌شدن جهش ۲۵٪ سریع‌تر',
+    outB_riftD: 'جهش زودتر آماده می‌شود',
     outB_swiftness: 'پای سبک',
-    outB_swiftnessD: 'سرعت حرکت ۸٪+',
+    outB_swiftnessD: 'حرکت سریع‌تر',
     outB_might: 'قدرت',
-    outB_mightD: 'قدرت ضربه ۱۵٪+',
+    outB_mightD: 'ضربه‌های قوی‌تر',
     outB_fortitude: 'استقامت',
-    outB_fortitudeD: '۲۵+ سقف سلامتی',
+    outB_fortitudeD: '۲۵+ سلامتی',
     outB_aura: 'طوفانگرد',
-    outB_auraD: 'ضربه الکتریکی به دشمنان نزدیک',
+    outB_auraD: 'ضربه الکتریکی به نزدیکان',
     outB_flameGround: 'زمین مشتعل',
     outB_flameGroundD: 'زمین زیر پایت را می‌سوزاند',
     outB_armor: 'زره',
-    outB_armorD: '۸٪ آسیب کمتری ببین',
+    outB_armorD: 'آسیب کمتر',
     outB_throwSpeed: 'پرتاب سریع',
-    outB_throwSpeedD: 'تیغه ۱۲٪ سریع‌تر پرواز می‌کند',
+    outB_throwSpeedD: 'پرتاب سریع‌تر',
     outB_returnThrow: 'بازگشت و پرتاب',
-    outB_returnThrowD: '۲۰٪ سریع‌تر برمی‌گردد، ۶٪ سریع‌تر پرتاب می‌شود',
+    outB_returnThrowD: 'بازگشت و پرتاب سریع‌تر',
     outB_thorns: 'خار',
     outB_thornsD: 'به مهاجمان آسیب برمی‌گرداند',
     outB_crit: 'ضربه آذرخش',
-    outB_critD: '۷٪ شانس دو برابر آسیب',
+    outB_critD: 'شانس آسیب دو برابر',
     outB_chain: 'کمانه',
-    outB_chainD: 'ضربه‌ها به دشمن نزدیک زنجیره می‌زنند',
+    outB_chainD: 'ضربه‌ها زنجیره می‌زنند',
     outB_bounty: 'کاوش',
-    outB_bountyD: 'منابع هر کشته ۲۵٪ بیشتر',
+    outB_bountyD: 'منابع بیشتر از هر کشته',
     outB_reach: 'دست طوفان',
-    outB_reachD: 'تیغه ۸٪ دورتر می‌رسد',
+    outB_reachD: 'برد بیشتر تیغه',
+    keepSword: 'شمشیر فعلی را نگه دار',
+    twinPick: 'این انتخاب: +{g} شمشیر اضافی',
+    nowSiphon: 'دزدی جان: {v}٪ ({n}/{c} انباشت)',
+    nowMight: 'قدرت: {v}٪+ ({n}/{c})',
+    nowCrit: 'شانس ضربه: {v}٪+ ({n}/{c})',
+    nowArmor: 'کاهش آسیب: {v}٪ ({n}/{c})',
+    nowHp: 'سقف سلامتی: {v}+ ({n}/{c})',
+    nowBounty: 'درود کشتن: {v}٪+ ({n}/{c})',
+    nowThorns: 'آسیب خاردار: {v}٪+ ({n}/{c})',
+    nowChain: 'رعد زنجیره‌ای: {v}٪+ ({n}/{c})',
+    godImmune: 'نامیرا',
+    godTransform: 'خدای دگرگون شد',
+    godRage: 'خشم — آسیبی وارد نمی‌شود',
+    godVulnerable: 'آسیب‌پذیر',
+    arenaIntro: 'صحنه ابرها — {name} در انتظار است',
+    arenaCleared: 'خدای شکست خورد — عرصه فتح شد',
+    godName_stormfather: 'پدر طوفان',
+    godName_skyhunter: 'شکارچی آسمان',
+    godName_aegis: 'پاسدار آیگیس',
+    godName_gorgon: 'گورگون برق',
+    godName_typhon: 'تیفون خشمگین',
+    outlandsVictoryTitle: 'سلطان طوفان',
+    outlandsVictorySub: 'سرزمین‌های بیرونی فتح شد — آسمان زانو زد.',
+    victoryGems: '+{n} جواهر',
+    victoryCoins: '+{n} سکه',
+    victoryBoxBtn: 'جعبه صعود را باز کن',
+    victoryBoxReveal: '{item} — از آن تو!',
+    victoryBoxEmpty: 'همه اقلام را داری — +{n} جواهر',
+    victoryContinue: 'بازگشت به طوفان',
+    nowAtkSpd: 'فاصله حمله: {v}٪− ({n}/{c})',
+    nowRift: 'شارژ چشمک: {v}٪− ({n}/{c})',
+    nowThrow: 'سرعت تیغه: {v}٪+ ({n}/{c})',
+    nowSwift: 'سرعت حرکت: {v}٪+ ({n}/{c})',
+    nowReach: 'برد پرتاب: {v}٪+ ({n}/{c})',
+    nowTwin: 'شمشیرهای اضافی: {v}+ ({n}/{c})',
+    nowStacks: 'انباشت: {n}/{c}',
     portalOpen: 'درگاه باز شد!',
+    stunBreak: 'شکست اسکان!',
+    stunImmune: 'ایمن',
+    supplyFull: 'همه برکت‌ها پر شد — صندوق تدارکات!',
+    stormGodMax: 'خدای طوفان — دیوانگی مطلق!',
+    stormLvl: 'طوفان {n}',
+    stormGod: 'خدای طوفان',
     portalGuard: 'درگاه نگهبان دارد!',
     guardianNag: 'نگهبان را شکست بده!',
+    portalStartHint: 'E را بزن — نگهبان را آغاز کن',
+    portalEnterHint: 'E را بزن — وارد درگاه شو',
+    tpReady: 'آماده',
+    tpEnter: 'ورود',
     miniBoss: 'نیمه‌غول',
     mapLabel: 'نقشه {n}',
     wordStrategy:
@@ -1225,6 +1527,10 @@ export const STR: Record<Lang, Strings> = {
     ch_gems5: '۵ جواهر از میدان جمع کن',
     ch_score30k: '۳۰٬۰۰۰ امتیاز در هر حالتی',
     ch_play3modes: '۳ حالت مختلف بازی کن',
+    ch_hallsBoss1: 'در تالار غول‌ها یک غول را شکست بده',
+    ch_hallsBoss3: 'در تالار غول‌ها ۳ غول را شکست بده',
+    ch_outlandsGuardian: 'نگهبان سرزمین‌های ویران را بکش',
+    ch_outlandsMinute6: '۶ دقیقه در سرزمین‌های ویران زنده بمان',
     modeRush: 'هجوم تیغه',
     rushStrategy:
       'موانع نابود می‌شوند! تیغه را پرتاب کن تا خردشان کنی و از میان آوار جهش بزن. شمشیرها در مسیر می‌افتند — بردار و عوض کن. برد بلند = آسیب زیاد ولی بازیابی کند. برد کوتاه = آسیب کم ولی جهش برق‌آسا برای جاخالی دادن.',

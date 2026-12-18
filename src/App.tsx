@@ -5,7 +5,7 @@ import { Input } from './game/input';
 import { music, sfx } from './game/audio';
 import { clamp, loadScores, mergeBoards, persistScores, saveScore, type HighScore } from './game/core';
 import { isTelegram, tgBackButton, tgInit, tgLoadScores, tgSaveScores, tgUserName } from './game/telegram';
-import { altGemCostOf, coinCostOf, gemPriceOf, heroById, mapById, swordById, swordPowerOf } from './game/skins';
+import { altGemCostOf, coinCostOf, gemPriceOf, heroById, mapById, swordById, swordPowerOf, HERO_SKINS, SWORD_SKINS, MAP_SKINS } from './game/skins';
 import {
   coinsForScore,
   fetchGlobalScores,
@@ -23,7 +23,17 @@ import {
   saveServerSnapshot,
   type Profile,
 } from './game/meta';
-import { ArmoryScreen, AuthScreen, ChestOverlay, DailyScreen, GameOverScreen, HudLayer, PauseScreen } from './components/Ui';
+import {
+  ArmoryScreen,
+  AuthScreen,
+  ChestOverlay,
+  DailyScreen,
+  GameOverScreen,
+  HudLayer,
+  PauseScreen,
+  SettingsScreen,
+  OutlandsVictory,
+} from './components/Ui';
 import { GuideScreen, StartScreen } from './components/Menu';
 import {
   applyRun,
@@ -51,6 +61,77 @@ import {
   submitOnlineScore,
   syncProfileUp,
 } from './game/auth';
+
+/* ── user settings: persisted, every field wired to something real ── */
+export type UserSettings = {
+  uiScale: number;      // rem scale for the whole UI (0.85 – 1.5)
+  masterVol: number;    // sfx master gain multiplier
+  musicVol: number;     // music bus gain multiplier
+  sfxVol: number;       // sound-effects bus gain multiplier
+  shake: boolean;       // engine screen shake
+  reduceMotion: boolean; // DOM animations off + thinned game FX
+  reduceFx: boolean; // quartered decorative particles (graphics option)
+  fxGlow: boolean;     // additive glow halos (projectiles, motes, boss aura)
+  fxFlash: boolean;    // enemy hit-flashes + screen hurt flash
+  gfxPreset: string;   // graphics preset: smooth | balanced | crispy | custom
+  minimap: boolean;     // outlands minimap
+  camSmooth: number;    // 0 = hard-follow camera, 1 = eased teleports
+  audioSystem: 'classic' | 'experimental'; // classic = the shipped engine (default)
+  musicStyle: 'hiphop' | 'jazz' | 'metal' | 'phonk'; // genre preference mixed over the lofi base
+  /** Advanced Audio: per-cue switches — absent cue = on (score ships off). */
+  cues?: Record<string, boolean>;
+};
+const SETTINGS_KEY = 'stormblade.settings.v1';
+const MODE_KEY = 'stormblade.mode.v1';
+const DEFAULT_SETTINGS: UserSettings = {
+  uiScale: 1,
+  masterVol: 1,
+  musicVol: 1,
+  sfxVol: 1,
+  shake: true,
+  reduceMotion: false,
+  reduceFx: false,
+  fxGlow: true,
+  fxFlash: true,
+  gfxPreset: 'crispy',
+  minimap: true,
+  camSmooth: 0.5,
+  audioSystem: 'classic',
+  musicStyle: 'hiphop',
+  cues: { score: false },
+};
+function loadSettings(): UserSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return { ...DEFAULT_SETTINGS };
+    const parsed = JSON.parse(raw) as Partial<UserSettings>;
+    return {
+      uiScale: clamp(Number(parsed.uiScale ?? 1), 0.85, 1.5),
+      masterVol: clamp(Number(parsed.masterVol ?? 1), 0, 1),
+      musicVol: clamp(Number(parsed.musicVol ?? 1), 0, 1),
+      sfxVol: clamp(Number(parsed.sfxVol ?? 1), 0, 1),
+      shake: parsed.shake !== false,
+      reduceMotion: parsed.reduceMotion === true,
+      reduceFx: parsed.reduceFx === true,
+      fxGlow: parsed.fxGlow !== false,
+      fxFlash: parsed.fxFlash !== false,
+      gfxPreset:
+        parsed.gfxPreset === 'smooth' || parsed.gfxPreset === 'balanced' || parsed.gfxPreset === 'custom'
+          ? parsed.gfxPreset
+          : 'crispy',
+      minimap: parsed.minimap !== false,
+      camSmooth: clamp(Number(parsed.camSmooth ?? 0.5), 0, 1),
+      audioSystem: parsed.audioSystem === 'experimental' ? 'experimental' : 'classic',
+      musicStyle:
+        parsed.musicStyle === 'jazz' || parsed.musicStyle === 'metal' || parsed.musicStyle === 'phonk'
+          ? parsed.musicStyle
+          : 'hiphop',
+      cues: { score: false, ...(parsed.cues && typeof parsed.cues === 'object' ? parsed.cues : {}) },
+    };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
 
 const EMPTY_HUD: Hud = {
   mode: 'battle',
@@ -102,9 +183,13 @@ export default function App() {
   const overAtRef = useRef(0);
   const overTimerRef = useRef(0);
   const qualityRef = useRef(2);
+  const applyResizeRef = useRef<(() => void) | null>(null);
+  /** HUD push throttle: discrete changes go through instantly, smooth fields refresh at 10 Hz */
+  const hudQuickRef = useRef('');
+  const hudAtRef = useRef(0);
   const globalBoardRef = useRef<HighScore[]>([]);
   /** which mode the cached global rows belong to — rows are never mixed across modes */
-  const globalModeRef = useRef<'battle' | 'race' | 'rush' | 'word' | null>(null);
+  const globalModeRef = useRef<'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands' | null>(null);
 
   const profileRef = useRef<Profile>(loadProfile());
 
@@ -113,6 +198,18 @@ export default function App() {
   const [scores, setScores] = useState<HighScore[]>([]);
   const [result, setResult] = useState<RunResult | null>(null);
   const [muted, setMuted] = useState(false);
+  const [settings, setSettings] = useState<UserSettings>(() => {
+    const s = loadSettings();
+    // apply scale/motion synchronously so the very first paint is correct
+    document.documentElement.style.setProperty('--sb-ui-scale', String(s.uiScale));
+    document.documentElement.classList.toggle('sb-reduce', s.reduceMotion);
+    document.documentElement.classList.toggle('sb-ui-lg', s.uiScale >= 1.15);
+    return s;
+  });
+  const [showSettings, setShowSettings] = useState(false);
+  const [outlandsWin, setOutlandsWin] = useState<{ gems: number; coins: number; item: string | null } | null>(null);
+  const applyVolRef = useRef<() => void>(() => {});
+  const settingsRef = useRef<UserSettings>(settings);
   const [isTouch, setIsTouch] = useState(false);
   const [profile, setProfile] = useState<Profile>(profileRef.current);
   const [showArmory, setShowArmory] = useState(false);
@@ -123,7 +220,15 @@ export default function App() {
   const [daily, setDaily] = useState<DailyState>(() => loadDaily());
   const dailyOpenRef = useRef(false);
   const [account, setAccount] = useState<string | null>(null);
-  const [gameMode, setGameMode] = useState<'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands'>('battle');
+  const [gameMode, setGameMode] = useState<'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands'>(() => {
+    // the menu shows the selected mode's board — remember it across reloads
+    // so a reopened page lands on the same hall you were last looking at
+    try {
+      const m = localStorage.getItem(MODE_KEY);
+      if (m === 'race' || m === 'rush' || m === 'word' || m === 'halls' || m === 'outlands') return m;
+    } catch { /* private mode */ }
+    return 'battle';
+  });
   const armoryRef = useRef(false);
   const accountRef = useRef<string | null>(null);
   const authOpenRef = useRef(false);
@@ -135,6 +240,9 @@ export default function App() {
   const [netOnline, setNetOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false);
 
   if (!gameRef.current) gameRef.current = new Game();
+  // QA handle (same spirit as __sbAudio): lets the live smoke drive the sim directly
+  (window as unknown as { __sbGame?: Game; __sbInput?: Input }).__sbGame = gameRef.current;
+  (window as unknown as { __sbInput?: Input | null }).__sbInput = inputRef.current;
   if (!inputRef.current) inputRef.current = new Input();
 
   const setPhase = useCallback((p: GameState) => {
@@ -170,13 +278,6 @@ export default function App() {
 
   /** Displayed board = registered accounts + this device's runs + any global rows. */
   const refreshScores = useCallback((local: HighScore[], mode: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands' = 'battle') => {
-    // Halls of Bosses + Outlands: device-local board only. The server's MODES
-    // whitelist can't learn a new mode without touching the worker, and a
-    // coerced submit would land on the battle board — so never fetch or mix.
-    if (mode === 'halls' || mode === 'outlands') {
-      setScores(local);
-      return;
-    }
     const accounts = accountBoard(mode) as HighScore[];
     // Local board (this device's runs + on-device accounts) — always
     // available, kept completely separate from the global server board.
@@ -194,7 +295,9 @@ export default function App() {
     const haveGlobal = globalModeRef.current === mode && globalBoardRef.current.length > 0;
     setScores(haveGlobal ? globalBoardRef.current : deviceBoard);
     void fetchOnlineBoard(mode).then((rows) => {
-      if (!rows) return; // offline — keep showing the local board
+      // offline OR a server board with nothing on it yet — keep showing the
+      // local board instead of replacing it with an empty list
+      if (!rows || rows.length === 0) return;
       const online: HighScore[] = rows.map((r) => ({
         name: r.name || 'Wanderer',
         score: r.score,
@@ -360,7 +463,7 @@ export default function App() {
 
   /* ------------------------------------------------------------- boot */
   useEffect(() => {
-    setScores(loadScores());
+    setScores(loadScores(gameMode));
     // restore an existing signed-in account
     const acc = currentAccount();
     if (acc) {
@@ -374,7 +477,7 @@ export default function App() {
         accountRef.current = a.user;
         setAccount(a.display);
       }
-      refreshScores(loadScores());
+      refreshScores(loadScores(gameMode), gameMode);
     });
     const touch = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window || isTelegram();
     setIsTouch(touch);
@@ -414,7 +517,7 @@ export default function App() {
         .map((s) => ({ name: s.name || 'Wanderer', score: s.score, wave: s.wave || 1, kills: 0, date: 0 }));
       globalBoardRef.current = asScores;
       globalModeRef.current = 'battle'; // fetchGlobalScores() always pulls battle
-      refreshScores(loadScores());
+      refreshScores(loadScores(gameMode), gameMode);
     });
     // The Telegram SDK loads asynchronously so it can never block boot —
     // re-render once it arrives to apply isTelegram()-dependent UI.
@@ -427,7 +530,7 @@ export default function App() {
   const startGame = useCallback(() => {
     sfx.init();
     sfx.ui();
-    music.start();
+    music.start(gameMode);
     const g = gameRef.current!;
     window.clearTimeout(overTimerRef.current);
     inputRef.current!.clear();
@@ -448,7 +551,7 @@ export default function App() {
 
   const goMenu = useCallback(() => {
     sfx.ui();
-    music.stop();
+    music.start('menu');
     const g = gameRef.current!;
     g.reset();
     g.state = 'menu';
@@ -463,6 +566,7 @@ export default function App() {
     (m: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands') => {
       sfx.ui();
       setGameMode(m);
+      try { localStorage.setItem(MODE_KEY, m); } catch { /* private mode */ }
       gameRef.current!.mode = m;
       refreshScores(loadScores(m), m);
     },
@@ -476,13 +580,13 @@ export default function App() {
       inputRef.current!.clear();
       setPhase('paused');
       sfx.ui();
-      music.stop();
+      music.setPaused(true);
     } else if (phaseRef.current === 'paused') {
       g.state = 'playing';
       inputRef.current!.clear();
       setPhase('playing');
       sfx.ui();
-      music.start();
+      music.setPaused(false);
     }
   }, [setPhase]);
 
@@ -492,6 +596,95 @@ export default function App() {
       music.setMuted(!m);
       return !m;
     });
+  }, []);
+
+  /* settings → real effects ------------------------------------------- */
+  const applyVolumes = useCallback(() => {
+    const st = settingsRef.current;
+    sfx.setLevels(st.masterVol, st.sfxVol, muted);
+    music.setLevels(st.masterVol, st.musicVol, muted);
+  }, [muted]);
+  applyVolRef.current = applyVolumes;
+
+  useEffect(() => {
+    applyVolumes();
+  }, [applyVolumes, settings.masterVol, settings.musicVol, settings.sfxVol]);
+
+  // classic stays the default; experimental is opt-in per the settings screen
+  useEffect(() => {
+    music.setExperimental(settings.audioSystem === 'experimental');
+  }, [settings.audioSystem]);
+
+  // musical preference — hip-hop / jazz / metal over the shared lofi base
+  useEffect(() => {
+    music.setStyle(settings.musicStyle);
+    sfx.setStyle(settings.musicStyle);
+  }, [settings.musicStyle]);
+
+  // Advanced Audio cue switches — a muted cue silences both the musical sting
+  // and its classic sfx twin (score ships off, everything else on)
+  useEffect(() => {
+    const cues = settings.cues ?? { score: false };
+    const off = Object.entries(cues)
+      .filter(([, on]) => !on)
+      .map(([k]) => k);
+    sfx.setCues(off);
+    music.setCues(off);
+  }, [settings.cues]);
+
+  // the main menu carries its own theme from the moment the page wakes
+  useEffect(() => {
+    music.start('menu');
+  }, []);
+
+  useEffect(() => {
+    settingsRef.current = settings;
+    const root = document.documentElement;
+    root.style.setProperty('--sb-ui-scale', String(settings.uiScale));
+    root.classList.toggle('sb-reduce', settings.reduceMotion);
+    root.classList.toggle('sb-ui-lg', settings.uiScale >= 1.15);
+    if (gameRef.current) {
+      gameRef.current.shakeEnabled = settings.shake;
+      gameRef.current.reducedFx = settings.reduceMotion;
+      gameRef.current.lowFx = settings.reduceFx;
+      gameRef.current.glowFx = settings.fxGlow;
+      gameRef.current.flashFx = settings.fxFlash;
+      // Smooth = every pixel counts: cap the backing-store dpr (2 → 1 is a
+      // 4× fill-rate cut on phones), Balanced sits in between.
+      const gfxCap = settings.gfxPreset === 'smooth' ? 1 : settings.gfxPreset === 'balanced' ? 1.5 : 2;
+      if (qualityRef.current !== gfxCap) {
+        qualityRef.current = gfxCap;
+        applyResizeRef.current?.();
+      }
+      gameRef.current.camSmooth = settings.camSmooth;
+    }
+  }, [settings.uiScale, settings.reduceMotion, settings.reduceFx, settings.fxGlow, settings.fxFlash, settings.gfxPreset, settings.shake, settings.camSmooth]);
+
+  const updateSettings = useCallback((patch: Partial<UserSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+      } catch {
+        /* private mode — keep in-memory only */
+      }
+      document.documentElement.classList.toggle('sb-reduce', next.reduceMotion);
+      document.documentElement.style.setProperty('--sb-ui-scale', String(next.uiScale));
+      document.documentElement.classList.toggle('sb-ui-lg', next.uiScale >= 1.15);
+      return next;
+    });
+  }, []);
+
+  const resetSettings = useCallback(() => {
+    try {
+      localStorage.removeItem(SETTINGS_KEY);
+    } catch {
+      /* ignore */
+    }
+    document.documentElement.style.setProperty('--sb-ui-scale', String(DEFAULT_SETTINGS.uiScale));
+    document.documentElement.classList.toggle('sb-reduce', DEFAULT_SETTINGS.reduceMotion);
+    document.documentElement.classList.toggle('sb-ui-lg', DEFAULT_SETTINGS.uiScale >= 1.15);
+    setSettings({ ...DEFAULT_SETTINGS });
   }, []);
 
   const buySkin = useCallback(
@@ -582,14 +775,46 @@ export default function App() {
     game.speedMult = bootHero.speedMult;
 
     game.onMapChange = (ms) => renderer.setMap(ms);
-    game.onCombo = (lvl) => sfx.combo(lvl);
+    game.onCombo = (lvl) => {
+      if (!music.action('combo', lvl)) sfx.combo(lvl);
+    };
     game.onBladeChange = () => {
       /* blade visuals read straight from game.rushBlade each frame */
     };
+    // Outlands campaign conquered (map-15 god fallen) — pay out and celebrate
+    game.onOutlandsWin = () => {
+      const GEMS = 75;
+      const COINS = 3000;
+      const p = profileRef.current;
+      // the ascension box: one random unowned item from the whole collection
+      const candidates: { kind: 'hero' | 'sword' | 'map'; id: string; label: string }[] = [];
+      for (const h of HERO_SKINS) if (!p.ownedHeroes.includes(h.id)) candidates.push({ kind: 'hero', id: h.id, label: h.name });
+      for (const b of SWORD_SKINS) if (!p.ownedSwords.includes(b.id)) candidates.push({ kind: 'sword', id: b.id, label: b.name });
+      for (const m of MAP_SKINS) if (!p.ownedMaps.includes(m.id)) candidates.push({ kind: 'map', id: m.id, label: m.name });
+      const reward = candidates.length ? candidates[Math.floor(Math.random() * candidates.length)] : null;
+      updateProfile((prev) => ({
+        ...prev,
+        coins: prev.coins + COINS,
+        gems: (prev.gems || 0) + GEMS + (reward ? 0 : 250),
+        ownedHeroes: reward?.kind === 'hero' ? [...prev.ownedHeroes, reward.id] : prev.ownedHeroes,
+        ownedSwords: reward?.kind === 'sword' ? [...prev.ownedSwords, reward.id] : prev.ownedSwords,
+        ownedMaps: reward?.kind === 'map' ? [...prev.ownedMaps, reward.id] : prev.ownedMaps,
+      }));
+      setOutlandsWin({ gems: GEMS + (reward ? 0 : 250), coins: COINS, item: reward?.label ?? null });
+    };
     game.onHud = (h) => {
-      setHud(h);
       // Outlands chest blades override the equipped skin for the run only
       rendererRef.current && (rendererRef.current.swordSkin = swordById(h.bladeId ?? profileRef.current.sword));
+      // React commits at 60 Hz were the phone CPU hog: push discrete changes
+      // (hp/score/kills/chest/portal/god bar…) immediately and refresh the
+      // smooth stuff (clock, bars, minimap blips, timers) at 10 Hz.
+      const quick = `${h.mode}|${h.hp}|${h.maxHp}|${h.score}|${h.wave}|${h.kills}|${h.credits}|${h.mult}|${h.charge}|${h.overcharge}|${h.streak}|${h.gems}|${h.phase}|${h.target}|${h.typed}|${h.wordsDone}|${h.wordsFailed}|${h.sector}|${h.dodged}|${h.storm}|${h.bladeId}|${h.chest ? `c${h.chest.kind}${h.chest.tier ?? 0}` : 'c-'}|${h.portalBar ? `${h.portalBar.open ? 1 : 0}${h.portalBar.boss ? 1 : 0}${h.portalBar.started ? 1 : 0}` : 'p-'}|${h.portalPrompt ?? ''}|${h.godBar ? `${h.godBar.rage ? 1 : 0}${h.godBar.form}` : 'g-'}`;
+      const now = performance.now();
+      if (quick !== hudQuickRef.current || now - hudAtRef.current >= 100) {
+        hudQuickRef.current = quick;
+        hudAtRef.current = now;
+        setHud(h);
+      }
     };
     game.onGameOver = (score, wave, kills) => {
       overAtRef.current = performance.now();
@@ -635,6 +860,7 @@ export default function App() {
           wordsDone: game.wordsDone,
           phase: game.wordPhase,
           bossKills: game.bossKills,
+          minutes: Math.floor(game.runT / 60),
         });
         saveDaily(next);
         return next;
@@ -646,9 +872,9 @@ export default function App() {
 
       // push to the shared online board so every player competes together —
       // the unique runId lets the offline queue replay it without duplicates.
-      // Halls of Bosses + Outlands stay off the server boards (worker MODES
-      // whitelist would coerce them onto the battle board — see refreshScores).
-      if (mode !== 'halls' && mode !== 'outlands') {
+      // Halls of Bosses + Outlands submit too: the worker MODES whitelist
+      // now carries both, so they land on their own boards (never battle).
+      {
         const runId = newRunId();
         void submitOnlineScore(
           mode,
@@ -687,6 +913,7 @@ export default function App() {
       input.resize(cssW, cssH, scale);
     };
     applyResize();
+    applyResizeRef.current = applyResize;
 
     const ro = new ResizeObserver(() => applyResize());
     ro.observe(wrap);
@@ -707,6 +934,7 @@ export default function App() {
     let raf = 0;
     let slow = 0;
     let downgraded = false;
+    let lastPaintedPhase = phaseRef.current;
 
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
@@ -727,6 +955,8 @@ export default function App() {
 
       input.sample();
       const phase = phaseRef.current;
+      let stepped = false;
+      let dirty = false;
 
       if (phase === 'playing' && game.state === 'playing') {
         if (game.hitStop > 0) {
@@ -736,12 +966,15 @@ export default function App() {
           // can't double-fire blink on successive frames
           const pri = input.consumePrimary();
           const sec = input.consumeSecondary();
-          if (pri) game.blink();
-          if (sec) game.slash();
+          if (pri) { game.blink(); dirty = true; }
+          if (sec) { game.slash(); dirty = true; }
+          if (input.consumePortal()) { game.tryPortalInteract(); dirty = true; }
+          input.setPortalVisible(!!game.portalPrompt);
           acc += dt * game.timeScale;
           let iter = 0;
           while (acc >= STEP && iter < 5) {
             game.update(STEP, input);
+            stepped = true;
             acc -= STEP;
             iter++;
             if (game.hitStop > 0) break;
@@ -765,15 +998,24 @@ export default function App() {
         }
       }
 
-      // keep the lo-fi track scheduled + reactive to tension
+      // keep the adaptive score scheduled + reactive to combat state
       music.update();
       if (phaseRef.current === 'playing') {
         const tension =
           game.mode === 'race' ? game.raceRamp() : clamp((game.wave - 1) / 20 + (game.hp <= 2 ? 0.3 : 0), 0, 1);
         music.setIntensity(tension);
+        music.setDanger(game.hp <= 2);
       }
 
-      renderer.draw(game, input, phaseRef.current === 'playing' ? 1 : 0);
+      // paint only when the world changed: the menu canvas is hidden (and
+      // never needs paint), and on 120 Hz screens the sim still steps at
+      // 60 Hz — skipping the unchanged half frames halves render cost.
+      const phaseNow = phaseRef.current;
+      const phaseChanged = phaseNow !== lastPaintedPhase;
+      lastPaintedPhase = phaseNow;
+      if (phaseNow !== 'menu' && (phaseNow !== 'playing' || stepped || dirty || phaseChanged)) {
+        renderer.draw(game, input, phaseNow === 'playing' ? 1 : 0);
+      }
     };
     raf = requestAnimationFrame(frame);
 
@@ -829,6 +1071,10 @@ export default function App() {
         }
       }
       if (k === 'm') toggleMute();
+      if (k === 'e' && phaseRef.current === 'playing') {
+        e.preventDefault();
+        gameRef.current?.tryPortalInteract();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -867,6 +1113,7 @@ export default function App() {
             onPause={togglePause}
             muted={muted}
             onMute={toggleMute}
+            showMinimap={settings.minimap}
           />
         )}
 
@@ -883,6 +1130,7 @@ export default function App() {
             onMute={toggleMute}
             lang={lang}
             onLang={toggleLang}
+            onSettings={() => setShowSettings(true)}
           />
         )}
 
@@ -907,6 +1155,8 @@ export default function App() {
                 setPhase('playing');
                 setResult(null);
                 music.start();
+    // lofi ramps to a fixed level on start — re-apply the user's music volume after it settles
+    window.setTimeout(() => applyVolRef.current(), 1800);
               }
             }}
             reviveCost={gameRef.current?.reviveCost() ?? 0}
@@ -963,6 +1213,8 @@ export default function App() {
           onName={(n) => updateProfile((p) => ({ ...p, name: n }))}
           lang={lang}
           onLang={toggleLang}
+          onSettings={() => setShowSettings(true)}
+          reduceMotion={settings.reduceMotion}
           account={account}
           onAuth={openAuth}
           onLogout={doLogout}
@@ -1035,6 +1287,29 @@ export default function App() {
             </div>
           )}
         </>
+      )}
+
+      {/* Outlands victory — the campaign's final reward screen */}
+      {outlandsWin && (
+        <OutlandsVictory
+          win={outlandsWin}
+          lang={lang}
+          onContinue={() => {
+            setOutlandsWin(null);
+            goMenu();
+          }}
+        />
+      )}
+
+      {/* Settings — reachable from the menu gear and the pause menu */}
+      {showSettings && (
+        <SettingsScreen
+          settings={settings}
+          onChange={updateSettings}
+          onReset={resetSettings}
+          onClose={() => setShowSettings(false)}
+          lang={lang}
+        />
       )}
     </div>
   );

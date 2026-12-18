@@ -8,7 +8,7 @@
  *   - dist/      served at http://localhost:8080/StormBlade/  (GitHub Pages style)
  *   - dist-app/  served at http://localhost:8080/app/         (packaged-app style)
  *   - a mock of the Cloudflare leaderboard worker on HTTPS :8443, reached
- *     through --host-resolver-rules mapping of the baked-in workers.dev URL
+ *     through --host-resolver-rules mapping of the baked-in API hostname
  *
  * "Losing the internet" = CDP offline emulation (flips navigator.onLine and
  * fires online/offline events) + both servers actually stopped.
@@ -18,6 +18,7 @@ import sparticuz from '@sparticuz/chromium';
 import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import https from 'node:https';
 import {
   startStatic,
   stopStatic,
@@ -26,7 +27,37 @@ import {
   setApiMode,
   apiDebug,
   API_HOST,
+  API_PORT,
 } from './server.mjs';
+
+/** Talk to the mock leaderboard API directly (the host the game itself uses). */
+function apiCall(path, body) {
+  return new Promise((resolve) => {
+    const data = body ? JSON.stringify(body) : null;
+    const req = https.request(
+      {
+        host: '127.0.0.1',
+        port: API_PORT,
+        path,
+        method: body ? 'POST' : 'GET',
+        rejectUnauthorized: false,
+        headers: data ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } : {},
+      },
+      (r) => {
+        let d = '';
+        r.on('data', (c) => (d += c));
+        r.on('end', () => {
+          let j = null;
+          try { j = JSON.parse(d); } catch { /* raw stays below */ }
+          resolve({ status: r.statusCode, body: j, raw: d });
+        });
+      },
+    );
+    req.on('error', (e) => resolve({ status: 0, body: null, raw: String(e) }));
+    if (data) req.write(data);
+    req.end();
+  });
+}
 
 const BASE = 'http://localhost:8080';
 const GAME = `${BASE}/StormBlade/`;
@@ -547,6 +578,29 @@ async function main() {
       .catch(() => {});
     check('E20 server board returns after reconnect', await page.locator('text=SERVERPROBE').first().isVisible().catch(() => false));
 
+    // E21–E26: Halls of Bosses + Outlands leaderboards on the server (the
+    // worker's MODES whitelist must carry both — never coerce to battle),
+    // token security on the new modes, and the device tag on the top-3 podium.
+    const e2Token = await page.evaluate(() => localStorage.getItem('stormblade.token.v1'));
+    const halls0 = await apiCall('/board?mode=halls');
+    check('E21 halls board endpoint answers (worker parity)', halls0.status === 200 && Array.isArray(halls0.body), `status=${halls0.status}`);
+    const battleBefore = JSON.stringify((await apiCall('/board?mode=battle')).body);
+    const subHalls = await apiCall('/submit', {
+      user: 'e2ecapt', token: e2Token, mode: 'halls', score: 4242, wave: 3, kills: 5, blade: 'plasma', platform: 'android',
+    });
+    check('E22 signed-in halls run accepted by the server', subHalls.status === 200 && subHalls.body?.ok === true, JSON.stringify(subHalls.body));
+    const hallsRows = (await apiCall('/board?mode=halls')).body || [];
+    const mine = hallsRows.find((r) => r.name === 'e2ecapt');
+    check('E23 halls board holds the run (not coerced onto battle)', !!mine && mine.score === 4242 && mine.platform === 'android', JSON.stringify(mine));
+    const battleAfter = JSON.stringify((await apiCall('/board?mode=battle')).body);
+    check('E24 battle board untouched by the halls submit', battleBefore === battleAfter, `same=${battleBefore === battleAfter}`);
+    const forged = await apiCall('/submit', { user: 'e2ecapt', token: 'forged-token', mode: 'halls', score: 999999, platform: 'pc' });
+    check('E25 halls submit with a forged token is rejected', forged.status === 200 && forged.body?.error === 'bad_token', JSON.stringify(forged.body));
+    await page.locator('button:has-text("HALLS OF BOSSES")').first().click().catch(() => {});
+    await page.locator('[aria-label="podium"]', { hasText: 'e2ecapt' }).waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+    const podDevice = await page.locator('[aria-label="podium"] [title="Android"]').first().isVisible().catch(() => false);
+    check('E26 top-3 podium shows the device tag (PC/phone)', podDevice);
+
     /* ============================================================ F */
     console.log('\n── Phase F: deploy a newer build → existing installation updates ──');
     const origHtml = readFileSync('index.html', 'utf8');
@@ -724,6 +778,67 @@ async function main() {
     await sleep(300);
     check('H4 toggling back to English works', (await pageH.locator('div[dir="rtl"]').count()) === 0);
     await ctxH.close();
+
+    /* ============================================================ I */
+    console.log('\n── Phase I: Advanced Audio settings ──');
+    const ctxI = await browser.newContext();
+    const pageI = await ctxI.newPage();
+    track(pageI, 'I');
+    await pageI.goto(GAME, { waitUntil: 'load' });
+    await waitMenu(pageI);
+    await pageI.locator('button[aria-label="settings"]').first().click();
+    await sleep(400);
+    const advBtn = pageI.locator('button[aria-label="Advanced Audio"]').first();
+    const expSwitch = pageI.locator('button[aria-label="Experimental Audio"]').first();
+    check('I1 Advanced Audio is disabled until experimental audio is selected', await advBtn.isDisabled().catch(() => true));
+    check('I2 experimental audio starts off', (await expSwitch.getAttribute('aria-checked')) === 'false');
+    await expSwitch.click();
+    await sleep(250);
+    check('I3 Advanced Audio enables once experimental is on', !(await advBtn.isDisabled()));
+    await advBtn.click();
+    await sleep(350);
+    const cueCount = await pageI.locator('.sb2-set-row [role="switch"]').count();
+    check('I4 cue panel lists every audio cue (18)', cueCount === 18, `got ${cueCount}`);
+    check('I5 Score cue ships OFF', (await pageI.locator('button[aria-label="Score & pickups"]').first().getAttribute('aria-checked')) === 'false');
+    check('I6 Enemy hit cue ships ON', (await pageI.locator('button[aria-label="Enemy hit"]').first().getAttribute('aria-checked')) === 'true');
+    check('I7 Background music cue ships ON', (await pageI.locator('button[aria-label="Background music"]').first().getAttribute('aria-checked')) === 'true');
+    await pageI.locator('button[aria-label="Score & pickups"]').first().click();
+    await sleep(250);
+    check('I8 clicking the Score switch turns it ON', (await pageI.locator('button[aria-label="Score & pickups"]').first().getAttribute('aria-checked')) === 'true');
+    // persistence: reload → settings come back exactly as left
+    await pageI.reload({ waitUntil: 'load' });
+    await waitMenu(pageI);
+    await pageI.locator('button[aria-label="settings"]').first().click();
+    await sleep(400);
+    check('I9 experimental choice persists across reload', (await pageI.locator('button[aria-label="Experimental Audio"]').first().getAttribute('aria-checked')) === 'true');
+    await pageI.locator('button[aria-label="Advanced Audio"]').first().click();
+    await sleep(350);
+    check('I10 Score cue toggle persists across reload', (await pageI.locator('button[aria-label="Score & pickups"]').first().getAttribute('aria-checked')) === 'true');
+    await pageI.locator('button[aria-label="settings-back"]').click();
+    await sleep(250);
+    check('I11 Back returns to the main settings panel', await pageI.locator('button[aria-label="Experimental Audio"]').first().isVisible());
+
+    /* ---- I12–I15: the Graphics panel — presets, wired toggles, persistence ---- */
+    await pageI.locator('button[aria-label="Graphics"]').click();
+    await sleep(350);
+    check('I12 Graphics panel opens with presets', await pageI.locator('button:has-text("Smooth")').first().isVisible());
+    check('I12 Graphics panel lists Glow effects', await pageI.locator('.sb2-set-row:has-text("Glow effects")').first().isVisible());
+    await pageI.locator('button:has-text("Smooth")').first().click();
+    await sleep(300);
+    check('I13 Smooth preset engages Reduce particles', (await pageI.locator('button[aria-label="Reduce particles"]').first().getAttribute('aria-checked')) === 'true');
+    await pageI.reload({ waitUntil: 'load' });
+    await waitMenu(pageI);
+    await pageI.locator('button[aria-label="settings"]').first().click();
+    await sleep(400);
+    await pageI.locator('button[aria-label="Graphics"]').click();
+    await sleep(350);
+    check('I14 graphics preset + toggle persist across reload', (await pageI.locator('button[aria-label="Reduce particles"]').first().getAttribute('aria-checked')) === 'true');
+    check('I14 Smooth stays pressed after reload', (await pageI.locator('button[aria-pressed="true"]').first().getAttribute('aria-pressed')) === 'true');
+    await pageI.locator('button:has-text("Balanced")').first().click();
+    await sleep(300);
+    check('I15 Balanced disables hit flashes', (await pageI.locator('button[aria-label="Hit flashes"]').first().getAttribute('aria-checked')) === 'false');
+    check('I15 Balanced keeps glow', (await pageI.locator('button[aria-label="Glow effects"]').first().getAttribute('aria-checked')) === 'true');
+    await ctxI.close();
 
     /* ============================================================ Z */
     console.log('\n── Phase Z: global error audit ──');

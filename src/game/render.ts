@@ -1,6 +1,6 @@
 import { clamp, lerp, TAU } from './core';
 import { drawShuriken } from './axe-path';
-import { isBoss, type Enemy, type Game, type PropKind } from './engine';
+import { isBoss, isElite, type Enemy, type Game, type PropKind } from './engine';
 import type { Input } from './input';
 import { STR, type Lang } from './i18n';
 import { HERO_SKINS, MAP_SKINS, rushBladeById, SWORD_SKINS, type HeroSkin, type MapSkin, type SwordSkin } from './skins';
@@ -71,6 +71,71 @@ export class Renderer {
     return c;
   }
 
+  private _fire: HTMLCanvasElement | null = null;
+  /** Cached amber→ember radial sprite (lava pools + danger-zone fields). */
+  private fireSprite(): HTMLCanvasElement {
+    if (!this._fire) {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const g = c.getContext('2d')!;
+      const fg = g.createRadialGradient(64, 64, 19, 64, 64, 64);
+      fg.addColorStop(0, '#ffd166');
+      fg.addColorStop(0.55, '#ff5c38');
+      fg.addColorStop(1, 'rgba(120,20,10,0)');
+      g.fillStyle = fg;
+      g.fillRect(0, 0, 128, 128);
+      this._fire = c;
+    }
+    return this._fire;
+  }
+
+  private puffCache: Record<string, HTMLCanvasElement> = {};
+  /** Cached cloud puff sprites — one drawImage instead of two live gradients. */
+  private puffSprite(kind: 'top' | 'shade'): HTMLCanvasElement {
+    let c = this.puffCache[kind];
+    if (!c) {
+      c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const g = c.getContext('2d')!;
+      if (kind === 'top') {
+        const g1 = g.createRadialGradient(64, 48, 19, 64, 64, 64);
+        g1.addColorStop(0, 'rgba(255,255,255,1)');
+        g1.addColorStop(0.55, 'rgba(226,232,255,0.8)');
+        g1.addColorStop(1, 'rgba(140,150,200,0)');
+        g.fillStyle = g1;
+      } else {
+        const g2 = g.createRadialGradient(64, 93, 6, 64, 64, 51);
+        g2.addColorStop(0, 'rgba(88,98,150,1)');
+        g2.addColorStop(1, 'rgba(88,98,150,0)');
+        g.fillStyle = g2;
+      }
+      g.fillRect(0, 0, 128, 128);
+      this.puffCache[kind] = c;
+    }
+    return c;
+  }
+
+  private _vig: { w: number; h: number; g: CanvasGradient } | null = null;
+  /** Cached full-screen vignette (pulse applied via globalAlpha). */
+  private vignette(): CanvasGradient {
+    if (!this._vig || this._vig.w !== this.cssW || this._vig.h !== this.cssH) {
+      const g = this.ctx.createRadialGradient(
+        this.cssW / 2,
+        this.cssH / 2,
+        Math.min(this.cssW, this.cssH) * 0.28,
+        this.cssW / 2,
+        this.cssH / 2,
+        Math.max(this.cssW, this.cssH) * 0.75,
+      );
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(1, 'rgba(2,2,10,1)');
+      this._vig = { w: this.cssW, h: this.cssH, g };
+    }
+    return this._vig.g;
+  }
+
   private fade(color: string, a: number) {
     if (color.startsWith('#')) {
       const h = color.slice(1);
@@ -82,6 +147,13 @@ export class Renderer {
       const parts = String(inner).split(',');
       return `rgba(${parts[0]},${parts[1]},${parts[2]},${a})`;
     });
+  }
+
+  /** Cheap camera-rect test — off-screen entities cost nothing to skip. */
+  private vis(game: Game, x: number, y: number, pad = 70): boolean {
+    const vw = game.viewW > 0 ? game.viewW : game.W;
+    const vh = game.viewH > 0 ? game.viewH : game.H;
+    return x >= game.camX - pad && x <= game.camX + vw + pad && y >= game.camY - pad && y <= game.camY + vh + pad;
   }
 
   blob(x: number, y: number, r: number, color: string, alpha = 1) {
@@ -109,6 +181,38 @@ export class Renderer {
     g.setTransform(s * dpr, 0, 0, s * dpr, pad * s * dpr, pad * s * dpr);
 
     const ms = this.mapSkin;
+    if (ms.id === 'clouds') {
+      // a whole other place: storm-blue heights, warm horizon, sun glow
+      const sky = g.createLinearGradient(0, -pad, 0, h + pad);
+      sky.addColorStop(0, '#0a1230');
+      sky.addColorStop(0.45, '#1b2b5e');
+      sky.addColorStop(0.78, '#43407c');
+      sky.addColorStop(1, '#7a5f92');
+      g.fillStyle = sky;
+      g.fillRect(-pad, -pad, w + pad * 2, h + pad * 2);
+      const sun = g.createRadialGradient(w * 0.7, h * 0.16, 10, w * 0.7, h * 0.16, Math.max(w, h) * 0.55);
+      sun.addColorStop(0, 'rgba(255,236,200,0.55)');
+      sun.addColorStop(0.25, 'rgba(255,214,170,0.18)');
+      sun.addColorStop(1, 'rgba(255,214,170,0)');
+      g.fillStyle = sun;
+      g.fillRect(-pad, -pad, w + pad * 2, h + pad * 2);
+      // far cloud banks sitting on the horizon
+      for (let i = 0; i < 12; i++) {
+        const cx = ((i * 0.6180339887) % 1) * (w + 200) - 100;
+        const cy = h * (0.72 + ((i * 0.37) % 1) * 0.24);
+        const r = 70 + ((i * 53) % 90);
+        const bank = g.createRadialGradient(cx, cy - r * 0.2, r * 0.2, cx, cy, r);
+        bank.addColorStop(0, 'rgba(232,238,255,0.5)');
+        bank.addColorStop(0.6, 'rgba(178,190,235,0.24)');
+        bank.addColorStop(1, 'rgba(140,152,205,0)');
+        g.fillStyle = bank;
+        g.beginPath();
+        g.arc(cx, cy, r, 0, TAU);
+        g.fill();
+      }
+      this.bg = c;
+      return;
+    }
     // void
     g.fillStyle = ms.bg0;
     g.fillRect(-pad, -pad, w + pad * 2, h + pad * 2);
@@ -175,7 +279,14 @@ export class Renderer {
   }
 
   // ------------------------------------------------------------------ draw
+  /** Graphics panel: glow halos off → flat sprites (refreshed each frame). */
+  glowFx = true;
+  /** Graphics panel: enemy hit-flashes off (refreshed each frame). */
+  flashFx = true;
+
   draw(game: Game, input: Input, uiAlpha: number) {
+    this.glowFx = game.glowFx !== false;
+    this.flashFx = game.flashFx !== false;
     const wantNoGrid = game.mode === 'outlands';
     if (game.mapSkin.id !== this.mapSkin.id || wantNoGrid !== this.bgNoGrid) {
       this.bgNoGrid = wantNoGrid;
@@ -251,14 +362,7 @@ export class Renderer {
       this.blob(p.x, p.y, p.r * 1.25, '#ff5c38', 0.3 * k * pulse);
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 0.55 * k;
-      const lg = ctx.createRadialGradient(p.x, p.y, p.r * 0.15, p.x, p.y, p.r);
-      lg.addColorStop(0, '#ffd166');
-      lg.addColorStop(0.5, '#ff5c38');
-      lg.addColorStop(1, 'rgba(120,20,10,0)');
-      ctx.fillStyle = lg;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r, 0, TAU);
-      ctx.fill();
+      ctx.drawImage(this.fireSprite(), p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
       ctx.globalAlpha = 0.8 * k;
       ctx.strokeStyle = '#ff8a3d';
       ctx.lineWidth = 2.5;
@@ -323,7 +427,7 @@ export class Renderer {
     if (game.mode === 'rush') this.drawBladeDrops(game);
     this.drawTether(game);
     this.drawMechTelegraphs(game);
-    for (const e of game.enemies) if (e.hp > 0) this.drawEnemy(ctx, e, game.time);
+    for (const e of game.enemies) if (e.hp > 0 && this.vis(game, e.x, e.y, e.r * 3 + 60)) this.drawEnemy(ctx, e, game.time);
     this.drawProjectiles(game);
     this.drawPlayer(game, input);
     this.drawSword(game);
@@ -340,17 +444,29 @@ export class Renderer {
       ctx.moveTo(b.pts[0], b.pts[1]);
       for (let i = 2; i < b.pts.length; i += 2) ctx.lineTo(b.pts[i], b.pts[i + 1]);
       ctx.stroke();
-      ctx.globalAlpha = t * 0.5;
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = Math.max(0.6, b.width * t * 0.35);
-      ctx.stroke();
+      if (!game.lowFx) {
+        ctx.globalAlpha = t * 0.5;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(0.6, b.width * t * 0.35);
+        ctx.stroke();
+      }
     }
     ctx.globalAlpha = 1;
 
     for (const p of game.particles) {
+      if (!this.vis(game, p.x, p.y, 50)) continue;
       const t = clamp(p.life / p.max, 0, 1);
       if (p.kind === 1) {
-        this.blob(p.x, p.y, p.size * (0.5 + t) * 2.2, p.color, t * 0.75);
+        if (game.glowFx !== false && !game.lowFx) {
+          this.blob(p.x, p.y, p.size * (0.5 + t) * 2.2, p.color, t * 0.75);
+        } else {
+          // flat dot — the cheap path when FX are cut
+          ctx.globalAlpha = t * 0.8;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * (0.5 + t), 0, TAU);
+          ctx.fill();
+        }
       } else if (p.kind === 0) {
         ctx.globalAlpha = t;
         ctx.strokeStyle = p.color;
@@ -365,7 +481,7 @@ export class Renderer {
     ctx.globalCompositeOperation = 'source-over';
 
     for (const p of game.particles) {
-      if (p.kind !== 2) continue;
+      if (p.kind !== 2 || !this.vis(game, p.x, p.y, 50)) continue;
       const t = clamp(p.life / p.max, 0, 1);
       ctx.save();
       ctx.translate(p.x, p.y);
@@ -431,7 +547,7 @@ export class Renderer {
     // ---- screen-space overlays
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    if (game.flash > 0.01) {
+    if (game.flash > 0.01 && !game.reducedFx && game.flashFx !== false) {
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = clamp(game.flash, 0, 1) * 0.5;
       ctx.fillStyle = game.flashColor;
@@ -442,22 +558,16 @@ export class Renderer {
 
     // vignette + danger
     const lowHp = game.state === 'playing' && game.hp <= 2 ? (game.hp <= 1 ? 0.55 : 0.3) : 0;
-    const dangerPulse = lowHp * (0.65 + Math.sin(game.time * 6) * 0.35);
-    const vig = ctx.createRadialGradient(
-      this.cssW / 2,
-      this.cssH / 2,
-      Math.min(this.cssW, this.cssH) * 0.28,
-      this.cssW / 2,
-      this.cssH / 2,
-      Math.max(this.cssW, this.cssH) * 0.75,
-    );
-    vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, `rgba(2,2,10,${0.72 + game.vignettePulse * 0.15})`);
-    ctx.fillStyle = vig;
+    // reduced motion: static low-HP warning, no pulsing, no hurt flash
+    const dangerPulse = lowHp * (game.reducedFx ? 0.6 : 0.65 + Math.sin(game.time * 6) * 0.35);
+    const hurt = game.reducedFx ? 0 : game.hurtFlash;
+    ctx.globalAlpha = 0.72 + game.vignettePulse * 0.15;
+    ctx.fillStyle = this.vignette();
     ctx.fillRect(0, 0, this.cssW, this.cssH);
+    ctx.globalAlpha = 1;
 
-    if (dangerPulse > 0 || game.hurtFlash > 0) {
-      const a = Math.max(dangerPulse * 0.5, game.hurtFlash * 0.5);
+    if (dangerPulse > 0 || hurt > 0) {
+      const a = Math.max(dangerPulse * 0.5, hurt * 0.5);
       const dv = ctx.createRadialGradient(
         this.cssW / 2,
         this.cssH / 2,
@@ -531,6 +641,7 @@ export class Renderer {
     const ctx = this.ctx;
     ctx.globalCompositeOperation = 'lighter';
     for (const s of game.shards) {
+      if (!this.vis(game, s.x, s.y, 40)) continue;
       const p = 0.7 + Math.sin(s.t * 12) * 0.3;
       this.blob(s.x, s.y, 11 * p, '#79f2ff', 0.55);
       ctx.save();
@@ -552,6 +663,7 @@ export class Renderer {
   private drawPickups(game: Game) {
     const ctx = this.ctx;
     for (const p of game.pickups) {
+      if (!this.vis(game, p.x, p.y, 70)) continue;
       const bob = Math.sin(p.t * 5) * 3;
       const fade = p.life < 3 ? 0.4 + Math.sin(p.t * 20) * 0.4 : 1;
       ctx.globalAlpha = fade;
@@ -782,7 +894,8 @@ export class Renderer {
     const ms = this.mapSkin;
     const t = this.t();
     const cx = game.W / 2;
-    const cy = game.H / 2;
+    // lift the word above the HUD's reach on short screens
+    const cy = game.H * 0.44;
 
     /* ---- the target word in the middle of the arena ---- */
     if (game.wordTarget) {
@@ -794,6 +907,29 @@ export class Renderer {
       const totalW = chars.length * gap;
       const startX = cx - totalW / 2 + gap / 2;
       const slotX = (i: number) => (rtl ? startX + (chars.length - 1 - i) * gap : startX + i * gap);
+
+      // backing card — the word never sits naked under the interface
+      const cardW = totalW + 44;
+      const cardTop = cy - size * 1.06;
+      const cardH = size * 1.06 + size * 0.78 + 62;
+      const cardR = 16;
+      const cardL = cx - cardW / 2;
+      ctx.fillStyle = 'rgba(5,8,20,0.82)';
+      ctx.strokeStyle = this.fade(ms.borderOuter, 0.55);
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(cardL + cardR, cardTop);
+      ctx.lineTo(cardL + cardW - cardR, cardTop);
+      ctx.quadraticCurveTo(cardL + cardW, cardTop, cardL + cardW, cardTop + cardR);
+      ctx.lineTo(cardL + cardW, cardTop + cardH - cardR);
+      ctx.quadraticCurveTo(cardL + cardW, cardTop + cardH, cardL + cardW - cardR, cardTop + cardH);
+      ctx.lineTo(cardL + cardR, cardTop + cardH);
+      ctx.quadraticCurveTo(cardL, cardTop + cardH, cardL, cardTop + cardH - cardR);
+      ctx.lineTo(cardL, cardTop + cardR);
+      ctx.quadraticCurveTo(cardL, cardTop, cardL + cardR, cardTop);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
 
       ctx.globalCompositeOperation = 'lighter';
       this.blob(cx, cy, totalW * 0.75, ms.borderOuter, 0.14);
@@ -1293,9 +1429,12 @@ export class Renderer {
   private drawProjectiles(game: Game) {
     const ctx = this.ctx;
     for (const p of game.projs) {
-      ctx.globalCompositeOperation = 'lighter';
-      this.blob(p.x, p.y, 22 + Math.sin(p.t * 14) * 3, '#a97bff', 0.7);
-      ctx.globalCompositeOperation = 'source-over';
+      if (!this.vis(game, p.x, p.y, p.r * 2 + 40)) continue;
+      if (game.glowFx !== false && !game.lowFx) {
+        ctx.globalCompositeOperation = 'lighter';
+        this.blob(p.x, p.y, p.r * 2.1 + Math.sin(p.t * 14) * 2, '#a97bff', 0.7);
+        ctx.globalCompositeOperation = 'source-over';
+      }
       ctx.fillStyle = '#e6d9ff';
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.r * 0.55, 0, TAU);
@@ -1322,14 +1461,7 @@ export class Renderer {
         // persistent burning field
         const fade = z.t > z.dur - 1 ? clamp((z.dur - z.t), 0, 1) : 1;
         ctx.globalAlpha = 0.3 * fade;
-        const fg = ctx.createRadialGradient(z.x, z.y, z.r * 0.2, z.x, z.y, z.r);
-        fg.addColorStop(0, '#ffd166');
-        fg.addColorStop(0.6, '#ff5c38');
-        fg.addColorStop(1, 'rgba(120,20,10,0)');
-        ctx.fillStyle = fg;
-        ctx.beginPath();
-        ctx.arc(z.x, z.y, z.r, 0, TAU);
-        ctx.fill();
+        ctx.drawImage(this.fireSprite(), z.x - z.r, z.y - z.r, z.r * 2, z.r * 2);
         ctx.globalAlpha = 0.75 * fade;
         ctx.strokeStyle = '#ff8a3d';
         ctx.lineWidth = 2.5;
@@ -1416,6 +1548,60 @@ export class Renderer {
         ctx.restore();
       }
     }
+    // double_slash blade paths — telegraphed lanes that sweep and re-aim
+    for (const e of game.enemies) {
+      if (e.hp <= 0 || !e.mechLanes || e.hidden) continue;
+      for (const ln of e.mechLanes) {
+        if (ln.pass >= 2) continue;
+        const x2 = ln.ox + ln.dx * ln.len;
+        const y2 = ln.oy + ln.dy * ln.len;
+        ctx.save();
+        const warnPhase = ln.t < ln.warn;
+        if (warnPhase) {
+          // dashed danger lane pulsing before the sweep
+          const k = ln.t / Math.max(0.01, ln.warn);
+          ctx.globalAlpha = 0.3 + k * 0.3 + Math.sin(time * 16) * 0.15;
+          ctx.strokeStyle = '#ff4d6d';
+          ctx.lineWidth = 64;
+          ctx.setLineDash([18, 14]);
+          ctx.lineDashOffset = -time * 90;
+          ctx.beginPath();
+          ctx.moveTo(ln.ox, ln.oy);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else {
+          // blade front races down the lane
+          const k = Math.min(1, (ln.t - ln.warn) / Math.max(0.01, ln.sweep));
+          const fx = ln.ox + ln.dx * ln.len * k;
+          const fy = ln.oy + ln.dy * ln.len * k;
+          ctx.globalAlpha = 0.5;
+          ctx.strokeStyle = '#ff2e55';
+          ctx.lineWidth = 60;
+          ctx.beginPath();
+          ctx.moveTo(ln.ox, ln.oy);
+          ctx.lineTo(fx, fy);
+          ctx.stroke();
+          ctx.globalAlpha = 0.9;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 9;
+          ctx.beginPath();
+          ctx.moveTo(ln.ox, ln.oy);
+          ctx.lineTo(fx, fy);
+          ctx.stroke();
+          const bg = ctx.createRadialGradient(fx, fy, 4, fx, fy, 46);
+          bg.addColorStop(0, '#ffffff');
+          bg.addColorStop(0.5, '#ff9a9a');
+          bg.addColorStop(1, 'rgba(255,60,80,0)');
+          ctx.globalAlpha = 0.95;
+          ctx.fillStyle = bg;
+          ctx.beginPath();
+          ctx.arc(fx, fy, 46, 0, TAU);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
     // strike lanes for locked-direction telegraphs
     for (const e of game.enemies) {
       if (e.hp <= 0 || (e.laneT ?? 0) <= 0 || e.hidden) continue;
@@ -1462,9 +1648,19 @@ export class Renderer {
     ctx.rotate(e.angle + Math.PI / 2);
     ctx.scale(spawnK * st, spawnK * sq);
 
-    const flash = e.hitFlash;
+    const flash = this.flashFx ? e.hitFlash : 0;
     const ms = this.mapSkin;
-    const accent = isBoss(e.kind) && e.app
+    const accent = isElite(e.kind)
+      ? e.kind === 'stormfather'
+        ? '#ffe27a'
+        : e.kind === 'skyhunter'
+          ? '#7af5ff'
+          : e.kind === 'aegis'
+            ? '#ff9e64'
+            : e.kind === 'gorgon'
+              ? '#c77dff'
+              : '#ff5c8a'
+      : isBoss(e.kind) && e.app
       ? e.app.accent
       : ms.id !== 'storm'
         ? ms.enemyAccent
@@ -1482,7 +1678,169 @@ export class Renderer {
                     ? '#ffd166'
                     : '#ff4d6d';
 
-    if (e.kind === 'wisp' || e.kind === 'weaver') {
+    if (isElite(e.kind)) {
+      // ── storm gods: towering luminous figures, crown of bolts, distinct
+      //    silhouettes — they never look like the regular roster ──
+      const f = e.godForm ?? 1;
+      const grow = 1 + 0.32 * (e.godGrow ?? (f >= 2 ? 1 : 0));
+      const rageCol = e.godRage ? '#ff2e55' : null;
+      const line = rageCol ?? accent;
+      const godFill = flash > 0.1 ? '#ffffff' : ms.enemyBody;
+      ctx.save();
+      ctx.scale(grow, grow);
+      ctx.globalCompositeOperation = 'lighter';
+      if (this.glowFx) {
+        this.blob(0, -e.r * 0.2, e.r * (e.godRage ? 3.1 : 2.4), rageCol ?? accent, e.godRage ? 0.5 : 0.3);
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      if (e.kind === 'skyhunter') {
+        // winged hunter — swept wings around a pointed core
+        ctx.fillStyle = godFill;
+        ctx.strokeStyle = line;
+        ctx.lineWidth = 2.6;
+        for (const sx of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(0, -e.r * 1.25);
+          ctx.quadraticCurveTo(sx * e.r * 1.7, -e.r * 0.4, sx * e.r * 1.15, e.r * 0.9);
+          ctx.quadraticCurveTo(sx * e.r * 0.5, e.r * 0.35, 0, e.r * 0.5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.moveTo(0, -e.r * 1.4);
+        ctx.lineTo(e.r * 0.5, e.r * 0.7);
+        ctx.lineTo(0, e.r * 1.05);
+        ctx.lineTo(-e.r * 0.5, e.r * 0.7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (e.kind === 'aegis') {
+        // shield champion — round hoplon, rim studs, horsehair crest
+        ctx.fillStyle = godFill;
+        ctx.strokeStyle = line;
+        ctx.lineWidth = 3.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, e.r, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, e.r * 0.62, 0, TAU);
+        ctx.stroke();
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * TAU;
+          ctx.beginPath();
+          ctx.arc(Math.cos(a) * e.r * 0.81, Math.sin(a) * e.r * 0.81, e.r * 0.08, 0, TAU);
+          ctx.fillStyle = line;
+          ctx.fill();
+        }
+        ctx.strokeStyle = line;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, -e.r);
+        ctx.quadraticCurveTo(e.r * 0.35, -e.r * 1.7, -e.r * 0.1, -e.r * 1.9);
+        ctx.stroke();
+      } else if (e.kind === 'gorgon') {
+        // serpent coils with a crowned head
+        ctx.strokeStyle = line;
+        ctx.lineWidth = Math.max(4, e.r * 0.3);
+        ctx.lineCap = 'round';
+        for (let i = 0; i < 3; i++) {
+          ctx.beginPath();
+          ctx.arc(0, e.r * 0.25, e.r * (0.85 - i * 0.22), Math.PI * 0.15, Math.PI * 0.85);
+          ctx.stroke();
+        }
+        ctx.fillStyle = godFill;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.ellipse(0, -e.r * 0.55, e.r * 0.55, e.r * 0.62, 0, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+        for (let i = 0; i < 5; i++) {
+          const a = -Math.PI / 2 + (i - 2) * 0.5;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * e.r * 0.4, -e.r * 0.95 + Math.sin(a) * 0.2 * e.r);
+          ctx.lineTo(Math.cos(a) * e.r * 0.85, -e.r * 1.45 + Math.sin(a) * 0.3 * e.r);
+          ctx.stroke();
+        }
+      } else if (e.kind === 'typhon') {
+        // horned titan — massive shoulders + curling horns
+        ctx.fillStyle = godFill;
+        ctx.strokeStyle = line;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(-e.r * 1.05, e.r * 0.9);
+        ctx.quadraticCurveTo(-e.r * 1.2, -e.r * 0.5, -e.r * 0.45, -e.r * 0.95);
+        ctx.quadraticCurveTo(0, -e.r * 1.25, e.r * 0.45, -e.r * 0.95);
+        ctx.quadraticCurveTo(e.r * 1.2, -e.r * 0.5, e.r * 1.05, e.r * 0.9);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        for (const sx of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(sx * e.r * 0.5, -e.r * 0.9);
+          ctx.quadraticCurveTo(sx * e.r * 1.3, -e.r * 1.5, sx * e.r * 0.95, -e.r * 2.1);
+          ctx.quadraticCurveTo(sx * e.r * 0.8, -e.r * 1.5, sx * e.r * 0.2, -e.r * 1.25);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+      } else {
+        // stormfather — tall robes, staff of lightning, crown of bolts
+        ctx.fillStyle = godFill;
+        ctx.strokeStyle = line;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, -e.r * 1.35);
+        ctx.quadraticCurveTo(e.r * 0.95, -e.r * 0.1, e.r * 0.6, e.r * 1.15);
+        ctx.lineTo(-e.r * 0.6, e.r * 1.15);
+        ctx.quadraticCurveTo(-e.r * 0.95, -e.r * 0.1, 0, -e.r * 1.35);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(e.r * 0.75, e.r * 1.0);
+        ctx.lineTo(e.r * 0.95, -e.r * 1.5);
+        ctx.stroke();
+        ctx.fillStyle = line;
+        ctx.beginPath();
+        ctx.arc(e.r * 0.97, -e.r * 1.62, e.r * 0.2, 0, TAU);
+        ctx.fill();
+        for (let i = 0; i < 3; i++) {
+          const x = (i - 1) * e.r * 0.4;
+          ctx.beginPath();
+          ctx.moveTo(x, -e.r * 1.1);
+          ctx.lineTo(x + (i - 1) * 4, -e.r * 1.75);
+          ctx.stroke();
+        }
+      }
+      // eyes — burn red through the rage
+      ctx.fillStyle = rageCol ?? '#ffffff';
+      for (const sx of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(sx * e.r * 0.24, -e.r * 0.5, e.r * 0.13, e.r * 0.085, 0, 0, TAU);
+        ctx.fill();
+      }
+      // transformed gods orbit bolts — four through the rage
+      if (f >= 2) {
+        const n = f >= 3 ? 4 : 2;
+        ctx.strokeStyle = line;
+        ctx.lineWidth = 2.2;
+        for (let i = 0; i < n; i++) {
+          const a = time * 2.6 + (i * TAU) / n;
+          const ox = Math.cos(a) * e.r * 1.55;
+          const oy = Math.sin(a) * e.r * 0.75 - e.r * 0.2;
+          ctx.beginPath();
+          ctx.moveTo(ox - 7, oy - 7);
+          ctx.lineTo(ox + 1, oy - 2);
+          ctx.lineTo(ox - 4, oy + 2);
+          ctx.lineTo(ox + 5, oy + 8);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    } else if (e.kind === 'wisp' || e.kind === 'weaver') {
       ctx.globalCompositeOperation = 'lighter';
       this.blob(0, 0, e.r * 2.4, ms.enemyGlow, 0.45 + (e.state === 'wind' ? 0.3 : 0));
       ctx.globalCompositeOperation = 'source-over';
@@ -2525,18 +2883,36 @@ export class Renderer {
     }
   }
 
+  /* boss bar damage feedback — decays each frame, spikes on HP loss */
+  private bossHpPrev = -1;
+  private bossFlash = 0;
+
   private drawBossBar(game: Game) {
     const boss = game.enemies.find((e) => isBoss(e.kind));
-    if (!boss || game.state !== 'playing') return;
+    if (!boss || game.state !== 'playing') {
+      this.bossHpPrev = -1;
+      this.bossFlash = 0;
+      return;
+    }
     const ctx = this.ctx;
     const vw = game.viewW > 0 ? game.viewW : game.W;
-    const barW = Math.min(520, vw * 0.65);
-    const barH = 14;
+    const barW = Math.min(640, vw * 0.7);
+    const barH = 16;
     const x = game.camX + (vw - barW) / 2;
-    const y = game.camY + 32;
+    const y = game.camY + 34;
+
+    const hpK = clamp(boss.hp / boss.maxHp, 0, 1);
+    if (this.bossHpPrev < 0) this.bossHpPrev = boss.hp;
+    if (boss.hp < this.bossHpPrev - 0.001) this.bossFlash = 1;
+    this.bossHpPrev = boss.hp;
+    this.bossFlash = Math.max(0, this.bossFlash - 0.07);
 
     ctx.save();
     const t = this.t();
+    if (this.bossFlash > 0.01) {
+      ctx.translate((Math.random() - 0.5) * 7 * this.bossFlash, (Math.random() - 0.5) * 4 * this.bossFlash);
+    }
+
     const chassis =
       boss.kind === 'boss_warden'
         ? t.boss_warden
@@ -2550,41 +2926,89 @@ export class Renderer {
     // mechanic-specific name leads; chassis identity stays secondary
     const name = boss.mech ? t.bossMech[boss.mech] : chassis;
 
+    // ── name plate: big, gradient, flashes white on damage
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-    ctx.font = `800 15px ${CANVAS_FONT}`;
+    ctx.font = `800 17px ${CANVAS_FONT}`;
     ctx.strokeStyle = 'rgba(4,6,18,0.95)';
     ctx.lineWidth = 5;
-    ctx.strokeText(name, x + barW / 2, y - 4);
-    ctx.fillStyle = '#ff4d6d';
-    ctx.fillText(name, x + barW / 2, y - 4);
+    ctx.strokeText(name, x + barW / 2, y - 6);
+    if (this.bossFlash > 0.02) {
+      ctx.fillStyle = `rgba(255,255,255,${0.55 + 0.45 * this.bossFlash})`;
+    } else {
+      const ng = ctx.createLinearGradient(x, y - 20, x + barW, y - 4);
+      ng.addColorStop(0, '#ff7a8c');
+      ng.addColorStop(0.5, '#ff4d6d');
+      ng.addColorStop(1, '#ffb347');
+      ctx.fillStyle = ng;
+    }
+    ctx.fillText(name, x + barW / 2, y - 6);
 
-    // chassis identity — small, dim, under the bar
+    // ── chassis identity — small, dim, under the bar
     ctx.textBaseline = 'top';
     ctx.font = `700 9px ${CANVAS_FONT}`;
     ctx.lineWidth = 4;
-    ctx.strokeText(chassis, x + barW / 2, y + barH + 6);
+    ctx.strokeText(chassis, x + barW / 2, y + barH + 7);
     ctx.fillStyle = 'rgba(255,255,255,0.42)';
-    ctx.fillText(chassis, x + barW / 2, y + barH + 6);
+    ctx.fillText(chassis, x + barW / 2, y + barH + 7);
 
-    // bar background
-    ctx.fillStyle = 'rgba(10,4,14,0.85)';
-    ctx.fillRect(x - 2, y - 2, barW + 4, barH + 4);
-    ctx.strokeStyle = '#ff4d6d';
+    // ── chassis frame with red bloom
+    ctx.shadowColor = 'rgba(255,77,109,0.55)';
+    ctx.shadowBlur = 16 + 10 * this.bossFlash;
+    ctx.fillStyle = 'rgba(8,4,14,0.88)';
+    ctx.fillRect(x - 3, y - 3, barW + 6, barH + 6);
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = this.bossFlash > 0.3 ? '#ffffff' : '#ff4d6d';
     ctx.lineWidth = 2;
-    ctx.strokeRect(x - 2, y - 2, barW + 4, barH + 4);
+    ctx.strokeRect(x - 3, y - 3, barW + 6, barH + 6);
 
-    // bar fill
-    const k = clamp(boss.hp / boss.maxHp, 0, 1);
-    const grad = ctx.createLinearGradient(x, y, x + barW * k, y);
-    grad.addColorStop(0, '#ff2e55');
-    grad.addColorStop(1, '#ff8a3d');
-    ctx.fillStyle = grad;
-    ctx.fillRect(x, y, barW * k, barH);
+    // ── segment ticks at 25 / 50 / 75 %
+    ctx.fillStyle = 'rgba(255,255,255,0.26)';
+    for (const f of [0.25, 0.5, 0.75]) {
+      ctx.fillRect(Math.round(x + barW * f) - 1, y, 2, barH);
+    }
 
-    // highlight line
-    ctx.fillStyle = 'rgba(255,255,255,0.3)';
-    ctx.fillRect(x, y + 2, barW * k, 2);
+    // ── fill: gradient + travelling sheen + top highlight
+    const fw = barW * hpK;
+    if (fw > 0.5) {
+      const grad = ctx.createLinearGradient(x, y, x + fw, y);
+      grad.addColorStop(0, '#ff2e55');
+      grad.addColorStop(1, '#ff8a3d');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y, fw, barH);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, y, fw, barH);
+      ctx.clip();
+      const sh = ((game.time * 0.4) % 1) * (fw + 140) - 70;
+      const shg = ctx.createLinearGradient(x + sh - 55, y, x + sh + 55, y);
+      shg.addColorStop(0, 'rgba(255,255,255,0)');
+      shg.addColorStop(0.5, 'rgba(255,255,255,0.32)');
+      shg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = shg;
+      ctx.fillRect(x, y, fw, barH);
+      ctx.restore();
+
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fillRect(x + 2, y + 2, fw - 4, 2);
+
+      if (this.bossFlash > 0) {
+        ctx.fillStyle = `rgba(255,255,255,${0.4 * this.bossFlash})`;
+        ctx.fillRect(x, y, fw, barH);
+      }
+    }
+
+    // ── live percentage, right-aligned inside the bar
+    ctx.font = `800 11px ${CANVAS_FONT}`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(4,6,18,0.9)';
+    const pct = `${Math.ceil(hpK * 100)}%`;
+    ctx.strokeText(pct, x + barW - 6, y + barH / 2 + 0.5);
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.fillText(pct, x + barW - 6, y + barH / 2 + 0.5);
 
     ctx.restore();
   }
@@ -2602,19 +3026,101 @@ export class Renderer {
       return x - Math.floor(x);
     };
 
-    // ---- crisp world grid (the stretched bg carries no grid)
-    ctx.strokeStyle = ms.grid;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = 0; x <= W; x += 60) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, H);
+    if (ms.id === 'clouds') {
+      // ── majestic cloud arena: a floating cloud platform, god rays, drifting
+      //    wisps — realistic shading, nothing neon about it ──
+      const lowFx = game.lowFx;
+      const puff = (cx: number, cy: number, r: number, alpha: number) => {
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(this.puffSprite('top'), cx - r, cy - r, r * 2, r * 2);
+        ctx.globalAlpha = alpha * 0.34;
+        ctx.drawImage(this.puffSprite('shade'), cx - r * 0.8, cy - r * 0.35, r * 1.6, r * 1.6);
+        ctx.globalAlpha = 1;
+      };
+
+      // god rays falling from the storm ceiling
+      const rayN = lowFx ? 2 : 5;
+      for (let i = 0; i < rayN; i++) {
+        const rx0 = (W / (rayN + 1)) * (i + 1) + Math.sin(t * 0.3 + i) * 30;
+        const rw = 60 + hash(i + 90) * 90;
+        const sway = Math.sin(t * 0.22 + i * 1.7) * 0.12;
+        ctx.save();
+        ctx.translate(rx0, 0);
+        ctx.rotate(sway);
+        const rg = ctx.createLinearGradient(0, 0, 0, H);
+        rg.addColorStop(0, 'rgba(255,244,214,0.14)');
+        rg.addColorStop(1, 'rgba(255,244,214,0)');
+        ctx.fillStyle = rg;
+        ctx.fillRect(-rw / 2, 0, rw, H);
+        ctx.restore();
+      }
+
+      // the platform: a piled mass of shaded cloud filling the arena
+      const rx = W * 0.475;
+      const ry = H * 0.46;
+      const cx0 = W / 2;
+      const cy0 = H / 2;
+      const inside = (px: number, py: number, k: number) =>
+        ((px - cx0) / (rx * k)) ** 2 + ((py - cy0) / (ry * k)) ** 2 <= 1;
+      // soft base so the sky never shows through the playfield
+      const base = ctx.createRadialGradient(cx0, cy0, Math.min(rx, ry) * 0.2, cx0, cy0, rx);
+      base.addColorStop(0, 'rgba(214,222,248,0.55)');
+      base.addColorStop(0.7, 'rgba(178,190,235,0.4)');
+      base.addColorStop(1, 'rgba(150,163,215,0)');
+      ctx.fillStyle = base;
+      ctx.beginPath();
+      ctx.ellipse(cx0, cy0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      const puffs = lowFx ? 16 : 34;
+      for (let i = 0; i < puffs; i++) {
+        const a = hash(i * 5 + 2) * TAU;
+        const rad = Math.sqrt(hash(i * 5 + 3)) * 0.92;
+        const px = cx0 + Math.cos(a) * rx * rad;
+        const py = cy0 + Math.sin(a) * ry * rad;
+        if (!inside(px, py, 1)) continue;
+        const drift = Math.sin(t * 0.35 + i) * 5;
+        puff(px + drift, py, 70 + hash(i * 5 + 4) * 90, 0.5 + hash(i * 5 + 5) * 0.32);
+      }
+      // bright fluffy rim along the platform edge
+      const rim = lowFx ? 10 : 22;
+      for (let i = 0; i < rim; i++) {
+        const a = (i / rim) * TAU + Math.sin(t * 0.15 + i) * 0.04;
+        const px = cx0 + Math.cos(a) * rx * 0.97;
+        const py = cy0 + Math.sin(a) * ry * 0.97;
+        puff(px, py, 55 + hash(i + 60) * 55, 0.75);
+      }
+      // drifting wisps above the platform
+      if (!lowFx) {
+        for (let i = 0; i < 6; i++) {
+          const wx = ((hash(i + 70) * W + t * (12 + i * 4)) % (W + 240)) - 120;
+          const wy = H * (0.15 + hash(i + 80) * 0.7);
+          puff(wx, wy, 34 + hash(i + 85) * 40, 0.22);
+        }
+      }
+      // a rare soft flash deep in the storm ceiling
+      const flash = Math.pow(Math.max(0, Math.sin(t * 0.55 + 1.3)), 40);
+      if (flash > 0.02) {
+        const fg = ctx.createRadialGradient(W * 0.3, -40, 10, W * 0.3, -40, H * 0.7);
+        fg.addColorStop(0, `rgba(235,240,255,${(0.5 * flash).toFixed(3)})`);
+        fg.addColorStop(1, 'rgba(235,240,255,0)');
+        ctx.fillStyle = fg;
+        ctx.fillRect(0, 0, W, H * 0.7);
+      }
+    } else {
+      // ---- crisp world grid (the stretched bg carries no grid)
+      ctx.strokeStyle = ms.grid;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = 0; x <= W; x += 60) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, H);
+      }
+      for (let y = 0; y <= H; y += 60) {
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y);
+      }
+      ctx.stroke();
     }
-    for (let y = 0; y <= H; y += 60) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(W, y);
-    }
-    ctx.stroke();
 
     // ---- Flame Ground pools (blessing): ember rings that fade out
     for (const sc of game.scorches) {
@@ -3064,27 +3570,29 @@ export class Renderer {
       const { x, y } = game.portal;
       ctx.save();
       ctx.translate(x, y);
+      const open = game.portalOpen;
+      const guarded = !open && game.portalGuardId > 0;
+      const gc = open ? '125,255,178' : guarded ? '255,77,109' : '255,209,102';
+      const pc = open ? '#7dffb2' : guarded ? '#ff4d6d' : '#ffd166';
       const pulse = 0.75 + Math.sin(t * 3) * 0.25;
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = pulse;
       const g = ctx.createRadialGradient(0, 0, 6, 0, 0, 80);
-      g.addColorStop(0, 'rgba(125,255,178,0.5)');
-      g.addColorStop(0.5, 'rgba(125,255,178,0.16)');
-      g.addColorStop(1, 'rgba(125,255,178,0)');
+      g.addColorStop(0, `rgba(${gc},0.5)`);
+      g.addColorStop(0.5, `rgba(${gc},0.16)`);
+      g.addColorStop(1, `rgba(${gc},0)`);
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(0, 0, 80, 0, TAU);
       ctx.fill();
       // vertical beam
       const beam = ctx.createLinearGradient(0, -180, 0, 12);
-      beam.addColorStop(0, 'rgba(125,255,178,0)');
-      beam.addColorStop(1, 'rgba(125,255,178,0.32)');
+      beam.addColorStop(0, `rgba(${gc},0)`);
+      beam.addColorStop(1, `rgba(${gc},0.32)`);
       ctx.fillStyle = beam;
       ctx.fillRect(-17, -180, 34, 192);
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
-      const guarded = game.portalGuardId > 0;
-      const pc = guarded ? '#ff4d6d' : '#7dffb2';
       // stone ring base
       ctx.strokeStyle = 'rgba(6,10,24,0.95)';
       ctx.lineWidth = 11;
@@ -3095,7 +3603,7 @@ export class Renderer {
       ctx.strokeStyle = pc;
       ctx.lineWidth = 5;
       for (let i = 0; i < 6; i++) {
-        const a0 = t * (guarded ? 0.4 : 0.9) + (i / 6) * TAU;
+        const a0 = t * (open ? 0.9 : 0.4) + (i / 6) * TAU;
         ctx.beginPath();
         ctx.arc(0, 0, 42, a0, a0 + 0.55);
         ctx.stroke();
@@ -3107,6 +3615,10 @@ export class Renderer {
         ig.addColorStop(0, 'rgba(255,190,200,0.55)');
         ig.addColorStop(0.45, 'rgba(255,77,109,0.3)');
         ig.addColorStop(1, 'rgba(255,77,109,0.05)');
+      } else if (!open) {
+        ig.addColorStop(0, 'rgba(255,236,190,0.6)');
+        ig.addColorStop(0.45, 'rgba(255,209,102,0.32)');
+        ig.addColorStop(1, 'rgba(255,209,102,0.06)');
       } else {
         ig.addColorStop(0, 'rgba(225,255,238,0.9)');
         ig.addColorStop(0.45, 'rgba(125,255,178,0.42)');
@@ -3118,16 +3630,32 @@ export class Renderer {
       ctx.fill();
       // orbiting motes
       for (let i = 0; i < 6; i++) {
-        const a = -t * (guarded ? 0.8 : 1.6) + (i / 6) * TAU;
+        const a = -t * (open ? 1.6 : 0.8) + (i / 6) * TAU;
         const mr = 26 + Math.sin(t * 2 + i) * 6;
-        ctx.fillStyle = guarded ? 'rgba(255,200,210,0.9)' : 'rgba(235,255,244,0.95)';
+        ctx.fillStyle = open ? 'rgba(235,255,244,0.95)' : guarded ? 'rgba(255,200,210,0.9)' : 'rgba(255,233,176,0.95)';
         ctx.beginPath();
         ctx.arc(Math.cos(a) * mr, Math.sin(a) * mr * 0.6, 2.4, 0, TAU);
         ctx.fill();
       }
       ctx.globalCompositeOperation = 'source-over';
+      // kill bar — how many more beasts must fall before the exit opens
+      if (!open) {
+        const need = Math.max(1, game.portalKillsNeed());
+        const k = Math.min(1, game.portalKills / need);
+        const bw = 96;
+        ctx.fillStyle = 'rgba(6,10,24,0.88)';
+        ctx.fillRect(-bw / 2 - 4, -112, bw + 8, 18);
+        ctx.fillStyle = 'rgba(255,209,102,0.22)';
+        ctx.fillRect(-bw / 2, -107, bw, 8);
+        ctx.fillStyle = '#ffd166';
+        ctx.fillRect(-bw / 2, -107, bw * k, 8);
+        ctx.font = 'bold 12px "Chakra Petch", ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#ffe9b0';
+        ctx.fillText(`${game.portalKills} / ${need}`, 0, -116);
+      }
       // marker chevron above (only when open)
-      if (!guarded) {
+      if (open) {
         ctx.globalAlpha = 0.55 + Math.sin(t * 4) * 0.3;
         ctx.fillStyle = '#7dffb2';
         ctx.beginPath();
@@ -3148,24 +3676,45 @@ export class Renderer {
     const ctx = this.ctx;
     for (const c of game.chests) {
       const bob = Math.sin(game.time * 3 + c.x * 0.05) * 4;
-      const col = c.kind === 'buff' ? '#ffd166' : '#79f2ff';
+      // tiers read at a glance: bronze I, gold II, mythic III — blades stay cyan
+      const col = c.kind === 'buff' ? ['#e8a94d', '#ffd166', '#c77dff'][Math.min(2, c.tier - 1)] : '#79f2ff';
+      const glowR = c.kind === 'buff' ? [32, 40, 48][Math.min(2, c.tier - 1)] : 34;
       ctx.save();
       ctx.translate(c.x, c.y + bob);
+      if (c.kind === 'buff' && c.tier >= 3) ctx.scale(1.08, 1.08);
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.3 + Math.sin(game.time * 4) * 0.1;
+      ctx.globalAlpha = 0.3 + Math.sin(game.time * 4) * 0.1 + (c.kind === 'buff' && c.tier === 3 ? 0.12 : 0);
       ctx.fillStyle = col;
       ctx.beginPath();
-      ctx.arc(0, 0, 34, 0, TAU);
+      ctx.arc(0, 0, glowR, 0, TAU);
       ctx.fill();
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
       ctx.fillStyle = 'rgba(10,14,32,0.92)';
       ctx.strokeStyle = col;
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = c.kind === 'buff' && c.tier >= 2 ? 3.2 : 2.5;
       ctx.beginPath();
       ctx.roundRect(-20, -14, 40, 28, 6);
       ctx.fill();
       ctx.stroke();
+      // tier II+ get a second outline; tier III gets orbiting mythic sparks
+      if (c.kind === 'buff' && c.tier >= 2) {
+        ctx.globalAlpha = 0.55;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(-24, -18, 48, 36, 8);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      if (c.kind === 'buff' && c.tier === 3) {
+        for (let i = 0; i < 3; i++) {
+          const a = game.time * 2.4 + (i / 3) * TAU;
+          ctx.beginPath();
+          ctx.arc(Math.cos(a) * 34, Math.sin(a) * 24, 2.6, 0, TAU);
+          ctx.fillStyle = '#e2c6ff';
+          ctx.fill();
+        }
+      }
       ctx.beginPath();
       ctx.moveTo(-20, -2);
       ctx.lineTo(20, -2);
@@ -3266,8 +3815,9 @@ export class Renderer {
 
     const swordOut = game.sw.state !== 'held';
     for (const b of input.buttons) {
+      if (!b.visible) continue;
       const isBlink = b.id === 'blink';
-      const col = isBlink ? (swordOut ? '#ffd166' : '#79f2ff') : '#a97bff';
+      const col = b.id === 'portal' ? '#7dffb2' : isBlink ? (swordOut ? '#ffd166' : '#79f2ff') : '#a97bff';
       const press = b.pressed ? 1 : 0;
       ctx.globalCompositeOperation = 'lighter';
       this.blob(b.x, b.y, b.r * (1.6 + press * 0.4), col, 0.22 + press * 0.28);
@@ -3290,13 +3840,34 @@ export class Renderer {
         ctx.globalAlpha = alpha;
       }
       ctx.fillStyle = this.fade(col, 1);
-      const t = this.t();
-      ctx.font = `800 ${isBlink ? 13 : 11}px ${CANVAS_FONT}`;
-      ctx.fillText(
-        isBlink ? (swordOut ? t.btnBlink : t.btnThrow) : swordOut ? t.btnRecall : t.btnSlash,
-        b.x,
-        b.y + b.r * 0.02,
-      );
+      if (b.id === 'portal') {
+        // teleport glyph: orbit ring with an in-ward arrow
+        ctx.strokeStyle = this.fade(col, 1);
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r * 0.34, 0, TAU);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r * 0.6, -Math.PI * 0.35, Math.PI * 1.15);
+        ctx.stroke();
+        const ea = Math.PI * 1.15;
+        const ex = b.x + Math.cos(ea) * b.r * 0.6;
+        const ey = b.y + Math.sin(ea) * b.r * 0.6;
+        ctx.beginPath();
+        ctx.moveTo(ex + 5, ey + 4);
+        ctx.lineTo(ex - 5, ey - 1);
+        ctx.lineTo(ex + 1, ey - 7);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        const t = this.t();
+        ctx.font = `800 ${isBlink ? 13 : 11}px ${CANVAS_FONT}`;
+        ctx.fillText(
+          isBlink ? (swordOut ? t.btnBlink : t.btnThrow) : swordOut ? t.btnRecall : t.btnSlash,
+          b.x,
+          b.y + b.r * 0.02,
+        );
+      }
     }
     ctx.restore();
   }

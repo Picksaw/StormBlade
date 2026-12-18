@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from 'react';
-import type { Hud } from '../game/engine';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { BoltDivider, StormInsignia } from './Brand';
+import { BUFF_TIER_COLOR, buffClassOf, buffStatLine, type Hud } from '../game/engine';
 import { clamp, formatScore, type HighScore } from '../game/core';
 import { bladeLabel, STR, type Lang, type Strings } from '../game/i18n';
 import {
@@ -17,12 +18,14 @@ import {
 import type { Profile } from '../game/meta';
 import { challengeById, type ChallengeId, type DailyState } from '../game/daily';
 import { SHURIKEN_PATH, SHURIKEN_CENTRE } from '../game/axe-path';
+import { SFX_CUES } from '../game/sfx';
+import { sfx } from '../game/audio';
 
 /* ------------------------------------------------------------------ atoms */
 
-function Heart({ full }: { full: boolean }) {
+function Heart({ full, className = 'h-5 w-5 sm:h-6 sm:w-6' }: { full: boolean; className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" className={`h-5 w-5 sm:h-6 sm:w-6 ${full ? '' : 'opacity-25'}`}>
+    <svg viewBox="0 0 24 24" className={`${className} ${full ? '' : 'opacity-25'}`}>
       <path
         d="M12 21s-8-5.1-8-10.4C4 7.3 6.3 5 9.2 5c1.7 0 3 .8 2.8 2 .2-1.2 1.1-2 2.8-2C17.7 5 20 7.3 20 10.6 20 15.9 12 21 12 21z"
         fill={full ? '#ff4d6d' : '#2a3350'}
@@ -50,6 +53,15 @@ export function CoinIcon({ className = 'h-4 w-4' }: { className?: string }) {
   );
 }
 
+function GearIcon({ className = '' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className} aria-hidden>
+      <path d="M12 15.5A3.5 3.5 0 1 0 12 8.5a3.5 3.5 0 0 0 0 7Z" />
+      <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.65 8.85a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01A1.7 1.7 0 0 0 10.02 3V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56h.01a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51.87Z" />
+    </svg>
+  );
+}
+
 function GlobeIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8">
@@ -70,7 +82,7 @@ export function GemIcon({ className = 'h-4 w-4' }: { className?: string }) {
 
 export function GemPurse({ gems }: { gems: number }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-300/30 bg-cyan-300/10 px-2.5 py-1 text-xs font-bold text-cyan-200">
+    <span className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-300/30 bg-cyan-300/10 px-3 py-1.5 text-[0.8125rem] font-bold text-cyan-100 shadow-[inset_0_0_12px_rgba(121,242,255,0.06)]">
       <GemIcon className="h-3.5 w-3.5" />
       <span className="tabnum">{formatScore(gems)}</span>
     </span>
@@ -79,7 +91,7 @@ export function GemPurse({ gems }: { gems: number }) {
 
 export function Wallet({ coins }: { coins: number }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300/25 bg-amber-300/10 px-2.5 py-1 text-xs font-bold text-amber-300">
+    <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300/25 bg-amber-300/10 px-3 py-1.5 text-[0.8125rem] font-bold text-amber-200 shadow-[inset_0_0_12px_rgba(255,209,102,0.06)]">
       <CoinIcon className="h-3.5 w-3.5" />
       <span className="tabnum">{formatScore(coins)}</span>
     </span>
@@ -94,7 +106,7 @@ export function LangBtn({ lang, onLang, className = '' }: { lang: Lang; onLang: 
         e.preventDefault();
         onLang();
       }}
-      className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-lg border border-violet-300/30 bg-violet-300/10 px-3 py-1.5 text-xs font-bold text-violet-100 transition active:scale-95 ${className}`}
+      className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-lg border border-violet-300/30 bg-violet-300/10 px-3.5 py-2 text-xs font-bold text-violet-100 transition hover:border-violet-300/60 hover:shadow-[0_0_14px_rgba(169,123,255,0.25)] active:scale-95 ${className}`}
     >
       <GlobeIcon />
       {lang === 'en' ? 'فارسی' : 'English'}
@@ -145,7 +157,7 @@ export function Btn({
         e.preventDefault();
         onClick();
       }}
-      className={`${variant === 'primary' ? 'btn-primary' : 'btn-ghost'} pointer-events-auto rounded-xl px-6 py-3 text-sm font-bold tracking-[0.18em] uppercase transition-transform duration-100 select-none ${className}`}
+      className={`sb2-btn ${variant === 'primary' ? 'sb2-btn-primary' : 'sb2-btn-ghost'} pointer-events-auto select-none ${className}`}
     >
       {children}
     </button>
@@ -161,7 +173,7 @@ export function IconBtn({ onClick, label, children }: { onClick: () => void; lab
         e.preventDefault();
         onClick();
       }}
-      className="pointer-events-auto flex h-9 w-9 items-center justify-center rounded-lg border border-cyan-300/25 bg-cyan-300/10 text-cyan-200 transition active:scale-95 sm:h-10 sm:w-10"
+      className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-lg border border-cyan-300/25 bg-slate-950/70 text-cyan-200 shadow-[inset_0_0_12px_rgba(121,242,255,0.06)] transition hover:border-cyan-300/60 hover:text-cyan-100 hover:shadow-[0_0_16px_rgba(121,242,255,0.25)] active:scale-95 sm:h-11 sm:w-11"
     >
       {children}
     </button>
@@ -278,6 +290,7 @@ export function HudLayer({
   onPause,
   muted,
   onMute,
+  showMinimap,
 }: {
   hud: Hud;
   coins: number;
@@ -286,121 +299,336 @@ export function HudLayer({
   onPause: () => void;
   muted: boolean;
   onMute: () => void;
+  showMinimap: boolean;
 }) {
   const t = STR[lang];
+  const dict = t as unknown as Record<string, string>;
   const chargePct = hud.overcharge > 0 ? (hud.overcharge / 8) * 100 : hud.charge;
   const oc = hud.overcharge > 0;
   const mm = hud.map;
+  const hpMax = Math.max(1, hud.maxHp);
+  const hpPct = clamp((hud.hp / hpMax) * 100, 0, 100);
+  const hpCol = hpPct > 50 ? '#4ade80' : hpPct > 25 ? '#ffd166' : '#ff4d6d';
+  const hpLow = hpPct <= 30;
+
+  /* score count-up — the number climbs into place instead of snapping */
+  const [shown, setShown] = useState(hud.score);
+  const shownRef = useRef(hud.score);
+  useEffect(() => {
+    let raf = 0;
+    const step = () => {
+      const d = hud.score - shownRef.current;
+      if (Math.abs(d) < 1) {
+        shownRef.current = hud.score;
+        setShown(hud.score);
+        return;
+      }
+      shownRef.current += Math.sign(d) * Math.max(1, Math.abs(d) * 0.16);
+      setShown(Math.round(shownRef.current));
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [hud.score]);
+
+  const buffs = [
+    { val: hud.might, max: 4, label: t.hud_might, textCol: 'text-orange-300' },
+    { val: hud.tri, max: 5, label: t.hud_tri, textCol: 'text-cyan-300' },
+    { val: hud.freeze, max: 5, label: t.hud_freeze, textCol: 'text-sky-200' },
+    { val: hud.score2x, max: 5, label: t.hud_score2x, textCol: 'text-amber-300' },
+    { val: hud.blinkFree, max: 5, label: t.hud_blink_free, textCol: 'text-teal-200' },
+    { val: hud.speedBoost, max: 5, label: t.hud_speed_boost, textCol: 'text-emerald-300' },
+    { val: hud.slowMo, max: 5, label: t.hud_slow_mo, textCol: 'text-purple-300' },
+    { val: hud.hyperSpeed, max: 5, label: t.hud_hyper_speed, textCol: 'text-red-300' },
+    { val: hud.ghostPass, max: 5, label: t.hud_ghost_pass, textCol: 'text-fuchsia-300' },
+    { val: hud.magnet, max: 6, label: t.hud_magnet, textCol: 'text-lime-300' },
+    { val: hud.shieldOrb, max: 6, label: t.hud_shield, textCol: 'text-cyan-200' },
+  ].filter((b) => b.val > 0);
+
   return (
-    <div className="pointer-events-none absolute inset-0 z-10 select-none p-3 sm:p-5">
-      {/* Outlands minimap — chests, bosses, portal, player */}
-      {mm && (
+    <div
+      className={`pointer-events-none absolute inset-0 z-10 select-none p-4 sm:p-6${
+        hud.mode === 'word' ? ' opacity-70' : ''
+      }`}
+    >
+      {/* Arena god — top-center boss bar for the cloud-arena duel */}
+      {hud.godBar && (
+        <div className="absolute left-1/2 top-3 w-[min(86vw,26rem)] -translate-x-1/2" aria-label="god-bar">
+          <div
+            className={`rounded-md border px-3 py-1.5 ${
+              hud.godBar.rage ? 'border-rose-400/70 bg-rose-500/15' : 'border-violet-300/50 bg-black/55'
+            }`}
+          >
+            <div className="flex items-center justify-between text-[10px] font-black tracking-[0.2em] uppercase">
+              <span className={hud.godBar.rage ? 'text-rose-200' : 'text-violet-200'}>
+                {hud.godBar.name}
+                {hud.godBar.form >= 2 && <span className="ml-1.5 text-[9px] text-fuchsia-300">✦ FORM {hud.godBar.form}</span>}
+              </span>
+              <span className={`tabnum ${hud.godBar.rage ? 'animate-pulse text-rose-300' : 'text-white/70'}`}>
+                {hud.godBar.rage ? t.godRage.split(' — ')[0] : `${hud.godBar.hp}/${hud.godBar.maxHp}`}
+              </span>
+            </div>
+            <div className="mt-1 h-2 overflow-hidden rounded-full bg-white/10">
+              <div
+                className={`h-full rounded-full transition-all duration-200 ${
+                  hud.godBar.rage ? 'bg-rose-500' : 'bg-gradient-to-r from-violet-400 to-fuchsia-400'
+                }`}
+                style={{ width: `${Math.max(0, Math.min(100, (hud.godBar.hp / Math.max(1, hud.godBar.maxHp)) * 100))}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Outlands minimap — radar panel: rotating sweep, crosshair grid,
+          pulsing threats, distinct player marker */}
+      <div className="absolute right-4 top-56 flex flex-col items-end gap-2 sm:right-6 sm:top-64">
+      {mm && showMinimap && (
         <div
-          className="absolute right-3 top-40 w-28 overflow-hidden rounded-lg border border-white/30 bg-slate-950/90 shadow-[0_4px_16px_rgba(0,0,0,.55)] ring-1 ring-black/60 sm:right-5 sm:top-44 sm:w-36"
+          className="sb2-mm w-32 sm:w-40"
           style={{ aspectRatio: `${mm.w} / ${mm.h}` }}
           aria-label="minimap"
         >
-          <div
-            className="absolute inset-0 opacity-40"
-            style={{
-              backgroundImage:
-                'linear-gradient(rgba(255,255,255,.14) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.14) 1px, transparent 1px)',
-              backgroundSize: '25% 33.333%',
-            }}
-          />
-          {mm.blips.map((b, i) => (
-            <span
-              key={i}
-              className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full"
-              style={{
-                left: `${(b.x / mm.w) * 100}%`,
-                top: `${(b.y / mm.h) * 100}%`,
-                width: b.big ? 11 : 7,
-                height: b.big ? 11 : 7,
-                background: b.c,
-                border: '1.5px solid rgba(4,7,18,.95)',
-                boxShadow: `0 0 0 1px rgba(4,7,18,.55), 0 0 7px ${b.c}, inset 0 0 2.5px rgba(255,255,255,.75)`,
-              }}
-            />
-          ))}
+          <div className="sb2-mm-inner">
+            <span className="sb2-mm-cross" aria-hidden />
+            <span className="sb2-mm-sweep" aria-hidden />
+            {mm.blips.map((b, i) => (
+              <Fragment key={i}>
+                {b.ring && (
+                  <span
+                    className="sb2-mm-ring"
+                    aria-hidden
+                    style={{
+                      left: `${(b.x / mm.w) * 100}%`,
+                      top: `${(b.y / mm.h) * 100}%`,
+                      borderColor: b.c,
+                    }}
+                  />
+                )}
+                {b.me ? (
+                  <span
+                    className="sb2-mm-me"
+                    aria-hidden
+                    style={{ left: `${(b.x / mm.w) * 100}%`, top: `${(b.y / mm.h) * 100}%` }}
+                  />
+                ) : (
+                  <span
+                    className={`sb2-mm-dot${b.big ? ' sb2-mm-dot-big' : ''}`}
+                    aria-hidden
+                    style={{
+                      left: `${(b.x / mm.w) * 100}%`,
+                      top: `${(b.y / mm.h) * 100}%`,
+                      width: b.big ? 10 : 6.5,
+                      height: b.big ? 10 : 6.5,
+                      background: b.c,
+                      boxShadow: `0 0 7px ${b.c}, inset 0 0 2px rgba(255,255,255,.7)`,
+                    }}
+                  />
+                )}
+              </Fragment>
+            ))}
+          </div>
+          <span className="sb2-mm-tick sb2-mm-tick-a" aria-hidden />
+          <span className="sb2-mm-tick sb2-mm-tick-b" aria-hidden />
         </div>
       )}
-      <div className="flex items-start justify-between gap-3">
-        {/* score + hp */}
-        <div className="min-w-0">
-          <div className="flex items-end gap-2">
-            <div className="tabnum text-3xl leading-none font-bold text-cyan-100 glow-cyan sm:text-5xl">
-              {formatScore(hud.score)}
+
+      {/* Status column under the radar — portal progress, then storm difficulty */}
+      <div className="flex w-32 flex-col gap-2 sm:w-40">
+        {hud.portalBar && (
+          <div aria-label="portal-bar">
+            <div
+              className={`rounded-md border px-2 py-1.5 ${
+                hud.portalBar.open && !hud.portalBar.boss
+                  ? 'border-emerald-300/50 bg-emerald-300/10'
+                  : hud.portalBar.boss
+                    ? 'border-rose-400/50 bg-rose-500/10'
+                    : 'border-amber-300/40 bg-black/50'
+              }`}
+            >
+              <div
+                className={`mb-1 flex items-center justify-between text-[9px] font-black tracking-widest ${
+                  hud.portalBar.open && !hud.portalBar.boss
+                    ? 'text-emerald-200'
+                    : hud.portalBar.boss
+                      ? 'text-rose-200'
+                      : 'text-amber-200'
+                }`}
+              >
+                <span>
+                  {hud.portalBar.boss
+                    ? t.portalGuard
+                    : hud.portalBar.open
+                      ? hud.portalBar.started
+                        ? t.tpEnter
+                        : t.tpReady
+                      : t.tpBar}
+                </span>
+                <span className="tabnum">
+                  {hud.portalBar.open
+                    ? hud.portalBar.boss
+                      ? '!'
+                      : hud.portalBar.started
+                        ? '\u21b5'
+                        : '\u2713'
+                    : `${hud.portalBar.kills}/${hud.portalBar.need}`}
+                </span>
+              </div>
+              <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    hud.portalBar.open && !hud.portalBar.boss
+                      ? 'bg-emerald-400'
+                      : hud.portalBar.boss
+                        ? 'bg-rose-400'
+                        : 'bg-amber-300'
+                  }`}
+                  style={{
+                    width: `${Math.min(100, (hud.portalBar.kills / Math.max(1, hud.portalBar.need)) * 100)}%`,
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+        {hud.mode === 'outlands' && hud.storm !== undefined && (
+          <div aria-label="storm-level">
+            <div
+              className={`rounded-md border px-2 py-1.5 ${
+                hud.storm >= 10 ? 'border-rose-400/60 bg-rose-500/15' : 'border-sky-300/40 bg-black/50'
+              }`}
+            >
+              <div
+                className={`flex items-center justify-between text-[9px] font-black tracking-widest ${
+                  hud.storm >= 10 ? 'text-rose-200' : 'text-sky-200'
+                }`}
+              >
+                <span className="flex items-center gap-1">
+                  <svg viewBox="0 0 24 24" className="h-3 w-3" fill="currentColor" aria-hidden>
+                    <path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z" />
+                  </svg>
+                  {hud.storm >= 10 ? t.stormGod : t.stormLvl.replace('{n}', String(hud.storm))}
+                </span>
+                <span className="tabnum">{hud.storm >= 10 ? 'MAX' : `${hud.storm}/10`}</span>
+              </div>
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/10">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${
+                    hud.storm >= 10 ? 'bg-rose-400' : 'bg-sky-300'
+                  }`}
+                  style={{ width: `${Math.min(100, ((hud.runTime ?? 0) / 600) * 100)}%` }}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+      </div>
+
+      <div className="flex items-start justify-between gap-4">
+        {/* ── player state: score, health, charge, buffs — on a scrim so
+            ground pickups never read through the HUD ── */}
+        <div className="min-w-0 rounded-2xl border border-white/5 bg-[#05060f]/65 px-3 py-2">
+          <div className="flex items-end gap-2.5">
+            <div
+              className={`tabnum leading-none font-black text-cyan-100 glow-cyan ${
+                hud.mode === 'word' ? 'text-2xl' : 'text-5xl sm:text-7xl'
+              }`}
+              style={{ filter: 'drop-shadow(0 3px 18px rgba(121,242,255,0.28))' }}
+            >
+              {formatScore(shown)}
             </div>
             {hud.mult > 1 && (
               <div
                 key={hud.mult}
-                className="animate-pop rounded-md bg-amber-300/15 px-1.5 py-0.5 text-xs font-bold text-amber-300 glow-gold sm:text-sm"
+                className="sb2-pop rounded-md border border-amber-300/40 bg-amber-300/15 px-2 py-0.5 text-sm font-black text-amber-300 glow-gold sm:text-base"
               >
                 ×{hud.mult}
               </div>
             )}
           </div>
-          {hud.mode === 'outlands' ? (
-            <div className="mt-1.5 flex items-center gap-2">
-              <div className="h-3.5 w-40 overflow-hidden rounded-full border border-white/15 bg-black/40 sm:w-52">
-                <div
-                  className="h-full rounded-full transition-[width] duration-150"
-                  style={{
-                    width: `${Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100))}%`,
-                    background:
-                      hud.hp / Math.max(1, hud.maxHp) > 0.5
-                        ? '#4ade80'
-                        : hud.hp / Math.max(1, hud.maxHp) > 0.25
-                          ? '#ffd166'
-                          : '#ff4d6d',
-                  }}
-                />
-              </div>
-              <span className="tabnum text-[11px] font-bold text-white/85">
-                {Math.max(0, Math.ceil(hud.hp))}/{hud.maxHp}
+
+          {/* health — hidden during Lexicon (no damage: words only) */}
+          {hud.mode !== 'word' && (
+          <>
+          <div
+            key={Math.ceil(hud.hp)}
+            className={`sb2-vital sb2-vital-hp sb2-hit mt-2.5 w-56 sm:w-72 ${hpLow ? 'sb2-vital-low' : ''}`}
+          >
+            <Heart full={hpPct > 0} className="h-6 w-6 shrink-0 sm:h-7 sm:w-7" />
+            <div className="sb2-bar h-3.5 flex-1 sm:h-4">
+              <i
+                style={{
+                  width: `${hpPct}%`,
+                  background: `linear-gradient(90deg, ${hpCol}bb, ${hpCol})`,
+                  boxShadow: `0 0 10px ${hpCol}88`,
+                }}
+              />
+            </div>
+            <span className="tabnum text-[0.8125rem] leading-none font-black text-white/95">
+              {Math.max(0, Math.ceil(hud.hp))}/{hud.maxHp}
+            </span>
+          </div>
+          {armor > 0 && (
+            <div className="mt-1.5 flex items-center gap-1.5">
+              <span className="sb2-chip !border-sky-300/40 !bg-sky-300/12 !text-sky-200">
+                <ShieldIcon className="h-3.5 w-3.5" />
+                {armor}
               </span>
             </div>
-          ) : (
-            <div className="mt-1.5 flex items-center gap-0.5">
-              {Array.from({ length: hud.maxHp }).map((_, i) => (
-                <Heart key={i} full={i < hud.hp} />
-              ))}
-              {armor > 0 && (
-                <span className="ms-1.5 inline-flex items-center gap-0.5 rounded-md bg-sky-300/15 px-1 py-0.5 text-[10px] font-bold text-sky-200">
-                  <ShieldIcon className="h-3 w-3" />
-                  {armor}
-                </span>
-              )}
-            </div>
           )}
-          {hud.mode === 'outlands' && (
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="text-[11px] font-bold text-amber-300">
-                ◆ {hud.credits ?? 0} <span className="text-amber-300/60">{t.creditsLabel}</span>
-              </span>
-              {Object.entries(hud.buffs ?? {}).map(([k, n]) => (
-                <span key={k} className="rounded bg-amber-300/10 px-1 py-0.5 text-[9px] font-bold text-amber-200/90">
-                  {(t as unknown as Record<string, string>)[`outB_${k}`] ?? k}
-                  {n > 1 ? ` ×${n}` : ''}
-                </span>
-              ))}
-            </div>
+          </>
           )}
-          <div className="mt-2 h-1.5 w-32 overflow-hidden rounded-full bg-white/10 sm:w-44">
+          {/* low-HP edge glow — peripheral warning for fast combat */}
+          {hpLow && (
             <div
-              className={`h-full rounded-full transition-[width] duration-100 ${
-                oc ? 'bg-gradient-to-r from-amber-200 to-orange-400' : 'bg-gradient-to-r from-cyan-300 to-violet-400'
-              }`}
+              aria-hidden
+              className="pointer-events-none fixed inset-0 z-[-1]"
+              style={{ boxShadow: 'inset 0 0 130px rgba(255,45,90,0.38)' }}
+            />
+          )}
+
+          {/* outlands: credits + owned blessing tiers */}
+          {hud.mode === 'outlands' && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="text-[0.8125rem] font-black text-amber-300">
+                ◆ {hud.credits ?? 0} <span className="font-bold text-amber-300/60">{t.creditsLabel}</span>
+              </span>
+              {Object.entries(hud.buffs ?? {}).map(([k, n]) => {
+                const col = BUFF_TIER_COLOR[buffClassOf(k)];
+                const shown = Math.round(n * 10) / 10;
+                return (
+                  <span
+                    key={k}
+                    className="sb2-chip !border-white/15 !bg-white/[0.06] !text-[9px]"
+                    style={{ borderColor: `${col}66`, background: `${col}1f`, color: col }}
+                  >
+                    {dict[`outB_${k}`] ?? k}
+                    {shown > 1 ? ` ×${shown}` : ''}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+
+          {/* storm charge — combat meter, hidden during Lexicon */}
+          {hud.mode !== 'word' && (
+          <>
+          <div className="sb2-bar mt-2.5 h-2.5 w-40 sm:w-56">
+            <i
+              className={oc ? 'bg-gradient-to-r from-amber-200 to-orange-400' : 'bg-gradient-to-r from-cyan-300 to-violet-400'}
               style={{ width: `${chargePct}%` }}
             />
           </div>
-          <div className={`mt-0.5 text-[9px] font-bold tracking-[0.22em] ${oc ? 'text-amber-300' : 'text-cyan-200/50'}`}>
+          <div className={`mt-1 text-[9.5px] font-black tracking-[0.26em] uppercase ${oc ? 'text-amber-300' : 'text-cyan-200/55'}`}>
             {oc ? t.overcharged : t.stormCharge}
           </div>
+          </>
+          )}
+
           {/* LEXICON: word countdown + solved/failed tally */}
           {hud.mode === 'word' && (
-            <div className="mt-2">
+            <div className="mt-2.5">
               {(() => {
                 const left = hud.wordTime ?? 0;
                 const max = hud.wordTimeMax || 1;
@@ -408,82 +636,65 @@ export function HudLayer({
                 const low = left <= 4;
                 return (
                   <>
-                    <div className="flex items-center justify-between text-[9px] font-bold tracking-[0.16em] uppercase">
+                    <div className="flex items-center justify-between text-[10px] font-black tracking-[0.16em] uppercase">
                       <span className={low ? 'text-rose-300' : 'text-emerald-300'}>
                         {t.timeLabel}
                         {(hud.wordsDone || 0) >= 10 && <span className="ms-1 text-rose-400">⚡{t.halvedTag}</span>}
                       </span>
                       <span className={`tabnum ${low ? 'text-rose-300' : 'text-emerald-300'}`}>{left.toFixed(1)}s</span>
                     </div>
-                    <div className="mt-0.5 h-2 w-36 overflow-hidden rounded-full bg-white/10 sm:w-48">
-                      <div
-                        className={`h-full rounded-full transition-[width] duration-100 ${
+                    <div className="sb2-bar mt-1 h-2.5 w-44 sm:w-56">
+                      <i
+                        className={
                           low
                             ? 'bg-gradient-to-r from-rose-400 to-red-500'
                             : k < 0.5
                               ? 'bg-gradient-to-r from-amber-300 to-orange-400'
                               : 'bg-gradient-to-r from-emerald-300 to-green-400'
-                        } ${low ? 'animate-pulse' : ''}`}
+                        }
                         style={{ width: `${k * 100}%` }}
                       />
                     </div>
                   </>
                 );
               })()}
-              <div className="mt-1.5 flex items-center gap-2 text-[10px] font-bold tracking-[0.14em]">
-                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-400/12 px-1.5 py-0.5 text-emerald-300">
+              <div className="mt-2 flex items-center gap-2 text-[10.5px] font-black tracking-[0.14em]">
+                <span className="sb2-chip !border-emerald-400/30 !bg-emerald-400/12 !text-emerald-300">
                   ✓ <span className="tabnum">{hud.wordsDone || 0}</span>
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-md bg-rose-400/12 px-1.5 py-0.5 text-rose-300">
+                <span className="sb2-chip !border-rose-400/30 !bg-rose-400/12 !text-rose-300">
                   ✕ <span className="tabnum">{hud.wordsFailed || 0}</span>
                 </span>
               </div>
             </div>
           )}
 
-          {/* Active Buffs Stack underneath HP & Charge */}
-          <div className="mt-1.5 flex flex-col gap-1.5">
-            {[
-              { val: hud.might, max: 4, label: t.hud_might, from: 'from-orange-400', to: 'to-rose-500', textCol: 'text-orange-300' },
-              { val: hud.tri, max: 5, label: t.hud_tri, from: 'from-cyan-400', to: 'to-sky-500', textCol: 'text-cyan-300' },
-              { val: hud.freeze, max: 5, label: t.hud_freeze, from: 'from-sky-300', to: 'to-blue-400', textCol: 'text-sky-200' },
-              { val: hud.score2x, max: 5, label: t.hud_score2x, from: 'from-amber-300', to: 'to-yellow-500', textCol: 'text-amber-300' },
-              { val: hud.blinkFree, max: 5, label: t.hud_blink_free, from: 'from-teal-300', to: 'to-cyan-400', textCol: 'text-teal-200' },
-              { val: hud.speedBoost, max: 5, label: t.hud_speed_boost, from: 'from-emerald-300', to: 'to-green-500', textCol: 'text-emerald-300' },
-              { val: hud.slowMo, max: 5, label: t.hud_slow_mo, from: 'from-purple-400', to: 'to-violet-500', textCol: 'text-purple-300' },
-              { val: hud.hyperSpeed, max: 5, label: t.hud_hyper_speed, from: 'from-red-400', to: 'to-rose-600', textCol: 'text-red-300' },
-              { val: hud.ghostPass, max: 5, label: t.hud_ghost_pass, from: 'from-fuchsia-300', to: 'to-pink-500', textCol: 'text-fuchsia-300' },
-              { val: hud.magnet, max: 6, label: t.hud_magnet, from: 'from-lime-300', to: 'to-green-400', textCol: 'text-lime-300' },
-              { val: hud.shieldOrb, max: 6, label: t.hud_shield, from: 'from-cyan-300', to: 'to-indigo-400', textCol: 'text-cyan-200' },
-            ].map(
-              (b, idx) =>
-                b.val > 0 && (
-                  <div key={idx} className="w-36 sm:w-44">
-                    <div className="flex items-center justify-between text-[9px] font-bold tracking-[0.16em] uppercase">
-                      <span className={b.textCol}>{b.label}</span>
-                      <span className={`tabnum opacity-85 ${b.textCol}`}>{b.val.toFixed(1)}s</span>
-                    </div>
-                    <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                      <div
-                        className={`h-full rounded-full bg-gradient-to-r ${b.from} ${b.to} transition-[width] duration-100`}
-                        style={{ width: `${clamp((b.val / b.max) * 100, 0, 100)}%` }}
-                      />
-                    </div>
-                  </div>
-                ),
-            )}
-          </div>
+          {/* active blessings — glanceable chips instead of a bar stack */}
+          {buffs.length > 0 && hud.mode !== 'word' && (
+            <div className="mt-2.5 flex max-w-[15rem] flex-wrap gap-1.5 sm:max-w-[20rem]">
+              {buffs.map((b, idx) => (
+                <span
+                  key={idx}
+                  className="sb2-chip sb2-pop !px-2 !py-1 !text-[9.5px]"
+                  style={{ animationDelay: `${idx * 20}ms` }}
+                >
+                  <span className={`font-extrabold ${b.textCol}`}>{b.label}</span>
+                  <span className={`tabnum opacity-75 ${b.textCol}`}>{b.val.toFixed(1)}s</span>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* wallet, buttons, wave */}
-        <div className="flex flex-col items-end gap-1.5">
-          <span className="flex items-center gap-1.5">
+        {/* ── wallet, controls, wave ── */}
+        <div className="flex flex-col items-end gap-2">
+          <span className="flex items-center gap-2">
             {(hud.gems || 0) > 0 && (
               <span
                 key={hud.gems}
-                className="animate-pop inline-flex items-center gap-1 rounded-lg border border-cyan-300/30 bg-cyan-300/10 px-2 py-1 text-xs font-bold text-cyan-200"
+                className="sb2-pop inline-flex items-center gap-1.5 rounded-lg border border-cyan-300/30 bg-cyan-300/10 px-2.5 py-1.5 text-[0.8125rem] font-black text-cyan-100"
               >
-                <GemIcon className="h-3.5 w-3.5" />
+                <GemIcon className="h-4 w-4" />
                 <span className="tabnum">{hud.gems}</span>
               </span>
             )}
@@ -492,34 +703,35 @@ export function HudLayer({
           <div className="flex items-center gap-2">
             <IconBtn onClick={onMute} label="sound">
               {muted ? (
-                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M11 5 6 9H3v6h3l5 4V5z" />
                   <path d="m17 9 4 6M21 9l-4 6" />
                 </svg>
               ) : (
-                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M11 5 6 9H3v6h3l5 4V5z" />
                   <path d="M16 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12" />
                 </svg>
               )}
             </IconBtn>
             <IconBtn onClick={onPause} label="pause">
-              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor">
+              <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="currentColor">
                 <rect x="6" y="5" width="4" height="14" rx="1" />
                 <rect x="14" y="5" width="4" height="14" rx="1" />
               </svg>
             </IconBtn>
           </div>
-          <div className="text-right">
+          <div className="rounded-2xl border border-white/5 bg-[#05060f]/65 px-3 py-1.5 text-end">
             {hud.mode === 'word' ? (
               <>
                 <div
                   key={hud.phase}
-                  className="animate-slide text-xl font-bold tracking-[0.14em] text-emerald-200 sm:text-2xl"
+                  className="sb2-rise text-2xl font-black tracking-[0.14em] text-emerald-200 sm:text-3xl"
+                  style={{ filter: 'drop-shadow(0 2px 12px rgba(109,255,176,0.3))' }}
                 >
                   {t.phaseLabel} {hud.phase || 1}
                 </div>
-                <div className="tabnum text-[10px] tracking-[0.2em] text-emerald-200/50">
+                <div className="tabnum text-[10.5px] font-bold tracking-[0.22em] text-emerald-200/55">
                   {hud.wordsDone || 0} {t.wordsLabel}
                 </div>
               </>
@@ -527,7 +739,8 @@ export function HudLayer({
               <>
                 <div
                   key={hud.wave}
-                  className="animate-slide text-xl font-bold tracking-[0.14em] text-violet-200 sm:text-2xl"
+                  className="sb2-rise text-2xl font-black tracking-[0.14em] text-violet-200 sm:text-3xl"
+                  style={{ filter: 'drop-shadow(0 2px 12px rgba(169,123,255,0.3))' }}
                 >
                   {hud.mode === 'halls'
                     ? `${t.bossLabel} ${hud.wave}`
@@ -535,7 +748,7 @@ export function HudLayer({
                       ? `${t.timeLabel} ${Math.floor((hud.runTime ?? 0) / 60)}:${String(Math.floor((hud.runTime ?? 0) % 60)).padStart(2, '0')}`
                       : `${t.waveLabel} ${hud.wave}`}
                 </div>
-                <div className="tabnum text-[10px] tracking-[0.2em] text-cyan-200/45">
+                <div className="tabnum text-[10.5px] font-bold tracking-[0.22em] text-cyan-200/50">
                   {hud.kills} {t.slain}
                 </div>
               </>
@@ -544,46 +757,8 @@ export function HudLayer({
         </div>
       </div>
 
-      {/* kill-streak combo meter */}
-      {(hud.streak || 0) > 0 && (
-        <div className="pointer-events-none absolute inset-x-0 top-40 flex justify-center sm:top-44">
-          <div className="text-center">
-            <div className="flex items-center justify-center gap-1">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <span
-                  key={i}
-                  className={`h-2.5 w-6 rounded-full transition-all duration-150 ${
-                    i < (hud.streak || 0) ? 'bg-amber-300 shadow-[0_0_10px_rgba(255,209,102,0.8)]' : 'bg-white/12'
-                  }`}
-                />
-              ))}
-            </div>
-            <div className="mt-1 text-[10px] font-bold tracking-[0.22em] text-amber-300/80">
-              {(hud.streak || 0)}/5 · {((hud.streakT || 0)).toFixed(1)}s
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* combo tally */}
-      {(hud.combos || 0) > 0 && (
-        <div className="pointer-events-none absolute inset-x-0 top-56 flex justify-center sm:top-60">
-          <div key={hud.combos} className="animate-pop text-2xl font-bold text-amber-300 glow-gold sm:text-3xl">
-            {t.comboWord} ×{hud.combos}
-          </div>
-        </div>
-      )}
-
-      {/* combo */}
-      {hud.combo > 1 && (
-        <div className="pointer-events-none absolute inset-x-0 top-24 flex justify-center sm:top-28">
-          <div key={hud.combo} className="animate-pop text-center">
-            <div className="text-2xl font-bold text-amber-300 glow-gold sm:text-3xl">
-              {hud.combo} {t.chain}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* combo / streak indicators intentionally removed — center stays
+          clear for combat (per design direction: fast-paced readability) */}
     </div>
   );
 }
@@ -591,7 +766,7 @@ export function HudLayer({
 /* ---------------------------------------------------------------- screens */
 
 /** Device the run was played on — PC or Android. */
-function PlatformIcon({ p }: { p?: 'pc' | 'android' }) {
+export function PlatformIcon({ p }: { p?: 'pc' | 'android' }) {
   const android = p === 'android';
   return (
     <span title={android ? 'Android' : 'PC'} className="inline-flex items-center">
@@ -690,10 +865,10 @@ export function ScoreTable({
     );
   }
   return (
-    <div className="scrollthin max-h-52 overflow-y-auto rounded-xl border border-cyan-300/15 bg-black/30">
+    <div className="scrollthin max-h-52 overflow-y-auto rounded-lg border border-cyan-300/12 bg-slate-950/60">
       <table className="w-full text-left text-xs sm:text-sm">
         <thead>
-          <tr className="text-[9px] tracking-[0.2em] text-cyan-200/40">
+          <tr className="text-[9px] tracking-[0.2em] text-cyan-200/50">
             <th className="px-3 py-2 font-semibold">#</th>
             <th className="px-2 py-2 font-semibold">NAME</th>
             {showBlade && <th className="px-1 py-2 text-center font-semibold">BLADE</th>}
@@ -706,8 +881,8 @@ export function ScoreTable({
           {scores.map((s, i) => (
             <tr
               key={i}
-              className={`border-t border-white/5 ${
-                highlight === i ? 'bg-amber-300/10 text-amber-200' : i === 0 ? 'text-cyan-100' : 'text-cyan-200/70'
+              className={`border-t border-white/5 transition-colors hover:bg-cyan-400/[0.05] ${
+                highlight === i ? 'bg-amber-300/10 text-amber-200' : i === 0 ? 'text-cyan-100' : 'text-cyan-200/75'
               }`}
             >
               <td className="px-3 py-1.5 font-bold opacity-60">{i + 1 + rankOffset}</td>
@@ -1050,6 +1225,7 @@ export function PauseScreen({
   onMute,
   lang,
   onLang,
+  onSettings,
 }: {
   onResume: () => void;
   onRestart: () => void;
@@ -1058,15 +1234,32 @@ export function PauseScreen({
   onMute: () => void;
   lang: Lang;
   onLang: () => void;
+  onSettings: () => void;
 }) {
   const t = STR[lang];
   return (
-    <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#05060f]/75 p-4 backdrop-blur-sm">
-      <div className="panel animate-pop w-full max-w-xs rounded-2xl p-6 text-center">
-        <h2 className="text-3xl font-bold tracking-[0.2em] text-cyan-100 glow-cyan">{t.paused}</h2>
-        <p className="mt-1 text-[10px] tracking-[0.24em] text-cyan-200/40">{t.stormWaits}</p>
-        <div className="mt-6 grid gap-2.5">
-          <Btn onClick={onResume} className="w-full">
+    <div className="sb2-scrim absolute inset-0 z-20 flex items-center justify-center p-4">
+      {/* subtle branching lightning behind the panel */}
+      <svg
+        aria-hidden
+        className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.14]"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+      >
+        <path d="M12 0 16 14 11 15 18 34 14 33 22 60" fill="none" stroke="#79f2ff" strokeWidth="0.35" />
+        <path d="M86 100 82 84 87 83 80 62 84 63 77 40" fill="none" stroke="#a97bff" strokeWidth="0.3" />
+      </svg>
+
+      <div className="sb2-panel sb2-enter relative max-h-[92vh] w-full max-w-sm overflow-x-hidden overflow-y-auto rounded-2xl p-7 text-center shadow-[0_40px_120px_rgba(0,0,0,0.65)]">
+        <div className="mx-auto mb-3 w-fit drop-shadow-[0_0_16px_rgba(121,242,255,0.4)]">
+          <StormInsignia className="h-14 w-14" />
+        </div>
+        <h2 className="text-[2.25rem] leading-none font-black tracking-[0.2em] text-cyan-100 glow-cyan">{t.paused}</h2>
+        <p className="sb2-eyebrow mt-2 !tracking-[0.32em] !text-cyan-200/45">{t.stormWaits}</p>
+        <BoltDivider className="mx-auto mt-4 h-2 w-40" />
+
+        <div className="mt-5 grid gap-2.5">
+          <Btn onClick={onResume} className="sb2-btn-primary w-full !py-3.5 !text-[0.875rem]">
             {t.resume}
           </Btn>
           <Btn onClick={onRestart} variant="ghost" className="w-full">
@@ -1075,13 +1268,19 @@ export function PauseScreen({
           <Btn onClick={onMute} variant="ghost" className="w-full">
             {t.sound}: {muted ? t.soundOff : t.soundOn}
           </Btn>
+          <Btn onClick={onSettings} variant="ghost" className="w-full">
+            <span className="inline-flex items-center justify-center gap-2">
+              <GearIcon className="h-4 w-4" />
+              {t.pauseSettings}
+            </span>
+          </Btn>
           <Btn onClick={onLang} variant="ghost" className="w-full">
             <span className="inline-flex items-center justify-center gap-2">
               <GlobeIcon className="h-4 w-4" />
               {lang === 'en' ? 'فارسی' : 'English'}
             </span>
           </Btn>
-          <Btn onClick={onQuit} variant="ghost" className="w-full">
+          <Btn onClick={onQuit} variant="ghost" className="w-full !text-slate-300">
             {t.mainMenu}
           </Btn>
         </div>
@@ -1133,11 +1332,11 @@ export function GameOverScreen({
 }) {
   const t = STR[lang];
   return (
-    <div className="overlay-scroll absolute inset-0 z-20 flex items-center justify-center overflow-y-auto bg-gradient-to-b from-[#12030a]/80 via-[#05060f]/88 to-[#05060f]/95 p-4">
+    <div className="overlay-scroll absolute inset-0 z-20 flex items-center justify-center overflow-y-auto bg-gradient-to-b from-[#12030a]/80 via-[#05060f]/88 to-[#05060f]/95 p-4 backdrop-blur-md">
       {/* m-auto keeps the card centred but lets short (landscape) screens scroll all the way to its top */}
-      <div className="animate-pop m-auto w-full max-w-sm pb-2">
+      <div className="sb2-panel sb2-enter m-auto w-full max-w-sm overflow-hidden rounded-2xl p-5 pb-2 shadow-[0_40px_120px_rgba(0,0,0,0.65)]">
         <div className="text-center">
-          <h2 className="text-4xl font-bold tracking-[0.16em] text-rose-300 glow-red sm:text-5xl">{t.youFell}</h2>
+          <h2 className="text-4xl font-black tracking-[0.16em] text-rose-300 glow-red sm:text-5xl">{t.youFell}</h2>
           {rank === 0 && (
             <div className="mt-2 inline-block rounded-full bg-amber-300/15 px-3 py-1 text-[10px] font-bold tracking-[0.24em] text-amber-300 glow-gold">
               {t.newRecord}
@@ -1145,10 +1344,10 @@ export function GameOverScreen({
           )}
         </div>
 
-        <div className="panel mt-4 rounded-2xl p-5">
+        <div className="mt-4 rounded-xl border border-white/5 bg-white/[0.03] p-5">
           <div className="text-center">
-            <div className="text-[10px] tracking-[0.28em] text-cyan-200/45">{t.finalScore}</div>
-            <div className="tabnum text-5xl font-bold text-cyan-100 glow-cyan">{formatScore(score)}</div>
+            <div className="sb2-eyebrow">{t.finalScore}</div>
+            <div className="tabnum text-6xl font-black text-cyan-100 glow-cyan">{formatScore(score)}</div>
             <div className="mt-2 flex items-center justify-center">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/25 bg-amber-300/10 px-3 py-1 text-xs font-bold text-amber-300 glow-gold">
                 <CoinIcon className="h-3.5 w-3.5" />+{formatScore(coinsEarned)} {t.earnedWord}
@@ -1403,9 +1602,9 @@ export function ArmoryScreen({
   const t = STR[lang];
   const [tab, setTab] = useState<'hero' | 'sword' | 'map'>('sword');
   return (
-    <div className="absolute inset-0 z-30 overflow-hidden bg-[#05060f]/95 backdrop-blur-sm" data-uiblock>
+    <div className="absolute inset-0 z-30 overflow-hidden sb2-scrim" data-uiblock>
       <div className="overlay-scroll h-full overflow-y-auto p-4">
-        <div className="animate-pop mx-auto w-full max-w-md pb-10">
+        <div className="sb2-enter mx-auto w-full max-w-md pb-10">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-2xl font-bold tracking-[0.18em] text-cyan-100 glow-cyan">{t.armoryTitle}</h2>
@@ -1439,8 +1638,8 @@ export function ArmoryScreen({
                 }}
                 className={`rounded-xl border py-2.5 text-xs font-bold tracking-[0.2em] uppercase transition ${
                   tab === k
-                    ? 'border-cyan-300/60 bg-cyan-300/15 text-cyan-100'
-                    : 'border-white/10 bg-white/[0.03] text-cyan-200/45'
+                    ? 'border-cyan-300/60 bg-cyan-300/15 text-cyan-100 shadow-[0_0_18px_rgba(121,242,255,0.18)]'
+                    : 'border-white/10 bg-white/[0.03] text-cyan-200/45 hover:border-white/25 hover:text-cyan-200/75'
                 }`}
               >
                 {label}
@@ -1556,11 +1755,11 @@ export function DailyScreen({
 
   return (
     <div
-      className="overlay-scroll absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-[#05060f]/95 p-4 backdrop-blur-sm"
+      className="overlay-scroll absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-[#05060f]/92 p-4 backdrop-blur-md"
       data-uiblock
     >
       {/* m-auto keeps the card centred but lets short (landscape) screens scroll all the way to its top */}
-      <div className="panel animate-pop m-auto w-full max-w-md rounded-2xl p-5 sm:p-6">
+      <div className="panel sb2-enter m-auto w-full max-w-md rounded-2xl p-5 sm:p-6 shadow-[0_40px_120px_rgba(0,0,0,0.65)]">
         <div className="flex items-start justify-between">
           <div>
             <h2 className="text-xl font-bold tracking-[0.14em] text-cyan-100 glow-cyan">{t.dailyTitle}</h2>
@@ -1698,10 +1897,10 @@ export function AuthScreen({
 
   return (
     <div
-      className="overlay-scroll absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-[#05060f]/95 p-4 backdrop-blur-sm"
+      className="overlay-scroll absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-[#05060f]/92 p-4 backdrop-blur-md"
       data-uiblock
     >
-      <div className="panel animate-pop w-full max-w-sm rounded-2xl p-5 sm:p-6">
+      <div className="panel sb2-enter w-full max-w-sm rounded-2xl p-5 sm:p-6 shadow-[0_40px_120px_rgba(0,0,0,0.65)]">
         <div className="flex items-start justify-between">
           <div>
             <h2 className="text-xl font-bold tracking-[0.16em] text-cyan-100 glow-cyan">{t.authTitle}</h2>
@@ -1731,8 +1930,8 @@ export function AuthScreen({
               }}
               className={`rounded-xl border py-2.5 text-xs font-bold tracking-[0.16em] uppercase transition ${
                 tab === k
-                  ? 'border-cyan-300/60 bg-cyan-300/15 text-cyan-100'
-                  : 'border-white/10 bg-white/[0.03] text-cyan-200/45'
+                  ? 'border-cyan-300/60 bg-cyan-300/15 text-cyan-100 shadow-[0_0_18px_rgba(121,242,255,0.18)]'
+                  : 'border-white/10 bg-white/[0.03] text-cyan-200/45 hover:border-white/25 hover:text-cyan-200/75'
               }`}
             >
               {label}
@@ -1752,7 +1951,7 @@ export function AuthScreen({
               // strip anything that isn't an English letter/number/_/- as you type
               onChange={(e) => setUser(e.target.value.replace(/[^A-Za-z0-9_-]/g, ''))}
               placeholder={t.authUserPh}
-              className="w-full rounded-lg border border-cyan-300/25 bg-black/45 px-3 py-2 text-sm font-bold tracking-wide text-cyan-100 outline-none placeholder:font-normal placeholder:text-cyan-200/25 focus:border-cyan-300/60"
+              className="sb2-input w-full font-bold tracking-wide text-cyan-100 placeholder:font-normal placeholder:text-cyan-200/30"
             />
           </div>
           <div>
@@ -1766,7 +1965,7 @@ export function AuthScreen({
                 if (e.key === 'Enter') void submit();
               }}
               placeholder={t.authPassPh}
-              className="w-full rounded-lg border border-cyan-300/25 bg-black/45 px-3 py-2 text-sm font-bold tracking-wide text-cyan-100 outline-none placeholder:font-normal placeholder:text-cyan-200/25 focus:border-cyan-300/60"
+              className="sb2-input w-full font-bold tracking-wide text-cyan-100 placeholder:font-normal placeholder:text-cyan-200/30"
             />
           </div>
           <p className="text-[9px] leading-relaxed tracking-[0.06em] text-cyan-200/40">{t.authRule}</p>
@@ -1806,7 +2005,7 @@ export function ApkGuideScreen({ onClose, lang }: { onClose: () => void; lang: L
   const t = STR[lang];
   return (
     <div className="absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-[#05060f]/95 p-4 backdrop-blur-sm" data-uiblock>
-      <div className="panel animate-pop w-full max-w-md rounded-2xl p-5 sm:p-6">
+      <div className="panel sb2-enter w-full max-w-md rounded-2xl p-5 sm:p-6">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-xl font-bold tracking-[0.14em] text-emerald-300 glow-cyan">{t.apkTitle}</h2>
@@ -1847,25 +2046,373 @@ export function ApkGuideScreen({ onClose, lang }: { onClose: () => void; lang: L
 }
 
 
+/* ------------------------------------------------------ outlands victory */
+
+/** Final reward screen after the map-15 god falls: gems, coins, and one
+ *  random item from the whole collection (sword / swordsman / map). */
+export function OutlandsVictory({
+  win,
+  lang,
+  onContinue,
+}: {
+  win: { gems: number; coins: number; item: string | null };
+  lang: Lang;
+  onContinue: () => void;
+}) {
+  const t = STR[lang];
+  const [opened, setOpened] = useState(false);
+  return (
+    <div
+      className="fixed inset-0 z-[95] flex items-center justify-center overflow-y-auto bg-[#05060f]/92 p-4 backdrop-blur-md"
+      data-uiblock
+    >
+      <div className="sb2-panel sb2-enter m-auto w-full max-w-md rounded-2xl border-2 border-amber-300/50 p-6 text-center shadow-[0_40px_120px_rgba(0,0,0,0.75)]">
+        <div className="mb-1 text-[11px] font-black tracking-[0.3em] text-amber-300 uppercase">{t.modeOutlands}</div>
+        <h2 className="text-2xl font-black tracking-[0.14em] text-cyan-100 glow-cyan">{t.outlandsVictoryTitle}</h2>
+        <p className="mt-2 text-sm text-slate-300">{t.outlandsVictorySub}</p>
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+          <span className="sb2-chip !border-cyan-300/40 !bg-cyan-300/10 !text-cyan-100">
+            💎 {t.victoryGems.replace('{n}', String(win.gems))}
+          </span>
+          <span className="sb2-chip !border-amber-300/40 !bg-amber-300/10 !text-amber-200">
+            🪙 {t.victoryCoins.replace('{n}', String(win.coins))}
+          </span>
+        </div>
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            if (opened) return;
+            setOpened(true);
+            sfx.victory();
+          }}
+          className={`pointer-events-auto mt-5 w-full rounded-xl border-2 px-4 py-3.5 text-sm font-black tracking-[0.14em] uppercase transition active:scale-[0.97] ${
+            opened
+              ? 'border-emerald-300/60 bg-emerald-300/15 text-emerald-200'
+              : 'border-amber-300/60 bg-amber-300/15 text-amber-200 hover:border-amber-200'
+          }`}
+        >
+          {opened
+            ? win.item
+              ? t.victoryBoxReveal.replace('{item}', win.item)
+              : t.victoryBoxEmpty.replace('{n}', '250')
+            : t.victoryBoxBtn}
+        </button>
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            onContinue();
+          }}
+          className="pointer-events-auto mt-3 w-full rounded-xl border border-white/15 bg-white/[0.04] px-4 py-3 text-sm font-bold tracking-[0.12em] text-slate-200 transition hover:border-white/35"
+        >
+          {t.victoryContinue}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------- settings */
+
+export type UserSettings = {
+  uiScale: number;
+  masterVol: number;
+  musicVol: number;
+  sfxVol: number;
+  shake: boolean;
+  reduceMotion: boolean;
+  reduceFx: boolean;
+  fxGlow: boolean;
+  fxFlash: boolean;
+  gfxPreset: string;
+  minimap: boolean;
+  camSmooth: number;
+  audioSystem: 'classic' | 'experimental';
+  musicStyle: 'hiphop' | 'jazz' | 'metal' | 'phonk';
+  /** Advanced Audio per-cue switches — absent cue = on (score ships off). */
+  cues?: Record<string, boolean>;
+};
+
+export function SettingsScreen({
+  settings,
+  onChange,
+  onReset,
+  onClose,
+  lang,
+}: {
+  settings: UserSettings;
+  onChange: (patch: Partial<UserSettings>) => void;
+  onReset: () => void;
+  onClose: () => void;
+  lang: Lang;
+}) {
+  const t = STR[lang];
+  const labels = t as unknown as Record<string, string>;
+  const [panel, setPanel] = useState<'main' | 'adv' | 'gfx'>('main');
+  // the advanced rack only unlocks with experimental audio selected AND on
+  const advEnabled = settings.audioSystem === 'experimental';
+  const cueOn = (c: string) => settings.cues?.[c] ?? c !== 'score';
+  const setCue = (c: string, on: boolean) => onChange({ cues: { ...(settings.cues ?? {}), [c]: on } });
+  const slider = (label: string, value: number, min: number, max: number, set: (v: number) => void) => (
+    <div className="sb2-set-row">
+      <span className="sb2-set-label">{label}</span>
+      <div className="flex w-40 items-center gap-3 sm:w-48">
+        <input
+          type="range"
+          className="sb2-range"
+          min={min}
+          max={max}
+          step={0.05}
+          value={value}
+          aria-label={label}
+          onChange={(e) => set(Number(e.target.value))}
+          style={{ ['--sb-fill' as string]: `${((value - min) / (max - min)) * 100}%` }}
+        />
+        <span className="tabnum w-10 text-end text-[0.6875rem] font-bold text-cyan-200">
+          {Math.round(value * 100)}%
+        </span>
+      </div>
+    </div>
+  );
+  const toggle = (label: string, on: boolean, set: (v: boolean) => void) => (
+    <div className="sb2-set-row">
+      <span className="sb2-set-label">{label}</span>
+      <button
+        role="switch"
+        aria-checked={on}
+        aria-label={label}
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          set(!on);
+        }}
+        className="sb2-toggle pointer-events-auto"
+        data-on={on}
+      />
+    </div>
+  );
+
+  return (
+    <div
+      className="overlay-scroll fixed inset-0 z-[85] flex items-center justify-center overflow-y-auto bg-[#05060f]/88 p-4 backdrop-blur-md"
+      data-uiblock
+    >
+      <div className="sb2-panel sb2-enter m-auto w-full max-w-md rounded-2xl p-5 shadow-[0_40px_120px_rgba(0,0,0,0.7)] sm:p-6">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <StormInsignia className="h-9 w-9 shrink-0" glow={false} />
+            <div>
+              <h2 className="text-xl font-black tracking-[0.16em] text-cyan-100 glow-cyan">{panel === 'adv' ? t.advAudioTitle : panel === 'gfx' ? t.gfxTitle : t.settingsTitle}</h2>
+            </div>
+          </div>
+          <IconBtn onClick={onClose} label="close">
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.4">
+              <path d="m6 6 12 12M18 6 6 18" />
+            </svg>
+          </IconBtn>
+        </div>
+
+        <div className="mt-4">
+          {(panel === 'adv' || panel === 'gfx') && (
+            <div className="mb-2">
+              <button
+                type="button"
+                aria-label="settings-back"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  setPanel('main');
+                }}
+                className="pointer-events-auto rounded-md border border-white/10 bg-white/[0.03] px-3 py-1 text-[11px] font-bold tracking-wide text-slate-300 transition hover:border-white/30"
+              >
+                ‹ {t.advAudioBack}
+              </button>
+            </div>
+          )}
+          {panel === 'adv'
+            ? SFX_CUES.map((c) => {
+                const key = `cue${c.charAt(0).toUpperCase()}${c.slice(1)}`;
+                const name = labels[key] ?? c;
+                const on = cueOn(c);
+                return (
+                  <div key={c} className="sb2-set-row">
+                    <span className="sb2-set-label">{name}</span>
+                    <button
+                      role="switch"
+                      aria-checked={on}
+                      aria-label={name}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        setCue(c, !on);
+                      }}
+                      className="sb2-toggle pointer-events-auto"
+                      data-on={on}
+                    />
+                  </div>
+                );
+              })
+            : null}
+          {panel === 'gfx' && (
+            <>
+              <div className="sb2-set-row">
+                <span className="sb2-set-label">{t.gfxPreset}</span>
+                <div className="flex gap-1.5" role="group" aria-label={t.gfxPreset}>
+                  {([
+                    ['smooth', t.gfxSmooth],
+                    ['balanced', t.gfxBalanced],
+                    ['crispy', t.gfxCrispy],
+                  ] as const).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={settings.gfxPreset === id}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        if (id === 'smooth') onChange({ gfxPreset: 'smooth', reduceFx: true, fxGlow: false, fxFlash: false });
+                        else if (id === 'balanced') onChange({ gfxPreset: 'balanced', reduceFx: false, fxGlow: true, fxFlash: false });
+                        else onChange({ gfxPreset: 'crispy', reduceFx: false, fxGlow: true, fxFlash: true });
+                      }}
+                      className="pointer-events-auto rounded-md border px-2.5 py-1 text-[11px] font-bold tracking-wide transition"
+                      style={
+                        settings.gfxPreset === id
+                          ? { borderColor: '#79f2ff', color: '#79f2ff', background: 'rgba(121,242,255,0.12)' }
+                          : { borderColor: 'rgba(255,255,255,0.12)', color: '#94a3b8' }
+                      }
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {toggle(t.setFx, settings.reduceFx, (v) => onChange({ reduceFx: v, gfxPreset: 'custom' }))}
+              {toggle(t.gfxGlow, settings.fxGlow, (v) => onChange({ fxGlow: v, gfxPreset: 'custom' }))}
+              {toggle(t.gfxFlash, settings.fxFlash, (v) => onChange({ fxFlash: v, gfxPreset: 'custom' }))}
+              <p className="px-1 pb-1 pt-2 text-[11px] leading-relaxed text-slate-400">{t.gfxHint}</p>
+            </>
+          )}
+          {panel === 'main' && (
+            <>
+          {slider(t.setUiSize, settings.uiScale, 0.85, 1.5, (v) => onChange({ uiScale: v }))}
+          {slider(t.setCamSmooth, settings.camSmooth, 0, 1, (v) => onChange({ camSmooth: v }))}
+          {slider(t.setMasterVol, settings.masterVol, 0, 1, (v) => onChange({ masterVol: v }))}
+          {slider(t.setMusicVol, settings.musicVol, 0, 1, (v) => onChange({ musicVol: v }))}
+          {slider(t.setSfxVol, settings.sfxVol, 0, 1, (v) => onChange({ sfxVol: v }))}
+          {toggle(t.setAudioExp, settings.audioSystem === 'experimental', (v) => onChange({ audioSystem: v ? 'experimental' : 'classic' }))}
+          <div className="sb2-set-row">
+            <span className="sb2-set-label">{t.setMusicStyle}</span>
+            <div className="flex gap-1">
+              {(['hiphop', 'jazz', 'metal', 'phonk'] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={settings.musicStyle === k}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    onChange({ musicStyle: k });
+                  }}
+                  className={`pointer-events-auto rounded-md border px-2 py-1 text-[11px] font-bold tracking-wide transition ${
+                    settings.musicStyle === k
+                      ? 'border-cyan-300/70 bg-cyan-300/20 text-cyan-100'
+                      : 'border-white/10 bg-white/[0.03] text-slate-400 hover:border-white/30'
+                  }`}
+                >
+                  {k === 'hiphop' ? t.styleHipHop : k === 'jazz' ? t.styleJazz : k === 'metal' ? t.styleMetal : t.stylePhonk}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="sb2-set-row">
+            <span className="sb2-set-label">{t.setAdvAudio}</span>
+            <button
+              type="button"
+              disabled={!advEnabled}
+              aria-disabled={!advEnabled}
+              aria-label={t.setAdvAudio}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                if (advEnabled) setPanel('adv');
+              }}
+              className={`pointer-events-auto rounded-md border px-3 py-1 text-[11px] font-bold tracking-wide transition ${
+                advEnabled
+                  ? 'border-cyan-300/70 bg-cyan-300/15 text-cyan-100 hover:bg-cyan-300/25'
+                  : 'cursor-not-allowed border-white/8 bg-white-[0.02] text-slate-500/70 grayscale'
+              }`}
+            >
+              {advEnabled ? `${t.advAudioTitle} \u203a` : t.setAdvAudio}
+            </button>
+          </div>
+          {!advEnabled && (
+            <div className="-mt-0.5 mb-1 px-1 text-[9.5px] font-semibold tracking-wide text-slate-500">
+              {t.advAudioHint}
+            </div>
+          )}
+          <div className="sb2-set-row">
+            <span className="sb2-set-label">{t.setGfx}</span>
+            <button
+              type="button"
+              aria-label={t.setGfx}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                setPanel('gfx');
+              }}
+              className="pointer-events-auto rounded-md border border-cyan-300/70 bg-cyan-300/15 px-3 py-1 text-[11px] font-bold tracking-wide text-cyan-100 transition hover:bg-cyan-300/25"
+            >
+              {`${t.gfxTitle} \u203a`}
+            </button>
+          </div>
+          {toggle(t.setShake, settings.shake, (v) => onChange({ shake: v }))}
+          {toggle(t.setReduceMotion, settings.reduceMotion, (v) => onChange({ reduceMotion: v }))}
+          {toggle(t.setMinimap, settings.minimap, (v) => onChange({ minimap: v }))}
+            </>
+          )}
+        </div>
+
+        <div className="mt-5 grid grid-cols-2 gap-2.5">
+          <Btn onClick={onReset} variant="ghost" className="w-full !text-[0.6875rem]">
+            {t.setReset}
+          </Btn>
+          <Btn onClick={onClose} className="w-full !text-[0.6875rem]">
+            {t.setClose}
+          </Btn>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ---------------------------------------------------------- chest choice */
 
-/** Outlands chest: pick 1 of 3 blessings (or blades). Freezes the world. */
+/** Live totals for the numeric blessings — "how much do I already have". */
+
+
+/** Outlands chest: pick 1 of 3 blessings (or blades) — or keep what you hold. Freezes the world. */
 export function ChestOverlay({
   chest,
   lang,
   onPick,
 }: {
-  chest: { kind: 'buff' | 'sword'; options: string[] };
+  chest: { kind: 'buff' | 'sword'; options: string[]; tier?: number; now?: Record<string, number>; caps?: Record<string, number>; next?: Record<string, number> };
   lang: Lang;
   onPick: (i: number) => void;
 }) {
   const t = STR[lang];
   const labels = t as unknown as Record<string, string>;
   return (
-    <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-black/65 p-4">
-      <div className="w-full max-w-md rounded-xl border border-amber-300/40 bg-slate-900/95 p-5 shadow-2xl">
+    <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm">
+      <div className="sb2-panel sb2-enter w-full max-w-md rounded-xl !border-amber-300/45 p-5 shadow-[0_40px_120px_rgba(0,0,0,0.7)]">
         <div className="mb-3 text-center text-[11px] font-bold tracking-[0.3em] text-amber-300 uppercase">
           {chest.kind === 'buff' ? t.pickBuff : t.pickSword}
+          {chest.kind === 'buff' && chest.tier
+            ? ` · ${['I', 'II', 'III'][Math.min(2, Math.max(0, (chest.tier ?? 1) - 1))]}`
+            : ''}
         </div>
         <div className="grid gap-2">
           {chest.options.map((id, i) => (
@@ -1876,12 +2423,37 @@ export function ChestOverlay({
                 e.preventDefault();
                 onPick(i);
               }}
-              className="rounded-lg border border-slate-700 bg-slate-800/80 px-4 py-3 text-left transition hover:border-amber-300/60 active:scale-[0.98]"
+              className="rounded-lg border px-4 py-3 text-left transition active:scale-[0.98]"
+              style={
+                chest.kind === 'buff'
+                  ? {
+                      borderColor: `${BUFF_TIER_COLOR[buffClassOf(id)]}59`,
+                      background: `${BUFF_TIER_COLOR[buffClassOf(id)]}14`,
+                    }
+                  : undefined
+              }
             >
               {chest.kind === 'buff' ? (
                 <>
-                  <div className="text-sm font-bold text-amber-200">{labels[`outB_${id}`] ?? id}</div>
+                  <div
+                    className="text-sm font-bold"
+                    style={{ color: BUFF_TIER_COLOR[buffClassOf(id)] }}
+                  >
+                    {labels[`outB_${id}`] ?? id}
+                  </div>
                   <div className="text-[11px] text-slate-400">{labels[`outB_${id}D`] ?? ''}</div>
+                  {(() => {
+                    // the overall blessing right after the pick — no math left
+                    const now = chest.now?.[id] ?? 0;
+                    const next = chest.next?.[id];
+                    if (next === undefined) return null;
+                    const after = buffStatLine(id, next);
+                    return (
+                      <div className="mt-0.5 text-[11px] font-semibold text-emerald-300/90">
+                        {now > 0 ? `${buffStatLine(id, now)} → ${after}` : `→ ${after}`}
+                      </div>
+                    );
+                  })()}
                 </>
               ) : (() => {
                 const sk = SWORD_SKINS.find((x) => x.id === id);
@@ -1915,6 +2487,19 @@ export function ChestOverlay({
             </button>
           ))}
         </div>
+        {chest.kind === 'sword' && (
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              onPick(-1);
+            }}
+            className="mt-2 w-full rounded-lg border border-white/12 bg-white/[0.03] px-4 py-2.5 text-center text-[12px] font-bold tracking-wide text-slate-300 transition hover:border-slate-300/60 hover:bg-white/[0.06] active:scale-[0.98]"
+          >
+            {t.keepSword}
+          </button>
+        )}
       </div>
     </div>
   );
