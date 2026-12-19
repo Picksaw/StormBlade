@@ -416,6 +416,11 @@ export interface Strings {
   youLabel: string;
   noRankYet: string;
   emptyBoard: string;
+  /** Leaderboard sync chip — provenance of the rows currently on screen. */
+  boardSyncing: string;
+  boardOnline: string;
+  boardLocal: string;
+  boardOffline: string;
   dailyProgress: string;
   playerCard: string;
   unrankedLabel: string;
@@ -954,6 +959,10 @@ export const STR: Record<Lang, Strings> = {
     youLabel: 'YOU',
     noRankYet: 'Unranked — finish a run to appear here',
     emptyBoard: 'No records yet. Set the first one.',
+    boardSyncing: 'SYNCING…',
+    boardOnline: 'ONLINE',
+    boardLocal: 'LOCAL BOARD',
+    boardOffline: 'OFFLINE',
     dailyProgress: 'Daily Progress',
     playerCard: 'OPERATOR',
     unrankedLabel: 'GUEST',
@@ -1491,6 +1500,10 @@ export const STR: Record<Lang, Strings> = {
     youLabel: 'شما',
     noRankYet: 'بدون رتبه — یک بازی کامل کن',
     emptyBoard: 'هنوز رکوردی نیست. اولین نفر باش.',
+    boardSyncing: 'در حال همگام‌سازی…',
+    boardOnline: 'آنلاین',
+    boardLocal: 'برد محلی',
+    boardOffline: 'آفلاین',
     dailyProgress: 'پیشرفت روزانه',
     playerCard: 'بازیکن',
     unrankedLabel: 'مهمان',

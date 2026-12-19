@@ -502,11 +502,25 @@ export async function syncProfileUp(profile: unknown) {
 export async function fetchOnlineBoard(mode: RunMode) {
   if (!LEADERBOARD_API) return null;
   try {
-    const r = await fetch(`${LEADERBOARD_API}/board?mode=${mode}`);
+    // no-store: the API sends no Cache-Control, so Chromium would apply
+    // heuristic freshness and could hand back a stale board — one more
+    // source of "inconsistent results" between platforms. (No client-side
+    // timeout here on purpose: a timeout that fires while a slow response
+    // body is still arriving discards good data, skips the cache write and
+    // makes the next auth/startup refresh issue a duplicate request. A
+    // truly dead connection is rejected by the browser's own network
+    // timeout, which still clears the in-flight flag via .finally().)
+    const r = await fetch(`${LEADERBOARD_API}/board?mode=${mode}`, {
+      cache: 'no-store',
+    });
+    const w = window as unknown as { __sbBoardHttpStatus?: number };
+    w.__sbBoardHttpStatus = r.status;
     if (!r.ok) return null;
     const d = await r.json();
     return Array.isArray(d) ? (d as { name: string; score: number; wave: number; blade?: string }[]) : null;
-  } catch {
+  } catch (e) {
+    const w = window as unknown as { __sbBoardErr?: string };
+    w.__sbBoardErr = String(e);
     return null;
   }
 }

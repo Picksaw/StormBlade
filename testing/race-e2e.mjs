@@ -256,6 +256,11 @@ async function main() {
     assertBoard('R2a halls correct right after switch', r2a, 'halls');
 
     const bBase = await pageDoneCount('/board?mode=battle');
+    // Force-stale both caches: within the TTL a switch is paint-only, so the
+    // delayed-response race below would never be triggered. Assertions are
+    // unchanged — only the precondition (a slow battle fetch racing a fast
+    // halls fetch) is restored.
+    await page.evaluate(() => (window.__sbInvalidateBoard || (() => {}))());
     await clickMode(page, 'battle'); // battle /board now in flight (slow)
     await sleep(150);
     const hBase2 = await pageDoneCount('/board?mode=halls');
@@ -271,6 +276,9 @@ async function main() {
     ctl.delayBattleBoard = 0;
 
     console.log('\n── R3: all six modes show their own records ──');
+    // stale-on-purpose: each click below must actually fetch so the
+    // page-done sync points keep working (assertions unchanged)
+    await page.evaluate(() => (window.__sbInvalidateBoard || (() => {}))());
     for (const mode of Object.keys(MODE_LABEL)) {
       const part = `/board?mode=${mode}`;
       const n0 = await pageDoneCount(part);
@@ -307,6 +315,11 @@ async function main() {
     if (!r.body?.ok) r = await apiCall('/login', { user, pass: 'pass1234' });
     await clickMode(page, 'halls');
     await sleep(400);
+    // Force-stale: the login refresh (and the R5b battle return) are
+    // paint-only inside the TTL — invalidate so both actually fetch and the
+    // page-done sync points below still observe a response. Assertions
+    // (halls selection intact / battle correct after return) unchanged.
+    await page.evaluate(() => (window.__sbInvalidateBoard || (() => {}))());
     // sign in through the menu — e2e's known auth entry + panel shape
     await page.locator('button:has-text("Sign In / Register")').click();
     const auth = page.locator('div.panel:has-text("STORM ACCOUNT")');
