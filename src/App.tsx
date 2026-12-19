@@ -235,6 +235,12 @@ export default function App() {
   const [outlandsWin, setOutlandsWin] = useState<{ gems: number; coins: number; item: string | null } | null>(null);
   const applyVolRef = useRef<() => void>(() => {});
   const settingsRef = useRef<UserSettings>(settings);
+  /* Latest-value ref, synced during render (same pattern as applyVolRef
+     below): the settings→audio effect reads this ref, and the sync effect
+     that used to refresh it runs AFTER that effect in the same commit and
+     doesn't list the volume fields in its deps — so slider changes reached
+     the audio engine with mount-time values only (volumes were a no-op). */
+  settingsRef.current = settings;
   const [isTouch, setIsTouch] = useState(false);
   const [profile, setProfile] = useState<Profile>(profileRef.current);
   const [showArmory, setShowArmory] = useState(false);
