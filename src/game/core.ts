@@ -69,8 +69,20 @@ const HS_KEY_BATTLE = `stormblade.hs.${SEASON}.battle`;
 const HS_KEY_RACE = `stormblade.hs.${SEASON}.race`;
 const HS_KEY_RUSH = `stormblade.hs.${SEASON}.rush`;
 const HS_KEY_WORD = `stormblade.hs.${SEASON}.word`;
+const HS_KEY_HALLS = `stormblade.hs.${SEASON}.halls`;
+const HS_KEY_OUTLANDS = `stormblade.hs.${SEASON}.outlands`;
 const keyFor = (m: GameMode) =>
-  m === 'race' ? HS_KEY_RACE : m === 'rush' ? HS_KEY_RUSH : m === 'word' ? HS_KEY_WORD : HS_KEY_BATTLE;
+  m === 'race'
+    ? HS_KEY_RACE
+    : m === 'rush'
+      ? HS_KEY_RUSH
+      : m === 'word'
+        ? HS_KEY_WORD
+        : m === 'halls'
+          ? HS_KEY_HALLS
+          : m === 'outlands'
+            ? HS_KEY_OUTLANDS
+            : HS_KEY_BATTLE;
 
 /**
  * HARD SEASON WIPE — runs once per SEASON bump.
@@ -107,6 +119,66 @@ try {
       /* ignore */
     }
     localStorage.setItem(SEASON_FLAG, '1');
+  }
+} catch {
+  /* ignore */
+}
+
+/**
+ * SPLIT MIGRATION — halls/outlands historically shared the battle key
+ * (keyFor fell through to HS_KEY_BATTLE), so their rows lived mixed into the
+ * battle board. Move ONLY rows explicitly tagged 'halls'/'outlands' into
+ * their new keys. Untagged or battle-tagged rows STAY in the battle key: a
+ * legacy save may already have re-tagged them, and guessing wrong would
+ * rewrite a player's battle board. Conservative by design — nothing is
+ * discarded, nothing is reinterpreted. Runs once per device.
+ */
+const SPLIT_FLAG = 'stormblade.hs.v4.split-ho';
+try {
+  if (!localStorage.getItem(SPLIT_FLAG)) {
+    const raw = localStorage.getItem(HS_KEY_BATTLE);
+    if (raw) {
+      const list = JSON.parse(raw);
+      if (Array.isArray(list)) {
+        const stay: unknown[] = [];
+        const moved: Record<'halls' | 'outlands', unknown[]> = { halls: [], outlands: [] };
+        for (const s of list) {
+          const m = s && typeof s === 'object' ? (s as { mode?: unknown }).mode : undefined;
+          if (m === 'halls' || m === 'outlands') moved[m].push(s);
+          else stay.push(s);
+        }
+        localStorage.setItem(HS_KEY_BATTLE, JSON.stringify(stay));
+        for (const m of ['halls', 'outlands'] as const) {
+          if (!moved[m].length) continue;
+          let merged: unknown[] = moved[m];
+          try {
+            const prevRaw = localStorage.getItem(keyFor(m));
+            const prev = prevRaw ? JSON.parse(prevRaw) : [];
+            if (Array.isArray(prev)) merged = [...merged, ...prev];
+          } catch {
+            /* keep moved rows only */
+          }
+          // best-score-per-name (same rule as mergeBoards), no display cap —
+          // loadScores slices to the board size when rendering
+          merged.sort((a, b) => {
+            const sa = a && typeof a === 'object' ? Number((a as { score?: unknown }).score) || 0 : 0;
+            const sb = b && typeof b === 'object' ? Number((b as { score?: unknown }).score) || 0 : 0;
+            return sb - sa;
+          });
+          const seen = new Set<string>();
+          const out: unknown[] = [];
+          for (const s of merged) {
+            if (!s || typeof s !== 'object' || typeof (s as { score?: unknown }).score !== 'number') continue;
+            const k = String((s as { name?: unknown }).name || 'Wanderer').toLowerCase();
+            if (seen.has(k)) continue;
+            seen.add(k);
+            out.push(s);
+          }
+          localStorage.setItem(keyFor(m), JSON.stringify(out));
+        }
+      }
+    }
+    localStorage.setItem(SPLIT_FLAG, '1');
   }
 } catch {
   /* ignore */
