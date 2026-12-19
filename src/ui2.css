@@ -483,7 +483,15 @@ html {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
+  /* content-box + vertical padding grows the TOUCH hit box to 30px while the
+     painted track stays exactly 6px (background clipped to content box).
+     The negative margin cancels the padding in layout, so row/panel heights
+     are byte-for-byte what they were before this change (desktop untouched). */
+  box-sizing: content-box;
   height: 6px;
+  padding: 12px 0;
+  margin: -12px 0;
+  background-clip: content-box;
   border-radius: 999px;
   background: linear-gradient(90deg, rgba(121, 242, 255, 0.75) var(--sb-fill, 50%), rgba(148, 163, 184, 0.18) var(--sb-fill, 50%));
   outline: none;

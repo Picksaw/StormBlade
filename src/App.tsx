@@ -8,7 +8,6 @@ import { isTelegram, tgBackButton, tgInit, tgLoadScores, tgSaveScores, tgUserNam
 import { altGemCostOf, coinCostOf, gemPriceOf, heroById, mapById, swordById, swordPowerOf, HERO_SKINS, SWORD_SKINS, MAP_SKINS } from './game/skins';
 import {
   coinsForScore,
-  fetchGlobalScores,
   loadAccountSnapshot,
   loadGuestProfile,
   loadProfile,
@@ -84,6 +83,10 @@ export type UserSettings = {
 };
 const SETTINGS_KEY = 'stormblade.settings.v1';
 const MODE_KEY = 'stormblade.mode.v1';
+/** Server-board cache freshness: within this window a refresh is paint-only
+ *  (no duplicate startup/auth/mode-switch fetches). Stale rows are shown
+ *  labelled 'syncing' while they revalidate — never claimed as current. */
+const BOARD_TTL_MS = 20_000;
 const DEFAULT_SETTINGS: UserSettings = {
   uiScale: 1,
   masterVol: 1,
@@ -188,9 +191,17 @@ export default function App() {
   /** HUD push throttle: discrete changes go through instantly, smooth fields refresh at 10 Hz */
   const hudQuickRef = useRef('');
   const hudAtRef = useRef(0);
-  const globalBoardRef = useRef<HighScore[]>([]);
-  /** which mode the cached global rows belong to — rows are never mixed across modes */
-  const globalModeRef = useRef<'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands' | null>(null);
+  /** Per-mode server-board cache {rows, at} — independent per mode so an
+   *  out-of-order response for one mode can never evict another's data
+   *  (the old single-slot cache let a late Battle reply clobber Halls). */
+  const boardCacheRef = useRef<Record<string, { rows: HighScore[]; at: number } | null>>({});
+  /** One in-flight board request per mode — overlapping refreshes share it. */
+  const boardInFlightRef = useRef<Record<string, boolean>>({});
+  /** Monotonic sequence per mode — only the latest request may write/paint. */
+  const boardSeqRef = useRef<Record<string, number>>({});
+  /** Provenance of the rows currently painted — shown in the board header so
+   *  local/cached data is never mistaken for a confirmed server response. */
+  const [boardStatus, setBoardStatus] = useState<'syncing' | 'online' | 'local' | 'offline'>('local');
 
   const profileRef = useRef<Profile>(loadProfile());
 
@@ -298,51 +309,103 @@ export default function App() {
     updateProfile((p) => ({ ...p, lang: p.lang === 'fa' ? 'en' : 'fa' }));
   }, [updateProfile]);
 
-  /** Displayed board = registered accounts + this device's runs + any global rows. */
-  const refreshScores = useCallback((local: HighScore[], mode: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands' = 'battle') => {
+  /** Displayed board = registered accounts + this device's runs + any global rows.
+   *
+   *  Refresh contract (leaderboard stabilization):
+   *  1. The UI never waits on the network — cached server rows (or the local
+   *     board) paint synchronously on every call.
+   *  2. One request per mode at a time (dedup) + a monotonic sequence per
+   *     mode so only the latest response may write or paint — an older reply
+   *     finishing after a switch can never overwrite newer data, and Battle
+   *     rows can never leak into Halls/Outlands.
+   *  3. Freshness: within BOARD_TTL_MS a refresh is paint-only — goMenu,
+   *     rapid mode switches and auth callbacks fire no redundant fetches.
+   *  4. Honesty: 'online' only when painted rows came from a confirmed
+   *     server response for this mode; 'syncing' while one is in flight;
+   *     'local' = device data (server empty/unreachable-but-untried);
+   *     'offline' = fetch failed, rows on screen may be old. */
+  const refreshScores = useCallback((local: HighScore[], mode: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands' = 'battle', force = false) => {
     const accounts = accountBoard(mode) as HighScore[];
     // Local board (this device's runs + on-device accounts) — always
     // available, kept completely separate from the global server board.
     const deviceBoard = mergeBoards(accounts, local);
-    // Only the CURRENTLY selected mode may paint the visible board. A stale
-    // refresh for another mode (boot closure, telegram merge, an auth callback
-    // that started before a switch) still runs below — it just warms caches.
+    // Only the CURRENTLY selected mode may paint the visible board. Calls for
+    // other modes still run below — they just warm that mode's own cache.
     const active = gameModeRef.current === mode;
+    const cached = boardCacheRef.current[mode] || null;
+    const fresh = !!cached && Date.now() - cached.at < BOARD_TTL_MS;
+    const inFlight = !!boardInFlightRef.current[mode];
+    const needFetch = force || !cached || !fresh;
+
     // Offline build: the local board is the only board.
     if (!isOnline()) {
-      if (active) setScores(deviceBoard);
+      if (active) { setScores(deviceBoard); setBoardStatus('local'); }
       return;
     }
-    // Online build: the SERVER is the single source of truth, so local rows
-    // are never mixed into it (mixing stale rows is what made the phone and
-    // PC boards disagree). But when the server is unreachable — offline
-    // launch, dropped connection — its rows are simply absent, so the local
-    // board stays visible instead of an empty list.
-    const haveGlobal = globalModeRef.current === mode && globalBoardRef.current.length > 0;
-    if (active) setScores(haveGlobal ? globalBoardRef.current : deviceBoard);
-    void fetchOnlineBoard(mode).then((rows) => {
-      // offline OR a server board with nothing on it yet — keep showing the
-      // local board instead of replacing it with an empty list
-      if (!rows || rows.length === 0) return;
-      const online: HighScore[] = rows.map((r) => ({
-        name: r.name || 'Wanderer',
-        score: r.score,
-        wave: r.wave || 0,
-        kills: (r as { kills?: number }).kills || 0,
-        date: 0,
-        mode,
-        blade: r.blade,
-        platform: (r as { platform?: HighScore['platform'] }).platform,
-      }));
-      // The single-slot cache always advances for ITS mode (tagged below), so
-      // switching back paints instantly. The VISIBLE board only when this
-      // response still matches the selection — otherwise an older battle
-      // response finishing after halls would repaint battle rows under the
-      // halls header.
-      globalBoardRef.current = online;
-      globalModeRef.current = mode;
-      if (gameModeRef.current === mode) setScores(online);
-    });
+
+    // ── Paint immediately. Server rows win when we have them (fresh or
+    // stale — stale is flagged 'syncing', never claimed as current), else
+    // the local board. Never block rendering on the fetch below.
+    if (active) {
+      if (cached && cached.rows.length > 0) {
+        setScores(cached.rows);
+        setBoardStatus(needFetch || inFlight ? 'syncing' : 'online');
+      } else {
+        setScores(deviceBoard);
+        setBoardStatus(needFetch || inFlight ? 'syncing' : 'local');
+      }
+    }
+
+    // Only the ACTIVE mode fetches (startup must not warm modes nobody is
+    // looking at; `force` is the post-submit path). Dedup: overlapping calls
+    // for the same mode share the in-flight request instead of stacking.
+    if (!needFetch || !(active || force) || inFlight) return;
+
+    const seq = (boardSeqRef.current[mode] = (boardSeqRef.current[mode] || 0) + 1);
+    boardInFlightRef.current[mode] = true;
+    void fetchOnlineBoard(mode)
+      .then((rows) => {
+        const latest = boardSeqRef.current[mode] === seq;
+        (window as unknown as { __sbBoardLast?: unknown }).__sbBoardLast = {
+          mode, seq, latest, rows: rows === null ? 'null' : rows.length, at: Date.now(),
+        };
+        if (rows) {
+          const online: HighScore[] = rows
+            .filter((r) => r && typeof r.score === 'number')
+            .map((r) => ({
+              name: r.name || 'Wanderer',
+              score: r.score,
+              wave: r.wave || 0,
+              kills: (r as { kills?: number }).kills || 0,
+              date: 0,
+              mode,
+              blade: r.blade,
+              platform: (r as { platform?: HighScore['platform'] }).platform,
+            }));
+          if (latest) boardCacheRef.current[mode] = { rows: online, at: Date.now() };
+          if (latest && gameModeRef.current === mode) {
+            if (online.length > 0) { setScores(online); setBoardStatus('online'); }
+            else {
+              // Server reachable but empty for this mode — re-paint through
+              // the normal path so account rows that arrived while the
+              // request was in flight are included (cache is fresh now, so
+              // this cannot trigger another fetch).
+              refreshScores(local, mode);
+            }
+          }
+        } else if (latest && gameModeRef.current === mode) {
+          // Fetch failed: rows already on screen stay (best we have) but the
+          // chip stops claiming they are current.
+          setBoardStatus('offline');
+        }
+      })
+      .catch((e) => {
+        (window as unknown as { __sbBoardLast?: unknown }).__sbBoardLast = { mode, seq, err: String(e), at: Date.now() };
+        if (boardSeqRef.current[mode] === seq && gameModeRef.current === mode) setBoardStatus('offline');
+      })
+      .finally(() => {
+        boardInFlightRef.current[mode] = false;
+      });
   }, []);
 
   const openAuth = useCallback(() => {
@@ -540,15 +603,29 @@ export default function App() {
         /* ignore corrupt payload */
       }
     });
-    // Global leaderboard (see meta.ts — set LEADERBOARD_API to your worker URL)
-    void fetchGlobalScores().then((g) => {
-      if (!g) return;
-      const asScores: HighScore[] = g
-        .filter((s) => s && typeof s.score === 'number')
-        .map((s) => ({ name: s.name || 'Wanderer', score: s.score, wave: s.wave || 1, kills: 0, date: 0 }));
-      globalBoardRef.current = asScores;
-      globalModeRef.current = 'battle'; // fetchGlobalScores() always pulls battle
-      refreshScores(loadScores(gameMode), gameMode);
+    // Startup leaderboard refresh — ONE request for the active mode, shared
+    // by every later auth/telegram callback through the dedup+TTL contract
+    // above. (The old chain fired fetchGlobalScores() on the root path plus
+    // a separate /board fetch per callback: duplicate requests and two
+    // competing sources for the same board.) The local board has already
+    // been painted by the initial setScores — this fetch only upgrades it.
+    refreshScores(loadScores(gameMode), gameMode);
+    // Regression-suite hook: drop the server-board cache so the next refresh
+    // re-fetches — simulates cache ageing without waiting out the TTL.
+    (window as unknown as { __sbInvalidateBoard?: () => void }).__sbInvalidateBoard = () => {
+      boardCacheRef.current = {};
+    };
+    // Introspection for the regression suite: mode, in-flight flags, cache ages.
+    (window as unknown as { __sbBoardDebug?: () => unknown }).__sbBoardDebug = () => ({
+      mode: gameModeRef.current,
+      inFlight: { ...boardInFlightRef.current },
+      cache: Object.fromEntries(
+        Object.entries(boardCacheRef.current).map(([k, v]) => [k, v ? { rows: v.rows.length, ageMs: Date.now() - v.at } : null]),
+      ),
+      seq: { ...boardSeqRef.current },
+      last: (window as unknown as { __sbBoardLast?: unknown }).__sbBoardLast ?? null,
+      httpStatus: (window as unknown as { __sbBoardHttpStatus?: unknown }).__sbBoardHttpStatus ?? null,
+      err: (window as unknown as { __sbBoardErr?: unknown }).__sbBoardErr ?? null,
     });
     // The Telegram SDK loads asynchronously so it can never block boot —
     // re-render once it arrives to apply isTelegram()-dependent UI.
@@ -926,7 +1003,9 @@ export default function App() {
       // let the death explosion breathe before the panel drops in
       window.clearTimeout(overTimerRef.current);
       overTimerRef.current = window.setTimeout(() => {
-        refreshScores(list, mode);
+        // A run just finished — force a fetch so the new row (which the
+        // submit above pushed) is picked up even inside the cache TTL.
+        refreshScores(list, mode, true);
         setResult({ mode, score, wave, kills, bestCombo, rank, coinsEarned: earned, coinsTotal: total, sector, dodged, broken });
         setPhase('over');
       }, 850);
@@ -1235,6 +1314,7 @@ export default function App() {
           mode={gameMode}
           onMode={switchMode}
           scores={scores}
+          boardStatus={boardStatus}
           isTouch={isTouch}
           coins={profile.coins}
           gems={profile.gems || 0}

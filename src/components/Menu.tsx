@@ -443,6 +443,7 @@ export function StartScreen({
   mode,
   onMode,
   scores,
+  boardStatus,
   isTouch,
   coins,
   gems,
@@ -466,6 +467,9 @@ export function StartScreen({
   mode: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands';
   onMode: (m: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands') => void;
   scores: HighScore[];
+  /** Provenance of `scores` — keeps local/cached rows from masquerading as
+   *  a confirmed server response (leaderboard sync chip). */
+  boardStatus: 'syncing' | 'online' | 'local' | 'offline';
   isTouch: boolean;
   coins: number;
   gems: number;
@@ -869,6 +873,22 @@ export function StartScreen({
                   {active.label}
                 </span>
               </div>
+            </div>
+            {/* Sync chip — what the rows below actually are: confirmed server
+                data, still loading, device-local, or a failed refresh. */}
+            <div aria-label="board-sync" className="flex items-center gap-1.5 border-b border-white/5 px-4 py-1 text-[9px] tracking-[0.18em]">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  boardStatus === 'online' ? 'bg-[#6dffb0]' : boardStatus === 'syncing' ? 'bg-[#ffd166]' : boardStatus === 'offline' ? 'bg-[#ff5522]' : 'bg-white/40'
+                }`}
+              />
+              <span
+                className={
+                  boardStatus === 'online' ? 'text-[#6dffb0]/90' : boardStatus === 'syncing' ? 'text-[#ffd166]/90' : boardStatus === 'offline' ? 'text-[#ff5522]/90' : 'text-white/45'
+                }
+              >
+                {boardStatus === 'online' ? t.boardOnline : boardStatus === 'syncing' ? t.boardSyncing : boardStatus === 'offline' ? t.boardOffline : t.boardLocal}
+              </span>
             </div>
 
             {/* podium */}

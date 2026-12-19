@@ -593,6 +593,7 @@ export function HudLayer({
             the relocated status bars */}
         <div className={compact ? 'flex min-w-0 flex-col items-start gap-1.5' : '[display:contents]'}>
         <div
+          aria-label="vitals"
           className={`min-w-0 border ${
             compact
               ? 'rounded-xl border-white/10 bg-[#05060f]/45 px-2 py-1.5'
@@ -796,7 +797,7 @@ export function HudLayer({
         </div>
 
         {/* ── wallet, controls, wave ── */}
-        <div className={compact ? 'flex flex-col items-end gap-1.5' : 'flex flex-col items-end gap-2'}>
+        <div aria-label="run-status" className={compact ? 'flex flex-col items-end gap-1.5' : 'flex flex-col items-end gap-2'}>
           <span className="flex items-center gap-2">
             {(hud.gems || 0) > 0 && (
               <span
@@ -2319,7 +2320,12 @@ export function SettingsScreen({
       className="overlay-scroll fixed inset-0 z-[85] flex items-center justify-center overflow-y-auto bg-[#05060f]/88 p-4 backdrop-blur-md"
       data-uiblock
     >
-      <div className="sb2-panel sb2-enter m-auto w-full max-w-md rounded-2xl p-5 shadow-[0_40px_120px_rgba(0,0,0,0.7)] sm:p-6">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="settings-panel"
+        className="sb2-panel sb2-enter m-auto w-full max-w-md rounded-2xl p-5 shadow-[0_40px_120px_rgba(0,0,0,0.7)] sm:p-6"
+      >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <StormInsignia className="h-9 w-9 shrink-0" glow={false} />

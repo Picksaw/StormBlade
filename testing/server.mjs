@@ -18,12 +18,13 @@
  */
 import http from 'node:http';
 import https from 'node:https';
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const API_MODE_FILE = '/tmp/sb-api-mode';
+const API_DELAY_FILE = '/tmp/sb-api-delay';
 export const API_HOST = 'stormblade-api.picksaw.ir';
 export const API_PORT = 8443;
 export const STATIC_PORT = 8080;
@@ -130,15 +131,39 @@ function apiMode() {
   }
 }
 
+/** ok | error (POSTs fail) | down (sockets die) | getfail (GET board 500)
+ *  | malformed (GET board returns non-JSON) */
 export function setApiMode(mode) {
   mkdirSync('/tmp', { recursive: true });
   writeFileSync(API_MODE_FILE, mode);
 }
 
+/** Delay every GET /board response by `ms` (0 clears) — slow-network knob. */
+export function setApiDelay(ms) {
+  mkdirSync('/tmp', { recursive: true });
+  if (!ms) {
+    try {
+      unlinkSync(API_DELAY_FILE);
+    } catch {
+      /* already clear */
+    }
+    return;
+  }
+  writeFileSync(API_DELAY_FILE, String(ms));
+}
+
+function apiDelay() {
+  try {
+    return Math.max(0, parseInt(readFileSync(API_DELAY_FILE, 'utf8'), 10) || 0);
+  } catch {
+    return 0;
+  }
+}
+
 const json = (obj, status = 200) =>
   JSON.stringify(obj);
 
-function handleApi(req, res, body) {
+async function handleApi(req, res, body) {
   const url = new URL(req.url || '/', `https://${API_HOST}`);
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const send = (obj, status = 200) => {
@@ -154,7 +179,12 @@ function handleApi(req, res, body) {
 
   if (req.method === 'GET') {
     if (path === '/_debug') return send({ ...state, accounts: undefined, accountNames: Object.keys(state.accounts), submissions: state.submissions, boards: state.boards });
+    const delay = apiDelay();
+    const ts = () => new Date().toISOString().slice(11, 23);
+    if (process.env.SB_LOG) console.log(`[api ${ts()}] GET ${path} arrival delay=${delay}`);
+    if (delay > 0) await new Promise((r) => setTimeout(r, delay));
     const mode = url.searchParams.get('mode') || 'battle';
+    if (process.env.SB_LOG) console.log(`[api ${ts()}] GET ${path} respond`);
     return send(state.boards[mode] || []);
   }
 
@@ -234,24 +264,34 @@ export function startApi() {
     cert: readFileSync(path.join(root, 'testing/fixtures/cert.pem')),
   };
   apiServer = https.createServer(tls, (req, res) => {
-    if (apiMode() === 'down') {
+    const modeNow = apiMode();
+    if (modeNow === 'down') {
       req.socket.destroy();
       return;
     }
-    if (apiMode() === 'error' && req.method === 'POST') {
+    if (modeNow === 'error' && req.method === 'POST') {
       res.writeHead(500, { 'Content-Type': 'application/json', ...CORS });
       res.end(JSON.stringify({ ok: false, error: 'server' }));
+      return;
+    }
+    const isDebug = (req.url || '').startsWith('/_debug');
+    if (req.method === 'GET' && !isDebug && modeNow === 'getfail') {
+      res.writeHead(500, { 'Content-Type': 'application/json', ...CORS });
+      res.end(JSON.stringify({ ok: false, error: 'server' }));
+      return;
+    }
+    if (req.method === 'GET' && !isDebug && modeNow === 'malformed') {
+      res.writeHead(200, { 'Content-Type': 'application/json', ...CORS });
+      res.end('oops-not-json{{');
       return;
     }
     let body = '';
     req.on('data', (c) => (body += c));
     req.on('end', () => {
-      try {
-        handleApi(req, res, body);
-      } catch {
+      void handleApi(req, res, body).catch(() => {
         res.writeHead(500, { 'Content-Type': 'application/json', ...CORS });
         res.end(JSON.stringify({ ok: false, error: 'server' }));
-      }
+      });
     });
   });
   apiServer.listen(API_PORT, '127.0.0.1');
