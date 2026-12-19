@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef } from 'react';
-import logoReveal from '../../android/Logo_reveal_animation_abde065c_1080p.mp4';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import logoReveal from '../../android/Logo_reveal_animation_abde065c_1080p_opt.mp4';
 
 /**
  * Startup brand reveal.
@@ -11,6 +11,13 @@ import logoReveal from '../../android/Logo_reveal_animation_abde065c_1080p.mp4';
  * fresh tab/window plays it again), auto-continues on `ended`, and can be
  * dismissed with a click/tap or any key. Playback failure falls straight
  * through to the menu.
+ *
+ * The video element itself stays fully transparent until its first real
+ * frame has been produced: Android WebView paints its generic grey +
+ * play-button placeholder for any visible <video> that has no decoded frame
+ * yet (desktop just shows black), so revealing on first frame — instead of
+ * on mount — removes the placeholder while the intentional #05060f overlay
+ * background covers initialization.
  */
 
 /** Session-scoped once-per-launch key (sessionStorage survives reloads). */
@@ -42,6 +49,9 @@ type Props = {
 export function IntroReveal({ onDone }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const doneRef = useRef(false);
+  // Only flipped once a real decoded frame exists — until then the <video>
+  // is opacity-0 so the placeholder can never paint (see header comment).
+  const [frameReady, setFrameReady] = useState(false);
 
   // Idempotent: `ended`, the safety timer, an error, a click and a keypress
   // may all race — only the first one finishes the intro.
@@ -118,6 +128,53 @@ export function IntroReveal({ onDone }: Props) {
     };
   }, [finish]);
 
+  // Reveal the video only once a real frame exists (Issue: Android startup
+  // placeholder). Preferred signal: requestVideoFrameCallback — it fires
+  // when the first decoded frame has actually been handed to the
+  // compositor, i.e. the frame is what will paint, not the placeholder.
+  // Fallback for engines without rVFC: loadeddata/canplay (HAVE_CURRENT_DATA
+  // = a frame is available) followed by two animation frames so the paint
+  // with the frame has run. A slow-but-healthy pipeline keeps the intentional
+  // dark overlay background (no placeholder, no premature cut); the existing
+  // safety timer/error handlers still own the failure paths.
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    let revealed = false;
+    const reveal = () => {
+      if (revealed) return;
+      revealed = true;
+      setFrameReady(true);
+    };
+    const haveFrame = () => v.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+
+    const rvfc = (
+      v as HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number }
+    ).requestVideoFrameCallback;
+    if (typeof rvfc === 'function') {
+      v.requestVideoFrameCallback(reveal);
+      // Safety net: if the rVFC callback is dropped by an old WebView but a
+      // frame does exist, revealing is still placeholder-free (readyState
+      // HAVE_CURRENT_DATA guarantees a frame to paint).
+      const late = window.setTimeout(() => {
+        if (haveFrame()) reveal();
+      }, 3000);
+      return () => window.clearTimeout(late);
+    }
+
+    const frameAfterPaint = () => {
+      if (revealed || !haveFrame()) return;
+      requestAnimationFrame(() => requestAnimationFrame(reveal));
+    };
+    v.addEventListener('loadeddata', frameAfterPaint);
+    v.addEventListener('canplay', frameAfterPaint);
+    frameAfterPaint(); // may already be ready (faststart + warm cache)
+    return () => {
+      v.removeEventListener('loadeddata', frameAfterPaint);
+      v.removeEventListener('canplay', frameAfterPaint);
+    };
+  }, []);
+
   return (
     <div
       onClick={finish}
@@ -133,7 +190,11 @@ export function IntroReveal({ onDone }: Props) {
         preload="auto"
         disablePictureInPicture
         aria-hidden="true"
-        className="pointer-events-none h-full w-full object-contain"
+        // opacity-0 until the first real frame exists: Android WebView
+        // otherwise paints its generic grey/play placeholder during init.
+        // Instant flip (no transition) so no opacity animation ever touches
+        // the video's compositing path.
+        className={`pointer-events-none h-full w-full object-contain${frameReady ? '' : ' opacity-0'}`}
       />
     </div>
   );
