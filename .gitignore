@@ -94,3 +94,6 @@ Thumbs.db
 
 # esbuild scratch bundles from early harness iterations
 .verify-bundle/
+
+# UI audit screenshots (generated)
+testing/shots/
