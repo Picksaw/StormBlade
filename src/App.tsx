@@ -199,6 +199,9 @@ export default function App() {
   const [scores, setScores] = useState<HighScore[]>([]);
   const [result, setResult] = useState<RunResult | null>(null);
   const [muted, setMuted] = useState(false);
+  /* Phase 3: Android Capacitor builds get the compact combat HUD (detected
+     once — platform never changes at runtime; browser/desktop unaffected). */
+  const [androidHud] = useState(() => detectPlatform() === 'android');
   const [settings, setSettings] = useState<UserSettings>(() => {
     const s = loadSettings();
     // apply scale/motion synchronously so the very first paint is correct
@@ -240,6 +243,14 @@ export default function App() {
     } catch { /* private mode */ }
     return 'battle';
   });
+  // Synchronous mirror of gameMode for async callers (leaderboard fetch
+  // .then handlers, boot/auth/telegram callbacks). A response for mode X may
+  // only repaint the visible board while X is still the selected mode —
+  // otherwise an older battle response landing after halls overwrites it.
+  const gameModeRef = useRef(gameMode);
+  useEffect(() => {
+    gameModeRef.current = gameMode;
+  }, [gameMode]);
   const armoryRef = useRef(false);
   const accountRef = useRef<string | null>(null);
   const authOpenRef = useRef(false);
@@ -293,9 +304,13 @@ export default function App() {
     // Local board (this device's runs + on-device accounts) — always
     // available, kept completely separate from the global server board.
     const deviceBoard = mergeBoards(accounts, local);
+    // Only the CURRENTLY selected mode may paint the visible board. A stale
+    // refresh for another mode (boot closure, telegram merge, an auth callback
+    // that started before a switch) still runs below — it just warms caches.
+    const active = gameModeRef.current === mode;
     // Offline build: the local board is the only board.
     if (!isOnline()) {
-      setScores(deviceBoard);
+      if (active) setScores(deviceBoard);
       return;
     }
     // Online build: the SERVER is the single source of truth, so local rows
@@ -304,7 +319,7 @@ export default function App() {
     // launch, dropped connection — its rows are simply absent, so the local
     // board stays visible instead of an empty list.
     const haveGlobal = globalModeRef.current === mode && globalBoardRef.current.length > 0;
-    setScores(haveGlobal ? globalBoardRef.current : deviceBoard);
+    if (active) setScores(haveGlobal ? globalBoardRef.current : deviceBoard);
     void fetchOnlineBoard(mode).then((rows) => {
       // offline OR a server board with nothing on it yet — keep showing the
       // local board instead of replacing it with an empty list
@@ -319,9 +334,14 @@ export default function App() {
         blade: r.blade,
         platform: (r as { platform?: HighScore['platform'] }).platform,
       }));
+      // The single-slot cache always advances for ITS mode (tagged below), so
+      // switching back paints instantly. The VISIBLE board only when this
+      // response still matches the selection — otherwise an older battle
+      // response finishing after halls would repaint battle rows under the
+      // halls header.
       globalBoardRef.current = online;
       globalModeRef.current = mode;
-      setScores(online);
+      if (gameModeRef.current === mode) setScores(online);
     });
   }, []);
 
@@ -577,6 +597,9 @@ export default function App() {
     (m: 'battle' | 'race' | 'rush' | 'word' | 'halls' | 'outlands') => {
       sfx.ui();
       setGameMode(m);
+      // sync the mirror NOW: refreshScores below must pass its active-mode
+      // guard for this click (the useEffect mirror runs only after render)
+      gameModeRef.current = m;
       try { localStorage.setItem(MODE_KEY, m); } catch { /* private mode */ }
       gameRef.current!.mode = m;
       refreshScores(loadScores(m), m);
@@ -1125,6 +1148,7 @@ export default function App() {
             coins={profile.coins}
             lang={lang}
             armor={hud.mode === 'outlands' ? 0 : heroById(profile.hero).armor}
+            compact={androidHud}
             onPause={togglePause}
             muted={muted}
             onMute={toggleMute}

@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BoltDivider, StormInsignia } from './Brand';
 import { BUFF_TIER_COLOR, buffClassOf, buffStatLine, type Hud } from '../game/engine';
 import { clamp, formatScore, type HighScore } from '../game/core';
+import { touchCluster } from '../game/input';
 import { bladeLabel, STR, type Lang, type Strings } from '../game/i18n';
 import {
   altGemCostOf,
@@ -291,6 +292,7 @@ export function HudLayer({
   muted,
   onMute,
   showMinimap,
+  compact = false,
 }: {
   hud: Hud;
   coins: number;
@@ -300,6 +302,9 @@ export function HudLayer({
   muted: boolean;
   onMute: () => void;
   showMinimap: boolean;
+  /** Android (Capacitor/phone) — compact responsive combat layout. Desktop
+   *  and browser keep the legacy layout byte-for-byte. */
+  compact?: boolean;
 }) {
   const t = STR[lang];
   const dict = t as unknown as Record<string, string>;
@@ -331,6 +336,24 @@ export function HudLayer({
     return () => cancelAnimationFrame(raf);
   }, [hud.score]);
 
+  /* Live viewport size — the compact layout anchors the minimap above the
+     touch-button cluster (shared touchCluster geometry from input.ts) so the
+     two can never overlap, and re-measures on rotation/resize. */
+  const [vp, setVp] = useState(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 0,
+    h: typeof window !== 'undefined' ? window.innerHeight : 0,
+  }));
+  useEffect(() => {
+    const on = () => setVp({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener('resize', on);
+    window.addEventListener('orientationchange', on);
+    return () => {
+      window.removeEventListener('resize', on);
+      window.removeEventListener('orientationchange', on);
+    };
+  }, []);
+  const cluster = compact && vp.w > 0 ? touchCluster(vp.w, vp.h) : null;
+
   const buffs = [
     { val: hud.might, max: 4, label: t.hud_might, textCol: 'text-orange-300' },
     { val: hud.tri, max: 5, label: t.hud_tri, textCol: 'text-cyan-300' },
@@ -345,95 +368,9 @@ export function HudLayer({
     { val: hud.shieldOrb, max: 6, label: t.hud_shield, textCol: 'text-cyan-200' },
   ].filter((b) => b.val > 0);
 
-  return (
-    <div
-      className={`pointer-events-none absolute inset-0 z-10 select-none p-4 sm:p-6${
-        hud.mode === 'word' ? ' opacity-70' : ''
-      }`}
-    >
-      {/* Arena god — top-center boss bar for the cloud-arena duel */}
-      {hud.godBar && (
-        <div className="absolute left-1/2 top-3 w-[min(86vw,26rem)] -translate-x-1/2" aria-label="god-bar">
-          <div
-            className={`rounded-md border px-3 py-1.5 ${
-              hud.godBar.rage ? 'border-rose-400/70 bg-rose-500/15' : 'border-violet-300/50 bg-black/55'
-            }`}
-          >
-            <div className="flex items-center justify-between text-[10px] font-black tracking-[0.2em] uppercase">
-              <span className={hud.godBar.rage ? 'text-rose-200' : 'text-violet-200'}>
-                {hud.godBar.name}
-                {hud.godBar.form >= 2 && <span className="ml-1.5 text-[9px] text-fuchsia-300">✦ FORM {hud.godBar.form}</span>}
-              </span>
-              <span className={`tabnum ${hud.godBar.rage ? 'animate-pulse text-rose-300' : 'text-white/70'}`}>
-                {hud.godBar.rage ? t.godRage.split(' — ')[0] : `${hud.godBar.hp}/${hud.godBar.maxHp}`}
-              </span>
-            </div>
-            <div className="mt-1 h-2 overflow-hidden rounded-full bg-white/10">
-              <div
-                className={`h-full rounded-full transition-all duration-200 ${
-                  hud.godBar.rage ? 'bg-rose-500' : 'bg-gradient-to-r from-violet-400 to-fuchsia-400'
-                }`}
-                style={{ width: `${Math.max(0, Math.min(100, (hud.godBar.hp / Math.max(1, hud.godBar.maxHp)) * 100))}%` }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Outlands minimap — radar panel: rotating sweep, crosshair grid,
-          pulsing threats, distinct player marker */}
-      <div className="absolute right-4 top-56 flex flex-col items-end gap-2 sm:right-6 sm:top-64">
-      {mm && showMinimap && (
-        <div
-          className="sb2-mm w-32 sm:w-40"
-          style={{ aspectRatio: `${mm.w} / ${mm.h}` }}
-          aria-label="minimap"
-        >
-          <div className="sb2-mm-inner">
-            <span className="sb2-mm-cross" aria-hidden />
-            <span className="sb2-mm-sweep" aria-hidden />
-            {mm.blips.map((b, i) => (
-              <Fragment key={i}>
-                {b.ring && (
-                  <span
-                    className="sb2-mm-ring"
-                    aria-hidden
-                    style={{
-                      left: `${(b.x / mm.w) * 100}%`,
-                      top: `${(b.y / mm.h) * 100}%`,
-                      borderColor: b.c,
-                    }}
-                  />
-                )}
-                {b.me ? (
-                  <span
-                    className="sb2-mm-me"
-                    aria-hidden
-                    style={{ left: `${(b.x / mm.w) * 100}%`, top: `${(b.y / mm.h) * 100}%` }}
-                  />
-                ) : (
-                  <span
-                    className={`sb2-mm-dot${b.big ? ' sb2-mm-dot-big' : ''}`}
-                    aria-hidden
-                    style={{
-                      left: `${(b.x / mm.w) * 100}%`,
-                      top: `${(b.y / mm.h) * 100}%`,
-                      width: b.big ? 10 : 6.5,
-                      height: b.big ? 10 : 6.5,
-                      background: b.c,
-                      boxShadow: `0 0 7px ${b.c}, inset 0 0 2px rgba(255,255,255,.7)`,
-                    }}
-                  />
-                )}
-              </Fragment>
-            ))}
-          </div>
-          <span className="sb2-mm-tick sb2-mm-tick-a" aria-hidden />
-          <span className="sb2-mm-tick sb2-mm-tick-b" aria-hidden />
-        </div>
-      )}
-
-      {/* Status column under the radar — portal progress, then storm difficulty */}
+  /* Status bars — portal progress + outlands storm difficulty. Shared by
+     both layouts: the legacy right column and the compact left stack. */
+  const statusColumn = (
       <div className="flex w-32 flex-col gap-2 sm:w-40">
         {hud.portalBar && (
           <div aria-label="portal-bar">
@@ -523,16 +460,155 @@ export function HudLayer({
           </div>
         )}
       </div>
+  );
+
+  return (
+    <div
+      className={`pointer-events-none absolute inset-0 z-10 select-none ${
+        compact ? '' : 'p-4 sm:p-6'
+      }${hud.mode === 'word' ? ' opacity-70' : ''}`}
+      style={
+        compact
+          ? {
+              paddingTop: 'calc(0.75rem + env(safe-area-inset-top, 0px))',
+              paddingRight: 'calc(0.75rem + env(safe-area-inset-right, 0px))',
+              paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))',
+              paddingLeft: 'calc(0.75rem + env(safe-area-inset-left, 0px))',
+            }
+          : undefined
+      }
+    >
+      {/* Arena god — top-center boss bar for the cloud-arena duel */}
+      {hud.godBar && (
+        <div className="absolute left-1/2 top-3 w-[min(86vw,26rem)] -translate-x-1/2" aria-label="god-bar">
+          <div
+            className={`rounded-md border px-3 py-1.5 ${
+              hud.godBar.rage ? 'border-rose-400/70 bg-rose-500/15' : 'border-violet-300/50 bg-black/55'
+            }`}
+          >
+            <div className="flex items-center justify-between text-[10px] font-black tracking-[0.2em] uppercase">
+              <span className={hud.godBar.rage ? 'text-rose-200' : 'text-violet-200'}>
+                {hud.godBar.name}
+                {hud.godBar.form >= 2 && <span className="ml-1.5 text-[9px] text-fuchsia-300">✦ FORM {hud.godBar.form}</span>}
+              </span>
+              <span className={`tabnum ${hud.godBar.rage ? 'animate-pulse text-rose-300' : 'text-white/70'}`}>
+                {hud.godBar.rage ? t.godRage.split(' — ')[0] : `${hud.godBar.hp}/${hud.godBar.maxHp}`}
+              </span>
+            </div>
+            <div className="mt-1 h-2 overflow-hidden rounded-full bg-white/10">
+              <div
+                className={`h-full rounded-full transition-all duration-200 ${
+                  hud.godBar.rage ? 'bg-rose-500' : 'bg-gradient-to-r from-violet-400 to-fuchsia-400'
+                }`}
+                style={{ width: `${Math.max(0, Math.min(100, (hud.godBar.hp / Math.max(1, hud.godBar.maxHp)) * 100))}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Outlands minimap — radar panel: rotating sweep, crosshair grid,
+          pulsing threats, distinct player marker */}
+      {/* Right column — legacy keeps the top-anchored stack; compact
+          bottom-anchors the minimap exactly above the shared touch cluster
+          (touchCluster.topFromBottom + gap) so it can never collide with
+          Slash/Throw; the status bars move under the vitals panel. */}
+      <div
+        className={
+          compact
+            ? 'absolute flex flex-col items-end gap-2'
+            : 'absolute right-4 top-56 flex flex-col items-end gap-2 sm:right-6 sm:top-64'
+        }
+        style={
+          compact && cluster
+            ? {
+                right: 'calc(8px + env(safe-area-inset-right, 0px))',
+                bottom: `calc(${cluster.topFromBottom}px + 10px + env(safe-area-inset-bottom, 0px))`,
+              }
+            : undefined
+        }
+      >
+      {mm && showMinimap && (
+        <div
+          className={compact ? 'sb2-mm' : 'sb2-mm w-32 sm:w-40'}
+          style={
+            compact
+              ? { width: 'max(3.5rem, min(8rem, 18vh))', aspectRatio: `${mm.w} / ${mm.h}` }
+              : { aspectRatio: `${mm.w} / ${mm.h}` }
+          }
+          aria-label="minimap"
+        >
+          <div className="sb2-mm-inner">
+            <span className="sb2-mm-cross" aria-hidden />
+            <span className="sb2-mm-sweep" aria-hidden />
+            {mm.blips.map((b, i) => (
+              <Fragment key={i}>
+                {b.ring && (
+                  <span
+                    className="sb2-mm-ring"
+                    aria-hidden
+                    style={{
+                      left: `${(b.x / mm.w) * 100}%`,
+                      top: `${(b.y / mm.h) * 100}%`,
+                      borderColor: b.c,
+                    }}
+                  />
+                )}
+                {b.me ? (
+                  <span
+                    className="sb2-mm-me"
+                    aria-hidden
+                    style={{ left: `${(b.x / mm.w) * 100}%`, top: `${(b.y / mm.h) * 100}%` }}
+                  />
+                ) : (
+                  <span
+                    className={`sb2-mm-dot${b.big ? ' sb2-mm-dot-big' : ''}`}
+                    aria-hidden
+                    style={{
+                      left: `${(b.x / mm.w) * 100}%`,
+                      top: `${(b.y / mm.h) * 100}%`,
+                      width: b.big ? 10 : 6.5,
+                      height: b.big ? 10 : 6.5,
+                      background: b.c,
+                      boxShadow: `0 0 7px ${b.c}, inset 0 0 2px rgba(255,255,255,.7)`,
+                    }}
+                  />
+                )}
+              </Fragment>
+            ))}
+          </div>
+          <span className="sb2-mm-tick sb2-mm-tick-a" aria-hidden />
+          <span className="sb2-mm-tick sb2-mm-tick-b" aria-hidden />
+        </div>
+      )}
+
+      {!compact && statusColumn}
       </div>
 
-      <div className="flex items-start justify-between gap-4">
+      <div className={`flex items-start justify-between ${compact ? 'gap-2' : 'gap-4'}`}>
         {/* ── player state: score, health, charge, buffs — on a scrim so
             ground pickups never read through the HUD ── */}
-        <div className="min-w-0 rounded-2xl border border-white/5 bg-[#05060f]/65 px-3 py-2">
+        {/* wrapper: transparent (display:contents) on legacy so the layout
+            stays byte-identical; on compact it stacks the vitals panel above
+            the relocated status bars */}
+        <div className={compact ? 'flex min-w-0 flex-col items-start gap-1.5' : '[display:contents]'}>
+        <div
+          className={`min-w-0 border ${
+            compact
+              ? 'rounded-xl border-white/10 bg-[#05060f]/45 px-2 py-1.5'
+              : 'rounded-2xl border-white/5 bg-[#05060f]/65 px-3 py-2'
+          }`}
+        >
           <div className="flex items-end gap-2.5">
             <div
               className={`tabnum leading-none font-black text-cyan-100 glow-cyan ${
-                hud.mode === 'word' ? 'text-2xl' : 'text-5xl sm:text-7xl'
+                hud.mode === 'word'
+                  ? compact
+                    ? 'text-xl'
+                    : 'text-2xl'
+                  : compact
+                    ? 'text-3xl'
+                    : 'text-5xl sm:text-7xl'
               }`}
               style={{ filter: 'drop-shadow(0 3px 18px rgba(121,242,255,0.28))' }}
             >
@@ -541,7 +617,11 @@ export function HudLayer({
             {hud.mult > 1 && (
               <div
                 key={hud.mult}
-                className="sb2-pop rounded-md border border-amber-300/40 bg-amber-300/15 px-2 py-0.5 text-sm font-black text-amber-300 glow-gold sm:text-base"
+                className={
+                  compact
+                    ? 'sb2-pop rounded-md border border-amber-300/40 bg-amber-300/15 px-2 py-0.5 text-xs font-black text-amber-300 glow-gold'
+                    : 'sb2-pop rounded-md border border-amber-300/40 bg-amber-300/15 px-2 py-0.5 text-sm font-black text-amber-300 glow-gold sm:text-base'
+                }
               >
                 ×{hud.mult}
               </div>
@@ -553,10 +633,12 @@ export function HudLayer({
           <>
           <div
             key={Math.ceil(hud.hp)}
-            className={`sb2-vital sb2-vital-hp sb2-hit mt-2.5 w-56 sm:w-72 ${hpLow ? 'sb2-vital-low' : ''}`}
+            className={`sb2-vital sb2-vital-hp ${compact ? 'sb2-vital-c' : ''} sb2-hit ${
+              compact ? 'mt-1.5 w-36 sm:w-44' : 'mt-2.5 w-56 sm:w-72'
+            } ${hpLow ? 'sb2-vital-low' : ''}`}
           >
-            <Heart full={hpPct > 0} className="h-6 w-6 shrink-0 sm:h-7 sm:w-7" />
-            <div className="sb2-bar h-3.5 flex-1 sm:h-4">
+            <Heart full={hpPct > 0} className={compact ? 'h-4.5 w-4.5 shrink-0' : 'h-6 w-6 shrink-0 sm:h-7 sm:w-7'} />
+            <div className={`sb2-bar flex-1 ${compact ? 'h-2.5' : 'h-3.5 sm:h-4'}`}>
               <i
                 style={{
                   width: `${hpPct}%`,
@@ -565,12 +647,12 @@ export function HudLayer({
                 }}
               />
             </div>
-            <span className="tabnum text-[0.8125rem] leading-none font-black text-white/95">
+            <span className={`tabnum leading-none font-black text-white/95 ${compact ? 'text-[10px]' : 'text-[0.8125rem]'}`}>
               {Math.max(0, Math.ceil(hud.hp))}/{hud.maxHp}
             </span>
           </div>
           {armor > 0 && (
-            <div className="mt-1.5 flex items-center gap-1.5">
+            <div className={`flex items-center gap-1.5 ${compact ? 'mt-1' : 'mt-1.5'}`}>
               <span className="sb2-chip !border-sky-300/40 !bg-sky-300/12 !text-sky-200">
                 <ShieldIcon className="h-3.5 w-3.5" />
                 {armor}
@@ -590,8 +672,8 @@ export function HudLayer({
 
           {/* outlands: credits + owned blessing tiers */}
           {hud.mode === 'outlands' && (
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="text-[0.8125rem] font-black text-amber-300">
+            <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 ${compact ? 'mt-1' : 'mt-1.5'}`}>
+              <span className={`font-black text-amber-300 ${compact ? 'text-[10px]' : 'text-[0.8125rem]'}`}>
                 ◆ {hud.credits ?? 0} <span className="font-bold text-amber-300/60">{t.creditsLabel}</span>
               </span>
               {Object.entries(hud.buffs ?? {}).map(([k, n]) => {
@@ -612,23 +694,40 @@ export function HudLayer({
           )}
 
           {/* storm charge — combat meter, hidden during Lexicon */}
-          {hud.mode !== 'word' && (
-          <>
-          <div className="sb2-bar mt-2.5 h-2.5 w-40 sm:w-56">
-            <i
-              className={oc ? 'bg-gradient-to-r from-amber-200 to-orange-400' : 'bg-gradient-to-r from-cyan-300 to-violet-400'}
-              style={{ width: `${chargePct}%` }}
-            />
-          </div>
-          <div className={`mt-1 text-[9.5px] font-black tracking-[0.26em] uppercase ${oc ? 'text-amber-300' : 'text-cyan-200/55'}`}>
-            {oc ? t.overcharged : t.stormCharge}
-          </div>
-          </>
-          )}
+          {hud.mode !== 'word' &&
+            (compact ? (
+              <div className="mt-1.5 flex items-center gap-1.5">
+                <span
+                  className={`shrink-0 text-[8px] font-black tracking-[0.2em] uppercase ${
+                    oc ? 'text-amber-300' : 'text-cyan-200/55'
+                  }`}
+                >
+                  {oc ? t.overcharged : t.stormCharge}
+                </span>
+                <div className="sb2-bar h-1.5 min-w-0 flex-1" style={{ maxWidth: '7rem' }}>
+                  <i
+                    className={oc ? 'bg-gradient-to-r from-amber-200 to-orange-400' : 'bg-gradient-to-r from-cyan-300 to-violet-400'}
+                    style={{ width: `${chargePct}%` }}
+                  />
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="sb2-bar mt-2.5 h-2.5 w-40 sm:w-56">
+                  <i
+                    className={oc ? 'bg-gradient-to-r from-amber-200 to-orange-400' : 'bg-gradient-to-r from-cyan-300 to-violet-400'}
+                    style={{ width: `${chargePct}%` }}
+                  />
+                </div>
+                <div className={`mt-1 text-[9.5px] font-black tracking-[0.26em] uppercase ${oc ? 'text-amber-300' : 'text-cyan-200/55'}`}>
+                  {oc ? t.overcharged : t.stormCharge}
+                </div>
+              </>
+            ))}
 
           {/* LEXICON: word countdown + solved/failed tally */}
           {hud.mode === 'word' && (
-            <div className="mt-2.5">
+            <div className={compact ? 'mt-1.5' : 'mt-2.5'}>
               {(() => {
                 const left = hud.wordTime ?? 0;
                 const max = hud.wordTimeMax || 1;
@@ -643,7 +742,7 @@ export function HudLayer({
                       </span>
                       <span className={`tabnum ${low ? 'text-rose-300' : 'text-emerald-300'}`}>{left.toFixed(1)}s</span>
                     </div>
-                    <div className="sb2-bar mt-1 h-2.5 w-44 sm:w-56">
+                    <div className={`sb2-bar mt-1 ${compact ? 'h-2 w-32' : 'h-2.5 w-44 sm:w-56'}`}>
                       <i
                         className={
                           low
@@ -658,7 +757,7 @@ export function HudLayer({
                   </>
                 );
               })()}
-              <div className="mt-2 flex items-center gap-2 text-[10.5px] font-black tracking-[0.14em]">
+              <div className={`flex items-center gap-2 text-[10.5px] font-black tracking-[0.14em] ${compact ? 'mt-1' : 'mt-2'}`}>
                 <span className="sb2-chip !border-emerald-400/30 !bg-emerald-400/12 !text-emerald-300">
                   ✓ <span className="tabnum">{hud.wordsDone || 0}</span>
                 </span>
@@ -671,11 +770,17 @@ export function HudLayer({
 
           {/* active blessings — glanceable chips instead of a bar stack */}
           {buffs.length > 0 && hud.mode !== 'word' && (
-            <div className="mt-2.5 flex max-w-[15rem] flex-wrap gap-1.5 sm:max-w-[20rem]">
+            <div
+              className={
+                compact
+                  ? 'mt-1 flex max-w-[10.5rem] flex-wrap gap-1'
+                  : 'mt-2.5 flex max-w-[15rem] flex-wrap gap-1.5 sm:max-w-[20rem]'
+              }
+            >
               {buffs.map((b, idx) => (
                 <span
                   key={idx}
-                  className="sb2-chip sb2-pop !px-2 !py-1 !text-[9.5px]"
+                  className={compact ? 'sb2-chip sb2-pop !px-1.5 !py-0.5 !text-[8.5px]' : 'sb2-chip sb2-pop !px-2 !py-1 !text-[9.5px]'}
                   style={{ animationDelay: `${idx * 20}ms` }}
                 >
                   <span className={`font-extrabold ${b.textCol}`}>{b.label}</span>
@@ -685,16 +790,24 @@ export function HudLayer({
             </div>
           )}
         </div>
+        {/* compact: status bars live under the vitals panel, away from the
+            thumb zone (legacy keeps them in the right column) */}
+        {compact && statusColumn}
+        </div>
 
         {/* ── wallet, controls, wave ── */}
-        <div className="flex flex-col items-end gap-2">
+        <div className={compact ? 'flex flex-col items-end gap-1.5' : 'flex flex-col items-end gap-2'}>
           <span className="flex items-center gap-2">
             {(hud.gems || 0) > 0 && (
               <span
                 key={hud.gems}
-                className="sb2-pop inline-flex items-center gap-1.5 rounded-lg border border-cyan-300/30 bg-cyan-300/10 px-2.5 py-1.5 text-[0.8125rem] font-black text-cyan-100"
+                className={
+                  compact
+                    ? 'sb2-pop inline-flex items-center gap-1.5 rounded-lg border border-cyan-300/30 bg-cyan-300/10 px-2 py-1 text-[10px] font-black text-cyan-100'
+                    : 'sb2-pop inline-flex items-center gap-1.5 rounded-lg border border-cyan-300/30 bg-cyan-300/10 px-2.5 py-1.5 text-[0.8125rem] font-black text-cyan-100'
+                }
               >
-                <GemIcon className="h-4 w-4" />
+                <GemIcon className={compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
                 <span className="tabnum">{hud.gems}</span>
               </span>
             )}
@@ -721,12 +834,18 @@ export function HudLayer({
               </svg>
             </IconBtn>
           </div>
-          <div className="rounded-2xl border border-white/5 bg-[#05060f]/65 px-3 py-1.5 text-end">
+          <div
+            className={
+              compact
+                ? 'rounded-xl border border-white/10 bg-[#05060f]/45 px-2 py-1 text-end'
+                : 'rounded-2xl border border-white/5 bg-[#05060f]/65 px-3 py-1.5 text-end'
+            }
+          >
             {hud.mode === 'word' ? (
               <>
                 <div
                   key={hud.phase}
-                  className="sb2-rise text-2xl font-black tracking-[0.14em] text-emerald-200 sm:text-3xl"
+                  className={`sb2-rise font-black tracking-[0.14em] text-emerald-200 ${compact ? 'text-lg' : 'text-2xl sm:text-3xl'}`}
                   style={{ filter: 'drop-shadow(0 2px 12px rgba(109,255,176,0.3))' }}
                 >
                   {t.phaseLabel} {hud.phase || 1}
@@ -739,7 +858,7 @@ export function HudLayer({
               <>
                 <div
                   key={hud.wave}
-                  className="sb2-rise text-2xl font-black tracking-[0.14em] text-violet-200 sm:text-3xl"
+                  className={`sb2-rise font-black tracking-[0.14em] text-violet-200 ${compact ? 'text-lg' : 'text-2xl sm:text-3xl'}`}
                   style={{ filter: 'drop-shadow(0 2px 12px rgba(169,123,255,0.3))' }}
                 >
                   {hud.mode === 'halls'
