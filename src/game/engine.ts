@@ -6375,7 +6375,8 @@ export class Game {
     // STORM DIRECTOR — difficulty climbs with run time: storm1 spawns a
     // trickle (cap5), storm god after10 minutes floods the field (cap25,
     // interval collapses, burst spawns). Survival = chests + blessings.
-    const mobs = this.enemies.filter((e) => !isBoss(e.kind)).length;
+    let mobs = 0;
+    for (const e of this.enemies) if (!isBoss(e.kind)) mobs++;
     const stormProg = Math.min(1, this.runT / 600);
     const cap = Math.round(5 + 20 * stormProg); //5 →25 concurrent mobs
     if (!this.arena) {
@@ -8060,14 +8061,16 @@ export class Game {
   private stepFx(dt: number) {
     if (this.timeScale < 1 && !this.chestPick) this.timeScale = Math.min(1, this.timeScale + dt * (this.state === 'over' ? 0.5 : 1.6));
 
+    // Stable forward compaction — O(n) with no per-frame allocations and
+    // identical draw order (the old reverse-splice removed elements in O(n²)
+    // and reordered nothing else; each element's update only reads its own
+    // fields, so forward vs reverse update order is unobservable).
     const ps = this.particles;
-    for (let i = ps.length - 1; i >= 0; i--) {
+    let w = 0;
+    for (let i = 0; i < ps.length; i++) {
       const p = ps[i];
       p.life -= dt;
-      if (p.life <= 0) {
-        ps.splice(i, 1);
-        continue;
-      }
+      if (p.life <= 0) continue;
       const dr = 1 - p.drag * dt;
       p.vx *= dr;
       p.vy *= dr;
@@ -8075,27 +8078,47 @@ export class Game {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.rot += p.vr * dt;
+      ps[w++] = p;
     }
-    for (let i = this.rings.length - 1; i >= 0; i--) {
-      const r = this.rings[i];
+    ps.length = w;
+    const rs = this.rings;
+    w = 0;
+    for (let i = 0; i < rs.length; i++) {
+      const r = rs[i];
       r.life -= dt;
-      if (r.life <= 0) this.rings.splice(i, 1);
-      else r.r = r.maxR * (1 - Math.pow(1 - (1 - r.life / r.max), 3));
+      if (r.life <= 0) continue;
+      r.r = r.maxR * (1 - Math.pow(1 - (1 - r.life / r.max), 3));
+      rs[w++] = r;
     }
-    for (let i = this.bolts.length - 1; i >= 0; i--) {
-      this.bolts[i].life -= dt;
-      if (this.bolts[i].life <= 0) this.bolts.splice(i, 1);
+    rs.length = w;
+    const bs = this.bolts;
+    w = 0;
+    for (let i = 0; i < bs.length; i++) {
+      const b = bs[i];
+      b.life -= dt;
+      if (b.life <= 0) continue;
+      bs[w++] = b;
     }
-    for (let i = this.texts.length - 1; i >= 0; i--) {
-      const t = this.texts[i];
+    bs.length = w;
+    const ts = this.texts;
+    w = 0;
+    for (let i = 0; i < ts.length; i++) {
+      const t = ts[i];
       t.life -= dt;
+      if (t.life <= 0) continue;
       t.y += t.vy * dt;
       t.vy *= 1 - 2.4 * dt;
-      if (t.life <= 0) this.texts.splice(i, 1);
+      ts[w++] = t;
     }
-    for (let i = this.blinkGhosts.length - 1; i >= 0; i--) {
-      this.blinkGhosts[i].life -= dt;
-      if (this.blinkGhosts[i].life <= 0) this.blinkGhosts.splice(i, 1);
+    ts.length = w;
+    const gs = this.blinkGhosts;
+    w = 0;
+    for (let i = 0; i < gs.length; i++) {
+      const g = gs[i];
+      g.life -= dt;
+      if (g.life <= 0) continue;
+      gs[w++] = g;
     }
+    gs.length = w;
   }
 }
