@@ -1728,8 +1728,12 @@ export class Game {
         this.rawDamage(best, dmg * 0.3 * th);
       }
     }
-    // No hit iframes: bursts always land (and can kill). Each source has its
-    // own cooldown (contactCd / one-shot projectiles); only revive() phases.
+    // Phasing: brief immunity after a landed hit — every mode EXCEPT
+    // outlands. Outlands keeps the continuous-damage rule (100 HP, each
+    // source has its own cooldown); the 5-HP modes need the breather or
+    // stacked sources (obstacles, adds, burst zones) delete a run in under
+    // a second. The burst still lands once — follow-up ticks are phased.
+    if (this.mode !== 'outlands') this.iframes = Math.max(this.iframes, 0.6);
     this.hurtFlash = 1;
     const a = Math.atan2(this.py - fromY, this.px - fromX);
     this.pvx += Math.cos(a) * 420;
