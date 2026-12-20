@@ -6,7 +6,8 @@ name: PR12 Test-Build Hash Report
 # It publishes nothing and attaches to no release.
 
 on:
-  workflow_dispatch:
+  push:
+    branches: [temp/pr12-testbuild-hashes]
 
 permissions:
   contents: write
