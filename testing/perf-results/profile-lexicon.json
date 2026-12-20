@@ -1,0 +1,243 @@
+{
+  "phase": "profile",
+  "scenario": "lexicon",
+  "measuredS": 31,
+  "rec": {
+    "frames": 1904,
+    "durationMs": 31998.8,
+    "fps": 59.47098016175607,
+    "frameMs": {
+      "mean": 16.815,
+      "p50": 16.7,
+      "p95": 16.8,
+      "p99": 16.8,
+      "max": 50.1,
+      "min": 16.5
+    },
+    "fps1pct": 32.38,
+    "gt33": 9,
+    "gt50": 1,
+    "gt33Pct": 0.47,
+    "gt50Pct": 0.05,
+    "jsMs": {
+      "mean": 0.399,
+      "p95": 0.7,
+      "p99": 1.1,
+      "max": 6.4
+    },
+    "longtasks": {
+      "count": 0,
+      "max": 0,
+      "sum": 0
+    },
+    "ops": {}
+  },
+  "attr": {
+    "top": [
+      {
+        "fn": "game/render.ts:892 drawLexicon",
+        "totalMs": 98.1,
+        "msPerFrame": 0.0515
+      },
+      {
+        "fn": "game/render.ts:287 draw",
+        "totalMs": 31.4,
+        "msPerFrame": 0.0165
+      },
+      {
+        "fn": "App.tsx:1061 aa",
+        "totalMs": 20.9,
+        "msPerFrame": 0.011
+      },
+      {
+        "fn": "game/render.ts:940 (anonymous)",
+        "totalMs": 20.8,
+        "msPerFrame": 0.011
+      },
+      {
+        "fn": "game/render.ts:139 fade",
+        "totalMs": 18.8,
+        "msPerFrame": 0.0099
+      },
+      {
+        "fn": "game/core.ts:238 ke",
+        "totalMs": 15.3,
+        "msPerFrame": 0.008
+      },
+      {
+        "fn": "game/engine.ts:7350 replenishLetters",
+        "totalMs": 14.6,
+        "msPerFrame": 0.0077
+      },
+      {
+        "fn": "react-dom/cjs/react-dom-client.production.js:15297 uc",
+        "totalMs": 12.5,
+        "msPerFrame": 0.0066
+      },
+      {
+        "fn": "game/render.ts:2051 drawPlayer",
+        "totalMs": 12.5,
+        "msPerFrame": 0.0066
+      },
+      {
+        "fn": "game/engine.ts:2059 update",
+        "totalMs": 10.3,
+        "msPerFrame": 0.0054
+      },
+      {
+        "fn": "game/render.ts:146 (anonymous)",
+        "totalMs": 8.2,
+        "msPerFrame": 0.0043
+      },
+      {
+        "fn": "react-dom/cjs/react-dom-client.production.js:4333 e0",
+        "totalMs": 7.5,
+        "msPerFrame": 0.004
+      },
+      {
+        "fn": "game/render.ts:2274 drawSword",
+        "totalMs": 6.6,
+        "msPerFrame": 0.0035
+      },
+      {
+        "fn": "react-dom/cjs/react-dom-client.production.js:9427 Mu",
+        "totalMs": 5.9,
+        "msPerFrame": 0.0031
+      },
+      {
+        "fn": "game/render.ts:159 blob",
+        "totalMs": 5,
+        "msPerFrame": 0.0026
+      },
+      {
+        "fn": "game/engine.ts:7535 updateWordMode",
+        "totalMs": 4.8,
+        "msPerFrame": 0.0025
+      },
+      {
+        "fn": "game/meta.ts:60 bg",
+        "totalMs": 4.7,
+        "msPerFrame": 0.0025
+      },
+      {
+        "fn": "react-dom/cjs/react-dom-client.production.js:12455 (anonymous)",
+        "totalMs": 4.7,
+        "msPerFrame": 0.0025
+      },
+      {
+        "fn": "game/input.ts:316 sample",
+        "totalMs": 4.5,
+        "msPerFrame": 0.0024
+      },
+      {
+        "fn": "react-dom/cjs/react-dom-client.production.js:13577 Kp",
+        "totalMs": 4.5,
+        "msPerFrame": 0.0023
+      },
+      {
+        "fn": "game/music.ts:820 update",
+        "totalMs": 4.1,
+        "msPerFrame": 0.0022
+      },
+      {
+        "fn": "App.tsx:179 Gy",
+        "totalMs": 4,
+        "msPerFrame": 0.0021
+      },
+      {
+        "fn": "game/music.ts:909 tick",
+        "totalMs": 3.9,
+        "msPerFrame": 0.0021
+      },
+      {
+        "fn": "react-dom/cjs/react-dom-client.production.js:5153 jf",
+        "totalMs": 3.9,
+        "msPerFrame": 0.002
+      },
+      {
+        "fn": "react-dom/cjs/react-dom-client.production.js:1494 ch",
+        "totalMs": 3.1,
+        "msPerFrame": 0.0016
+      },
+      {
+        "fn": "game/engine.ts:8060 stepFx",
+        "totalMs": 3,
+        "msPerFrame": 0.0016
+      },
+      {
+        "fn": "react-dom/cjs/react-dom-client.production.js:1273 lh",
+        "totalMs": 3,
+        "msPerFrame": 0.0016
+      },
+      {
+        "fn": "components/Ui.tsx:286 ey",
+        "totalMs": 3,
+        "msPerFrame": 0.0016
+      },
+      {
+        "fn": "react-dom/cjs/react-dom-client.production.js:1517 Cn",
+        "totalMs": 2.9,
+        "msPerFrame": 0.0015
+      },
+      {
+        "fn": "game/audio-core.ts:60 Ir",
+        "totalMs": 2.8,
+        "msPerFrame": 0.0015
+      }
+    ],
+    "buckets": {
+      "render (draw)": {
+        "totalMs": 210.6,
+        "pctOfProfiled": 41.7,
+        "msPerFrame": 0.1107
+      },
+      "react": {
+        "totalMs": 88.9,
+        "pctOfProfiled": 17.6,
+        "msPerFrame": 0.0467
+      },
+      "gc": {
+        "totalMs": 74.6,
+        "pctOfProfiled": 14.8,
+        "msPerFrame": 0.0392
+      },
+      "simulation (engine)": {
+        "totalMs": 44.4,
+        "pctOfProfiled": 8.8,
+        "msPerFrame": 0.0233
+      },
+      "other app code": {
+        "totalMs": 31.5,
+        "pctOfProfiled": 6.2,
+        "msPerFrame": 0.0165
+      },
+      "app shell (frame loop/HUD glue)": {
+        "totalMs": 28.5,
+        "pctOfProfiled": 5.6,
+        "msPerFrame": 0.015
+      },
+      "music scheduler": {
+        "totalMs": 15,
+        "pctOfProfiled": 3,
+        "msPerFrame": 0.0079
+      },
+      "input": {
+        "totalMs": 4.5,
+        "pctOfProfiled": 0.9,
+        "msPerFrame": 0.0024
+      },
+      "audio sfx": {
+        "totalMs": 4.2,
+        "pctOfProfiled": 0.8,
+        "msPerFrame": 0.0022
+      },
+      "vendor/other": {
+        "totalMs": 3,
+        "pctOfProfiled": 0.6,
+        "msPerFrame": 0.0016
+      }
+    },
+    "jsActiveMs": 505.3,
+    "nativeIdleMs": 31535.7
+  }
+}

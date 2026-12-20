@@ -1,0 +1,245 @@
+{
+  "phase": "profile",
+  "scenario": "outlands",
+  "measuredS": 22,
+  "rec": {
+    "frames": 1380,
+    "durationMs": 23665.7,
+    "fps": 58.26998567547125,
+    "frameMs": {
+      "mean": 17.161,
+      "p50": 16.7,
+      "p95": 16.8,
+      "p99": 33.4,
+      "max": 83.4,
+      "min": 16.5
+    },
+    "fps1pct": 23.97,
+    "gt167": 663,
+    "gt33": 21,
+    "gt50": 2,
+    "gt167Pct": 48.08,
+    "gt33Pct": 1.52,
+    "gt50Pct": 0.15,
+    "jsMs": {
+      "mean": 0.537,
+      "p95": 1.2,
+      "p99": 2.1,
+      "max": 7
+    },
+    "longtasks": {
+      "count": 0,
+      "max": 0,
+      "sum": 0
+    },
+    "ops": {}
+  },
+  "attr": {
+    "top": [
+      {
+        "fn": "game/render.ts:310 draw",
+        "totalMs": 64.1,
+        "msPerFrame": 0.0465
+      },
+      {
+        "fn": "game/render.ts:3742 drawChests",
+        "totalMs": 61.3,
+        "msPerFrame": 0.0445
+      },
+      {
+        "fn": "game/render.ts:3041 drawWorldProps",
+        "totalMs": 29.6,
+        "msPerFrame": 0.0214
+      },
+      {
+        "fn": "App.tsx:1061 aa",
+        "totalMs": 23.4,
+        "msPerFrame": 0.0169
+      },
+      {
+        "fn": "game/engine.ts:2059 update",
+        "totalMs": 13.3,
+        "msPerFrame": 0.0097
+      },
+      {
+        "fn": "game/engine.ts:2633 updateEnemies",
+        "totalMs": 10.6,
+        "msPerFrame": 0.0077
+      },
+      {
+        "fn": "components/Ui.tsx:286 sy",
+        "totalMs": 10.2,
+        "msPerFrame": 0.0074
+      },
+      {
+        "fn": "game/sfx.ts:288 drive",
+        "totalMs": 7.9,
+        "msPerFrame": 0.0057
+      },
+      {
+        "fn": "react-dom/cjs/react-dom-client.production.js:9427 Au",
+        "totalMs": 7.8,
+        "msPerFrame": 0.0057
+      },
+      {
+        "fn": "game/core.ts:244 ke",
+        "totalMs": 7.8,
+        "msPerFrame": 0.0056
+      },
+      {
+        "fn": "game/render.ts:1657 drawEnemy",
+        "totalMs": 7.6,
+        "msPerFrame": 0.0055
+      },
+      {
+        "fn": "game/render.ts:2298 drawSword",
+        "totalMs": 7.1,
+        "msPerFrame": 0.0051
+      },
+      {
+        "fn": "react-dom/cjs/react-dom-client.production.js:1494 hh",
+        "totalMs": 7,
+        "msPerFrame": 0.0051
+      },
+      {
+        "fn": "react-dom/cjs/react-dom-client.production.js:15297 dc",
+        "totalMs": 7,
+        "msPerFrame": 0.0051
+      },
+      {
+        "fn": "game/render.ts:2075 drawPlayer",
+        "totalMs": 6.7,
+        "msPerFrame": 0.0049
+      },
+      {
+        "fn": "react-dom/cjs/react-dom-client.production.js:1517 Cn",
+        "totalMs": 6.4,
+        "msPerFrame": 0.0047
+      },
+      {
+        "fn": "react-dom/cjs/react-dom-client.production.js:2452 ra",
+        "totalMs": 6.4,
+        "msPerFrame": 0.0046
+      },
+      {
+        "fn": "react-dom/cjs/react-dom-client.production.js:13577 Xp",
+        "totalMs": 6.2,
+        "msPerFrame": 0.0045
+      },
+      {
+        "fn": "game/render.ts:182 blob",
+        "totalMs": 5.1,
+        "msPerFrame": 0.0037
+      },
+      {
+        "fn": "react-dom/cjs/react-dom-client.production.js:7955 kp",
+        "totalMs": 4.8,
+        "msPerFrame": 0.0035
+      },
+      {
+        "fn": "scheduler/cjs/scheduler.production.js:125 ht",
+        "totalMs": 4.7,
+        "msPerFrame": 0.0034
+      },
+      {
+        "fn": "react-dom/cjs/react-dom-client.production.js:4333 s0",
+        "totalMs": 4.5,
+        "msPerFrame": 0.0032
+      },
+      {
+        "fn": "game/sfx.ts:542 d808",
+        "totalMs": 4,
+        "msPerFrame": 0.0029
+      },
+      {
+        "fn": "game/render.ts:663 drawShards",
+        "totalMs": 4,
+        "msPerFrame": 0.0029
+      },
+      {
+        "fn": "react-dom/cjs/react-dom-client.production.js:1273 rh",
+        "totalMs": 3.9,
+        "msPerFrame": 0.0029
+      },
+      {
+        "fn": "game/engine.ts:6818 pushEnemyOutOfProps",
+        "totalMs": 3.8,
+        "msPerFrame": 0.0028
+      },
+      {
+        "fn": "react-dom/cjs/react-dom-client.production.js:11457 Yu",
+        "totalMs": 3.7,
+        "msPerFrame": 0.0027
+      },
+      {
+        "fn": "App.tsx:179 Vy",
+        "totalMs": 3.3,
+        "msPerFrame": 0.0024
+      },
+      {
+        "fn": "game/engine.ts:2264 updatePlayer",
+        "totalMs": 3,
+        "msPerFrame": 0.0022
+      },
+      {
+        "fn": "react-dom/cjs/react-dom-client.production.js:11120 U0",
+        "totalMs": 2.9,
+        "msPerFrame": 0.0021
+      }
+    ],
+    "buckets": {
+      "render (draw)": {
+        "totalMs": 196.7,
+        "pctOfProfiled": 38,
+        "msPerFrame": 0.1426
+      },
+      "react": {
+        "totalMs": 105.6,
+        "pctOfProfiled": 20.4,
+        "msPerFrame": 0.0766
+      },
+      "gc": {
+        "totalMs": 92.5,
+        "pctOfProfiled": 17.9,
+        "msPerFrame": 0.0671
+      },
+      "simulation (engine)": {
+        "totalMs": 38.9,
+        "pctOfProfiled": 7.5,
+        "msPerFrame": 0.0282
+      },
+      "app shell (frame loop/HUD glue)": {
+        "totalMs": 27.3,
+        "pctOfProfiled": 5.3,
+        "msPerFrame": 0.0198
+      },
+      "other app code": {
+        "totalMs": 26.3,
+        "pctOfProfiled": 5.1,
+        "msPerFrame": 0.0191
+      },
+      "audio sfx": {
+        "totalMs": 17.8,
+        "pctOfProfiled": 3.4,
+        "msPerFrame": 0.0129
+      },
+      "vendor/other": {
+        "totalMs": 4.7,
+        "pctOfProfiled": 0.9,
+        "msPerFrame": 0.0034
+      },
+      "music scheduler": {
+        "totalMs": 4.3,
+        "pctOfProfiled": 0.8,
+        "msPerFrame": 0.0031
+      },
+      "input": {
+        "totalMs": 3.5,
+        "pctOfProfiled": 0.7,
+        "msPerFrame": 0.0025
+      }
+    },
+    "jsActiveMs": 517.6,
+    "nativeIdleMs": 23202.8
+  }
+}
