@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BoltDivider, StormInsignia } from './Brand';
 import { BUFF_TIER_COLOR, buffClassOf, buffStatLine, type Hud } from '../game/engine';
 import { clamp, formatScore, type HighScore } from '../game/core';
@@ -283,7 +283,7 @@ function ShieldIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
   );
 }
 
-export function HudLayer({
+function HudLayerImpl({
   hud,
   coins,
   lang,
@@ -882,6 +882,12 @@ export function HudLayer({
     </div>
   );
 }
+
+/* Memoized: App re-renders on every HUD emit (10 Hz) and on unrelated state
+   changes (mute, profile, settings). The HUD subtree only needs rebuilding
+   when its own props actually change — hud object identity already changes
+   exactly when HUD content changed. */
+export const HudLayer = memo(HudLayerImpl);
 
 /* ---------------------------------------------------------------- screens */
 
