@@ -12,7 +12,8 @@
  *      (vh - mm.bottom >= topFromBottom), no overlap with HUD panels,
  *      present in Outlands, ABSENT in Battle (mode isolation).
  *   3. HUD style: vitals panel bg alpha — compact 0.45 (android) vs legacy
- *      0.65 (desktop), proving the compact prop wiring per platform.
+ *      0.65 (desktop), proving the compact prop wiring per platform;
+ *      outlands expects 0 (scrim removed — chip row grew the panel).
  *   4. Settings: panel within viewport, no horizontal document overflow,
  *      switch/slider touch-target sizes recorded, footer Close reachable after
  *      scrolling the overlay, fa/RTL layout has no overflow or left-clipping,
@@ -288,9 +289,11 @@ async function auditCombat(page, profile, expectTouch, where) {
     b1: { x: Math.round(a.cluster.b1.x), y: Math.round(a.cluster.b1.y), r: a.cluster.b1.r },
     b2: { x: Math.round(a.cluster.b2.x), y: Math.round(a.cluster.b2.y), r: a.cluster.b2.r },
   };
-  // style wiring: compact alpha on android, legacy on desktop
+  // style wiring: compact alpha on android, legacy on desktop — and
+  // outlands ships with NO vitals scrim (the growing blessing-chip panel
+  // would otherwise read as a full-width black bar)
   if (a.bgAlpha !== null) {
-    const want = expectTouch ? 0.45 : 0.65;
+    const want = where === 'outlands' ? 0 : expectTouch ? 0.45 : 0.65;
     if (Math.abs(a.bgAlpha - want) > 0.02)
       add('FAIL', profile, where, `vitals bg alpha ${a.bgAlpha}, expected ${want} (compact=${expectTouch})`);
   } else if (STRICT) {
