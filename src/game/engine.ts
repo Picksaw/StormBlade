@@ -7074,8 +7074,13 @@ export class Game {
    *  presence: telegraphed smites, a few heavy orbs, and a blink. Deliberately
    *  NOT the weavers' triple-orb volley (that's the octopus kit). */
   private poolGodKit(e: Enemy) {
-    const cast = Math.floor(e.mechA ?? 0) % 3;
-    e.mechA = Math.floor(e.mechA ?? 0) + 1;
+    // The risen Stormfather no longer casts the Judgment smite as a pool
+    // minion: ten of them stacking zones under the player made map 4+ a
+    // constant-dodge no-win. His kit rotates the remaining two casts.
+    const noSmite = e.kind === 'stormfather';
+    const raw = Math.floor(e.mechA ?? 0);
+    const cast = noSmite ? 1 + (raw % 2) : raw % 3;
+    e.mechA = raw + 1;
     const aim = Math.atan2(this.py - e.y, this.px - e.x);
     if (cast === 0) {
       // Judgment smite — telegraphed burst under the player, then it lands
