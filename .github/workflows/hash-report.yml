@@ -1,0 +1,67 @@
+name: PR12 Test-Build Hash Report
+
+# One-shot helper: downloads the artifacts of run 50615528378 (PR #12 test
+# builds), records filenames/sizes/SHA-256 of the inner files, and commits the
+# report to this temporary branch so it can be read back over git.
+# It publishes nothing and attaches to no release.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  hash:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download artifacts, hash inner files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: "50615528378"
+        run: |
+          set -euo pipefail
+          mkdir -p work && cd work
+          gh run download "$RUN_ID" -n stormblade-android -n stormblade-windows -R "$GITHUB_REPOSITORY"
+          RUN_SHA=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" -q .head_sha)
+          echo "source commit: $RUN_SHA"
+          {
+            echo "# PR #12 TEST BUILD hashes — NOT a production release"
+            echo ""
+            echo "- workflow run: $RUN_ID"
+            echo "- source commit: \`$RUN_SHA\`"
+            echo "- recorded (UTC): $(date -u +%FT%TZ)"
+            echo ""
+            echo "| file | bytes | sha256 |"
+            echo "|---|---:|---|"
+            while IFS= read -r f; do
+              sz=$(stat -c %s "$f")
+              sh=$(sha256sum "$f" | cut -d' ' -f1)
+              echo "| ${f#./} | $sz | \`$sh\` |"
+            done < <(find . -type f \( -name '*.apk' -o -name '*.exe' -o -name '*.blockmap' \) | sort)
+          } | tee ARTIFACT-HASHES.md
+          find . -type f \( -name '*.apk' -o -name '*.exe' \) -exec sha256sum {} \; | sort | tee SHA256SUMS.txt
+
+      - name: Commit report to this branch
+        env:
+          RUN_ID: "50615528378"
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp work/ARTIFACT-HASHES.md ARTIFACT-HASHES.md
+          cp work/SHA256SUMS.txt SHA256SUMS.txt
+          git add ARTIFACT-HASHES.md SHA256SUMS.txt
+          if git diff --cached --quiet; then
+            echo "report unchanged"
+          else
+            git commit -m "chore: PR #12 test-build artifact hashes (run ${RUN_ID})"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+      - name: Emit annotations
+        run: |
+          while IFS= read -r line; do echo "::notice::PR12-TESTBUILD ${line}"; done < SHA256SUMS.txt
