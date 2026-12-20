@@ -235,4 +235,19 @@ export function saveScore(entry: HighScore, mode: GameMode = 'battle'): { list: 
   return { list, rank };
 }
 
-export const formatScore = (n: number) => Math.floor(n).toLocaleString('en-US');
+// Number grouping (1,234) is stable for a given integer, so the rendered
+// string is cached — toLocaleString is one of the hottest calls in the HUD.
+// en-US is explicit (the previous behavior) so output is byte-identical in
+// English and Persian UI. Bounded: the map is cleared before it can grow
+// without limit; keys are integers, so a clear never yields a stale value.
+const scoreFmtCache = new Map<number, string>();
+export const formatScore = (n: number) => {
+  const k = Math.floor(n);
+  let s = scoreFmtCache.get(k);
+  if (s === undefined) {
+    if (scoreFmtCache.size >= 4096) scoreFmtCache.clear();
+    s = k.toLocaleString('en-US');
+    scoreFmtCache.set(k, s);
+  }
+  return s;
+};
