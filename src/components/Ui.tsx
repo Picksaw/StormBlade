@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BoltDivider, StormInsignia } from './Brand';
 import { BUFF_TIER_COLOR, buffClassOf, buffStatLine, type Hud } from '../game/engine';
 import { clamp, formatScore, type HighScore } from '../game/core';
@@ -283,7 +283,7 @@ function ShieldIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
   );
 }
 
-export function HudLayer({
+function HudLayerImpl({
   hud,
   coins,
   lang,
@@ -595,9 +595,12 @@ export function HudLayer({
         <div
           aria-label="vitals"
           className={`min-w-0 border ${
-            compact
-              ? 'rounded-xl border-white/10 bg-[#05060f]/45 px-2 py-1.5'
-              : 'rounded-2xl border-white/5 bg-[#05060f]/65 px-3 py-2'
+            compact ? 'rounded-xl border-white/10 px-2 py-1.5' : 'rounded-2xl border-white/5 px-3 py-2'
+          } ${
+            // outlands ships without the dark scrim: the blessing-chip row
+            // grows this panel toward the far side of the screen and the
+            // backdrop read as a full-width black bar
+            hud.mode === 'outlands' ? '' : compact ? 'bg-[#05060f]/45' : 'bg-[#05060f]/65'
           }`}
         >
           <div className="flex items-end gap-2.5">
@@ -882,6 +885,12 @@ export function HudLayer({
     </div>
   );
 }
+
+/* Memoized: App re-renders on every HUD emit (10 Hz) and on unrelated state
+   changes (mute, profile, settings). The HUD subtree only needs rebuilding
+   when its own props actually change — hud object identity already changes
+   exactly when HUD content changed. */
+export const HudLayer = memo(HudLayerImpl);
 
 /* ---------------------------------------------------------------- screens */
 

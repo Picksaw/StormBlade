@@ -1,0 +1,196 @@
+{
+  "phase": "settings",
+  "scenario": "battle",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "deviceScaleFactor": 2,
+  "results": {
+    "smooth": {
+      "rec": {
+        "frames": 2797,
+        "durationMs": 46598.100000000006,
+        "fps": 60.002446451679354,
+        "frameMs": {
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5
+        },
+        "fps1pct": 59.52,
+        "gt33": 0,
+        "gt50": 0,
+        "gt33Pct": 0,
+        "gt50Pct": 0,
+        "jsMs": {
+          "mean": 0.329,
+          "p95": 0.7,
+          "p99": 1.1,
+          "max": 5.7
+        },
+        "longtasks": {
+          "count": 0,
+          "max": 0,
+          "sum": 0
+        },
+        "ops": {}
+      },
+      "died": false,
+      "measuredS": 45,
+      "patch": {
+        "gfxPreset": "smooth"
+      }
+    },
+    "balanced": {
+      "rec": {
+        "frames": 628,
+        "durationMs": 12432.900000000001,
+        "fps": 50.43071206235069,
+        "frameMs": {
+          "mean": 19.829,
+          "p50": 16.7,
+          "p95": 33.4,
+          "p99": 50,
+          "max": 50,
+          "min": 16.5
+        },
+        "fps1pct": 20,
+        "gt33": 73,
+        "gt50": 0,
+        "gt33Pct": 11.64,
+        "gt50Pct": 0,
+        "jsMs": {
+          "mean": 0.448,
+          "p95": 0.9,
+          "p99": 1.8,
+          "max": 10.1
+        },
+        "longtasks": {
+          "count": 0,
+          "max": 0,
+          "sum": 0
+        },
+        "ops": {}
+      },
+      "died": true,
+      "measuredS": 11,
+      "patch": {
+        "gfxPreset": "balanced"
+      }
+    },
+    "nofx": {
+      "rec": {
+        "frames": 1991,
+        "durationMs": 33498.6,
+        "fps": 59.4054676911871,
+        "frameMs": {
+          "mean": 16.833,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 50.1,
+          "min": 16.5
+        },
+        "fps1pct": 29.94,
+        "gt33": 11,
+        "gt50": 1,
+        "gt33Pct": 0.55,
+        "gt50Pct": 0.05,
+        "jsMs": {
+          "mean": 0.376,
+          "p95": 0.8,
+          "p99": 1.6,
+          "max": 4
+        },
+        "longtasks": {
+          "count": 0,
+          "max": 0,
+          "sum": 0
+        },
+        "ops": {}
+      },
+      "died": true,
+      "measuredS": 32,
+      "patch": {
+        "reduceFx": true
+      }
+    },
+    "noglow": {
+      "rec": {
+        "frames": 1941,
+        "durationMs": 32932,
+        "fps": 58.909267581683466,
+        "frameMs": {
+          "mean": 16.975,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 33.3,
+          "max": 50.1,
+          "min": 16.5
+        },
+        "fps1pct": 24.99,
+        "gt33": 22,
+        "gt50": 1,
+        "gt33Pct": 1.13,
+        "gt50Pct": 0.05,
+        "jsMs": {
+          "mean": 0.425,
+          "p95": 0.9,
+          "p99": 1.9,
+          "max": 5.1
+        },
+        "longtasks": {
+          "count": 0,
+          "max": 0,
+          "sum": 0
+        },
+        "ops": {}
+      },
+      "died": true,
+      "measuredS": 31,
+      "patch": {
+        "fxGlow": false
+      }
+    },
+    "noflash": {
+      "rec": {
+        "frames": 2823,
+        "durationMs": 47031.4,
+        "fps": 60.00246643731634,
+        "frameMs": {
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5
+        },
+        "fps1pct": 59.52,
+        "gt33": 0,
+        "gt50": 0,
+        "gt33Pct": 0,
+        "gt50Pct": 0,
+        "jsMs": {
+          "mean": 0.358,
+          "p95": 0.8,
+          "p99": 1.4,
+          "max": 3.1
+        },
+        "longtasks": {
+          "count": 0,
+          "max": 0,
+          "sum": 0
+        },
+        "ops": {}
+      },
+      "died": false,
+      "measuredS": 45,
+      "patch": {
+        "fxFlash": false
+      }
+    }
+  }
+}

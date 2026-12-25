@@ -136,17 +136,33 @@ export class Renderer {
     return this._vig.g;
   }
 
+  /** color → "r,g,b" (or the NUL sentinel for inputs the old regex left
+   *  untouched). Parsing is pure per color string, so it is done once and
+   *  reused; the alpha string is still built per call — alphas are
+   *  continuous, so caching whole rgba() strings would grow unbounded. */
+  private _fadeRgb = new Map<string, string>();
+
   private fade(color: string, a: number) {
-    if (color.startsWith('#')) {
-      const h = color.slice(1);
-      const f = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
-      const n = parseInt(f, 16);
-      return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+    let rgb = this._fadeRgb.get(color);
+    if (rgb === undefined) {
+      if (this._fadeRgb.size >= 512) this._fadeRgb.clear();
+      if (color.startsWith('#')) {
+        const h = color.slice(1);
+        const f = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
+        const n = parseInt(f, 16);
+        rgb = `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+      } else {
+        const m = color.match(/rgba?\(([^)]+)\)/);
+        if (m) {
+          const parts = String(m[1]).split(',');
+          rgb = `${parts[0]},${parts[1]},${parts[2]}`;
+        } else {
+          rgb = '\u0000'; // non-color input — old code returned it unchanged
+        }
+      }
+      this._fadeRgb.set(color, rgb);
     }
-    return color.replace(/rgba?\(([^)]+)\)/, (_, inner) => {
-      const parts = String(inner).split(',');
-      return `rgba(${parts[0]},${parts[1]},${parts[2]},${a})`;
-    });
+    return rgb === '\u0000' ? color : `rgba(${rgb},${a})`;
   }
 
   /** Cheap camera-rect test — off-screen entities cost nothing to skip. */
@@ -154,6 +170,13 @@ export class Renderer {
     const vw = game.viewW > 0 ? game.viewW : game.W;
     const vh = game.viewH > 0 ? game.viewH : game.H;
     return x >= game.camX - pad && x <= game.camX + vw + pad && y >= game.camY - pad && y <= game.camY + vh + pad;
+  }
+
+  /** Camera-rect test for world-space rectangles (edge bands, etc.). */
+  private bandVis(game: Game, gx: number, gy: number, gw: number, gh: number): boolean {
+    const vw = game.viewW > 0 ? game.viewW : game.W;
+    const vh = game.viewH > 0 ? game.viewH : game.H;
+    return gx < game.camX + vw && gx + gw > game.camX && gy < game.camY + vh && gy + gh > game.camY;
   }
 
   blob(x: number, y: number, r: number, color: string, alpha = 1) {
@@ -690,6 +713,7 @@ export class Renderer {
   private drawOrbs(game: Game) {
     const ctx = this.ctx;
     for (const o of game.orbs) {
+      if (!this.vis(game, o.x, o.y, 60)) continue;
       const bob = Math.sin(o.t * 4 + o.x * 0.01) * 4;
       const y = o.y + bob;
       const fadeK = o.life < 2 ? 0.45 + Math.sin(o.t * 18) * 0.35 : 1;
@@ -3040,10 +3064,14 @@ export class Renderer {
 
       // god rays falling from the storm ceiling
       const rayN = lowFx ? 2 : 5;
+      const vwC = game.viewW > 0 ? game.viewW : W;
       for (let i = 0; i < rayN; i++) {
         const rx0 = (W / (rayN + 1)) * (i + 1) + Math.sin(t * 0.3 + i) * 30;
         const rw = 60 + hash(i + 90) * 90;
         const sway = Math.sin(t * 0.22 + i * 1.7) * 0.12;
+        // rotated full-height column: horizontal reach = half-width plus the
+        // bottom-edge swing (H·sin(sway) ≤ H·0.12); y always crosses the view
+        if (rx0 - rw / 2 - H * 0.12 > game.camX + vwC || rx0 + rw / 2 + H * 0.12 < game.camX) continue;
         ctx.save();
         ctx.translate(rx0, 0);
         ctx.rotate(sway);
@@ -3079,7 +3107,9 @@ export class Renderer {
         const py = cy0 + Math.sin(a) * ry * rad;
         if (!inside(px, py, 1)) continue;
         const drift = Math.sin(t * 0.35 + i) * 5;
-        puff(px + drift, py, 70 + hash(i * 5 + 4) * 90, 0.5 + hash(i * 5 + 5) * 0.32);
+        const pr = 70 + hash(i * 5 + 4) * 90;
+        if (!this.vis(game, px + drift, py, pr + 30)) continue;
+        puff(px + drift, py, pr, 0.5 + hash(i * 5 + 5) * 0.32);
       }
       // bright fluffy rim along the platform edge
       const rim = lowFx ? 10 : 22;
@@ -3087,19 +3117,25 @@ export class Renderer {
         const a = (i / rim) * TAU + Math.sin(t * 0.15 + i) * 0.04;
         const px = cx0 + Math.cos(a) * rx * 0.97;
         const py = cy0 + Math.sin(a) * ry * 0.97;
-        puff(px, py, 55 + hash(i + 60) * 55, 0.75);
+        const rr = 55 + hash(i + 60) * 55;
+        if (!this.vis(game, px, py, rr + 30)) continue;
+        puff(px, py, rr, 0.75);
       }
       // drifting wisps above the platform
       if (!lowFx) {
         for (let i = 0; i < 6; i++) {
           const wx = ((hash(i + 70) * W + t * (12 + i * 4)) % (W + 240)) - 120;
           const wy = H * (0.15 + hash(i + 80) * 0.7);
-          puff(wx, wy, 34 + hash(i + 85) * 40, 0.22);
+          const wr = 34 + hash(i + 85) * 40;
+          if (!this.vis(game, wx, wy, wr + 30)) continue;
+          puff(wx, wy, wr, 0.22);
         }
       }
       // a rare soft flash deep in the storm ceiling
       const flash = Math.pow(Math.max(0, Math.sin(t * 0.55 + 1.3)), 40);
-      if (flash > 0.02) {
+      // fill spans (0,0,W,0.7H) in world space — invisible once the camera
+      // sits below that band
+      if (flash > 0.02 && game.camY < H * 0.7) {
         const fg = ctx.createRadialGradient(W * 0.3, -40, 10, W * 0.3, -40, H * 0.7);
         fg.addColorStop(0, `rgba(235,240,255,${(0.5 * flash).toFixed(3)})`);
         fg.addColorStop(1, 'rgba(235,240,255,0)');
@@ -3108,14 +3144,21 @@ export class Renderer {
       }
     } else {
       // ---- crisp world grid (the stretched bg carries no grid)
+      //      only the visible slice is stroked — same lines, 1/8th the path
       ctx.strokeStyle = ms.grid;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      for (let x = 0; x <= W; x += 60) {
+      const gvw = game.viewW > 0 ? game.viewW : W;
+      const gvh = game.viewH > 0 ? game.viewH : H;
+      const gx0 = Math.max(0, Math.floor(game.camX / 60) * 60);
+      const gx1 = Math.min(W, game.camX + gvw + 60);
+      const gy0 = Math.max(0, Math.floor(game.camY / 60) * 60);
+      const gy1 = Math.min(H, game.camY + gvh + 60);
+      for (let x = gx0; x <= gx1; x += 60) {
         ctx.moveTo(x, 0);
         ctx.lineTo(x, H);
       }
-      for (let y = 0; y <= H; y += 60) {
+      for (let y = gy0; y <= gy1; y += 60) {
         ctx.moveTo(0, y);
         ctx.lineTo(W, y);
       }
@@ -3157,18 +3200,35 @@ export class Renderer {
     }
 
     // ---- edge cliffs: frame the arena so it never reads as a bare rectangle
+    //      (each band is a world-edge rect — culled once the camera leaves it)
     const band = 96;
-    const grads: [CanvasGradient, number, number, number, number][] = [
-      [ctx.createLinearGradient(0, 0, 0, band), 0, 0, W, band],
-      [ctx.createLinearGradient(0, H, 0, H - band), 0, H - band, W, band],
-      [ctx.createLinearGradient(0, 0, band, 0), 0, 0, band, H],
-      [ctx.createLinearGradient(W, 0, W - band, 0), W - band, 0, band, H],
-    ];
-    for (const [g, gx, gy, gw, gh] of grads) {
+    if (this.bandVis(game, 0, 0, W, band)) {
+      const g = ctx.createLinearGradient(0, 0, 0, band);
       g.addColorStop(0, 'rgba(2,4,12,0.8)');
       g.addColorStop(1, 'rgba(2,4,12,0)');
       ctx.fillStyle = g;
-      ctx.fillRect(gx, gy, gw, gh);
+      ctx.fillRect(0, 0, W, band);
+    }
+    if (this.bandVis(game, 0, H - band, W, band)) {
+      const g = ctx.createLinearGradient(0, H, 0, H - band);
+      g.addColorStop(0, 'rgba(2,4,12,0.8)');
+      g.addColorStop(1, 'rgba(2,4,12,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, H - band, W, band);
+    }
+    if (this.bandVis(game, 0, 0, band, H)) {
+      const g = ctx.createLinearGradient(0, 0, band, 0);
+      g.addColorStop(0, 'rgba(2,4,12,0.8)');
+      g.addColorStop(1, 'rgba(2,4,12,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, band, H);
+    }
+    if (this.bandVis(game, W - band, 0, band, H)) {
+      const g = ctx.createLinearGradient(W, 0, W - band, 0);
+      g.addColorStop(0, 'rgba(2,4,12,0.8)');
+      g.addColorStop(1, 'rgba(2,4,12,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(W - band, 0, band, H);
     }
     // rock humps hugging the border, rim-lit toward the arena
     for (let i = 0; i < 40; i++) {
@@ -3196,6 +3256,7 @@ export class Renderer {
         y = u * H;
         rot = -Math.PI / 2;
       }
+      if (!this.vis(game, x, y, size + 30)) continue;
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(rot + (hash(i * 11) - 0.5) * 0.5);
@@ -3219,6 +3280,9 @@ export class Renderer {
     for (const kind of order) {
       for (const p of game.mapProps) {
         if (p.k !== kind) continue;
+        // visual reach ≤ ~150 world px (antenna glow at sc 1.3) + margin —
+        // collisions/interactions are untouched; this skips drawing only
+        if (!this.vis(game, p.x, p.y, 170)) continue;
         ctx.save();
         ctx.translate(p.x, p.y);
         ctx.rotate(p.a);
@@ -3568,6 +3632,9 @@ export class Renderer {
     // ---- portal to the next map
     if (game.portal) {
       const { x, y } = game.portal;
+      // beam rises 180 world px, glow radius 80 — pad 200 keeps every pixel
+      // of it on screen before it is drawn
+      if (this.vis(game, x, y, 200)) {
       ctx.save();
       ctx.translate(x, y);
       const open = game.portalOpen;
@@ -3667,6 +3734,7 @@ export class Renderer {
         ctx.globalAlpha = 1;
       }
       ctx.restore();
+      }
     }
   }
 
@@ -3675,6 +3743,8 @@ export class Renderer {
     if (game.mode !== 'outlands' || !game.chests.length) return;
     const ctx = this.ctx;
     for (const c of game.chests) {
+      // glow r≤48, cost text to −40, bob ±4 — 70 px pad covers every pixel
+      if (!this.vis(game, c.x, c.y, 70)) continue;
       const bob = Math.sin(game.time * 3 + c.x * 0.05) * 4;
       // tiers read at a glance: bronze I, gold II, mythic III — blades stay cyan
       const col = c.kind === 'buff' ? ['#e8a94d', '#ffd166', '#c77dff'][Math.min(2, c.tier - 1)] : '#79f2ff';
