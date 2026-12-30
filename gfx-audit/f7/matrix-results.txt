@@ -1,0 +1,46 @@
+### t1-base-A vs t1-base-B
+  inputGate: PASS | 421 steps: commands (idx,moveX,moveY,mouseX,mouseY,blink,slash,chestPickOpen,chestChoiceIdx,chestEventCount,chestLastOptions,chestLastChoiceId) and layout (inne
+  firstInputDiff: null
+  firstSimDivergence: null
+  checkpoints: [7,7] chests: [2,2]
+### t2-interp-A vs t2-interp-B
+  inputGate: PASS | 421 steps: commands (idx,moveX,moveY,mouseX,mouseY,blink,slash,chestPickOpen,chestChoiceIdx,chestEventCount,chestLastOptions,chestLastChoiceId) and layout (inne
+  firstInputDiff: null
+  firstSimDivergence: null
+  checkpoints: [7,7] chests: [2,2]
+### t3-base vs t3-interp
+  inputGate: PASS | 421 steps: commands (idx,moveX,moveY,mouseX,mouseY,blink,slash,chestPickOpen,chestChoiceIdx,chestEventCount,chestLastOptions,chestLastChoiceId) and layout (inne
+  firstInputDiff: null
+  firstSimDivergence: null
+  checkpoints: [7,7] chests: [2,2]
+### t4-base-rev vs t4-interp-rev
+  inputGate: PASS | 421 steps: commands (idx,moveX,moveY,mouseX,mouseY,blink,slash,chestPickOpen,chestChoiceIdx,chestEventCount,chestLastOptions,chestLastChoiceId) and layout (inne
+  firstInputDiff: null
+  firstSimDivergence: null
+  checkpoints: [7,7] chests: [2,2]
+### t3-base vs t4-base-rev
+  inputGate: PASS | 421 steps: commands (idx,moveX,moveY,mouseX,mouseY,blink,slash,chestPickOpen,chestChoiceIdx,chestEventCount,chestLastOptions,chestLastChoiceId) and layout (inne
+  firstInputDiff: null
+  firstSimDivergence: null
+  checkpoints: [7,7] chests: [2,2]
+### t3-interp vs t4-interp-rev
+  inputGate: PASS | 421 steps: commands (idx,moveX,moveY,mouseX,mouseY,blink,slash,chestPickOpen,chestChoiceIdx,chestEventCount,chestLastOptions,chestLastChoiceId) and layout (inne
+  firstInputDiff: null
+  firstSimDivergence: null
+  checkpoints: [7,7] chests: [2,2]
+### t1-base-A vs t5-base-1281
+  inputGate: FAIL | INVALID (layout gate): first difference at step 0 field innerWidth: base=1280 interp=1281
+  firstInputDiff: {"kind":"layout","step":0,"field":"innerWidth","base":1280,"interp":1281}
+  firstSimDivergence: {"step":0,"field":"px","a":2406.7056831984055,"b":2407.2056831984055}
+  checkpoints: [7,7] chests: [2,1]
+### t1-base-A vs t5b-base-midresize
+  inputGate: FAIL | INVALID (layout gate): first difference at step 16 field canvasRect: base={"x":0,"y":0,"width":1280,"height":720} interp={"x":0,"y":0,"width":1281,"height":720}
+  firstInputDiff: {"kind":"layout","step":16,"field":"canvasRect","base":{"x":0,"y":0,"width":1280,"height":720},"interp":{"x":0,"y":0,"width":1281,"height":720}}
+  firstSimDivergence: {"step":18,"field":"px","a":2442.077929428737,"b":2442.0779495020292}
+  checkpoints: [7,7] chests: [2,1]
+### t1-base-A vs t6-base-alter100
+  inputGate: FAIL | INVALID (input gate): first difference at step 100 field mouseX: base=668.4489593182458 interp=668.4489603182458
+  firstInputDiff: {"kind":"input","step":100,"field":"mouseX","base":668.4489593182458,"interp":668.4489603182458}
+  firstSimDivergence: null
+  checkpoints: [7,7] chests: [2,2]
+COMPARE-DONE

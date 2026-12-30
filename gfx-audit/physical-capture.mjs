@@ -38,6 +38,7 @@ import http from 'node:http';
 import { spawnSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import sparticuz from '@sparticuz/chromium';
+import { compareInputGate } from './f7/input-gate.mjs'; // F7 identical-input gate
 import { startStatic, stopStatic } from '../testing/server.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -346,6 +347,36 @@ const INSTRUMENT = `
     if (window.__chestWatchTimer) clearTimeout(window.__chestWatchTimer);
     return window.__chestEvents;
   };
+  // F7: explicit viewport/canvas/camera/input record. A value that cannot be read is null,
+  // with a matching availability flag. Numbers are kept at full precision (no rounding).
+  window.__layoutSnap = (idx) => {
+    const g = SB.getGame() || null;
+    const inp = window.__sbInput || null;
+    const cv = document.querySelector('canvas');
+    const vv = window.visualViewport || null;
+    const r = cv ? cv.getBoundingClientRect() : null;
+    const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
+    return {
+      step: idx === undefined ? null : idx,
+      innerWidth: num(window.innerWidth), innerHeight: num(window.innerHeight),
+      visualViewport: vv ? { width: num(vv.width), height: num(vv.height), scale: num(vv.scale), offsetLeft: num(vv.offsetLeft), offsetTop: num(vv.offsetTop) } : null,
+      visualViewportAvailable: !!vv,
+      devicePixelRatio: num(window.devicePixelRatio),
+      canvasRect: r ? { x: num(r.x), y: num(r.y), width: num(r.width), height: num(r.height) } : null,
+      canvasAvailable: !!cv,
+      canvasBacking: cv ? { width: num(cv.width), height: num(cv.height) } : null,
+      canvasClientWidth: cv ? num(cv.clientWidth) : null, canvasClientHeight: cv ? num(cv.clientHeight) : null,
+      appScale: inp && typeof inp.scale === 'number' ? num(inp.scale) : null,
+      inputAvailable: !!inp,
+      simViewW: g ? num(g.viewW) : null, simViewH: g ? num(g.viewH) : null,
+      gameAvailable: !!g,
+      camX: g ? num(g.camX) : null, camY: g ? num(g.camY) : null,
+      shakeX: g ? num(g.shakeX) : null, shakeY: g ? num(g.shakeY) : null,
+      mouseX: inp ? num(inp.mouseX) : null, mouseY: inp ? num(inp.mouseY) : null,
+      usingMouse: inp ? !!inp.usingMouse : null, hasAim: inp ? !!inp.hasAim : null,
+      moveX: inp ? num(inp.moveX) : null, moveY: inp ? num(inp.moveY) : null,
+    };
+  };
   window.__stressSnap = (idx) => {
     const g = SB.getGame();
     const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -365,6 +396,7 @@ const INSTRUMENT = `
       credits: g.credits ?? null, chestsRemaining: g.chests ? g.chests.length : null,
       buffsFull: { ...g.buffs },
       chestEventsSoFar: window.__chestEvents ? window.__chestEvents.length : 0,
+      layout: window.__layoutSnap(idx),
     };
   };
   // Mission F3 input isolation: during the scenario the simulation must receive
@@ -393,6 +425,7 @@ const INSTRUMENT = `
     window.__inputIsolate();
     window.__stress = { throws: 0, teleports: 0, blinkCalls: 0, slashCalls: 0, prevSw: null, prevX: 0, prevY: 0, cps: [], deaths: 0, prevState: 'playing', modalOpenSteps: 0, chestEventsSeen: 0, chestResumes: [], modalBase: null, modalDrainedRestored: 0 };
     window.__chestEvents = [];
+    window.__stress.layoutSetup = window.__layoutSnap(null);
     try { window.__chestWatchStart(); } catch (e) {}
     window.__stressEnd = endStep;
     window.__stressDone = false;
@@ -436,6 +469,7 @@ const INSTRUMENT = `
     };
     window.__stressHook = (g, idx) => {
       const st = window.__stress; const c = window.__cap;
+      const cmdT0 = st.throws, cmdB0 = st.blinkCalls, cmdS0 = st.slashCalls;
       // player protection only — spawns/waves/director untouched (Mission E pin over-suppressed)
       if (g.iframes < 5) g.iframes = 5;
       if (g.hp < g.maxHp) g.hp = g.maxHp;
@@ -475,9 +509,31 @@ const INSTRUMENT = `
       if (idx % 9 === 0) { window.__aimNearest(); try { g.blink(); st.blinkCalls++; } catch (e) {} }
       if (idx % 12 === 6 && g.sw && g.sw.state === 'held') { window.__aimNearest(); try { g.slash(); st.slashCalls++; } catch (e) {} }
       if (idx % 60 === 30 && g.enemies.length < 10) { try { SB.spawnPack(8); } catch (e) {} }
+      // F7 command trace: one record per logical step, after this step's driver commands and before its update.
+      if (idx >= 0) {
+        const inpNow = window.__sbInput;
+        if (inpNow && window.__f7AlterStep === idx) inpNow.mouseX += 1e-6; // test-only injection (undefined in real runs)
+        if (!st.cmd) st.cmd = [];
+        const chestOpenNow = !!g.chestPick;
+        st.cmd.push({
+          idx,
+          moveX: inpNow ? inpNow.moveX : null, moveY: inpNow ? inpNow.moveY : null,
+          mouseX: inpNow ? inpNow.mouseX : null, mouseY: inpNow ? inpNow.mouseY : null,
+          blink: st.blinkCalls > cmdB0, slash: st.slashCalls > cmdS0,
+          throwEv: st.throws > cmdT0,
+          chestPickOpen: chestOpenNow,
+          chestChoiceIdx: chestOpenNow ? window.__chestChoiceFor(g.chestPick) : null,
+          chestEventCount: (window.__chestEvents || []).length,
+          chestLastOptions: (window.__chestEvents && window.__chestEvents.length) ? (window.__chestEvents[window.__chestEvents.length - 1].options || null) : null,
+          chestLastChoiceId: (window.__chestEvents && window.__chestEvents.length) ? (window.__chestEvents[window.__chestEvents.length - 1].choiceId ?? null) : null,
+          px: g.px, py: g.py, camX: g.camX, camY: g.camY,
+          layout: window.__layoutSnap(idx),
+        });
+      }
       if (idx > 0 && idx % 60 === 0 && idx < window.__stressEnd) st.cps.push(window.__stressSnap(idx));
       if (idx >= window.__stressEnd) {
         if (!st.cps.length || st.cps[st.cps.length - 1].step !== idx) st.cps.push(window.__stressSnap(idx));
+        st.layoutFinal = window.__layoutSnap(idx);
         c.rec = false;
         window.__stressDone = true;
       }
@@ -672,7 +728,7 @@ async function runOnce(label, query) {
         hitStopSteps: c.hitStopSteps || 0,
         stateCounts: c.stateCounts || {},
         maxSide: c.maxSide || 0,
-        stress: { throws: st.throws || 0, teleports: st.teleports || 0, blinkCalls: st.blinkCalls || 0, slashCalls: st.slashCalls || 0, checkpoints: st.cps || [], deaths: st.deaths || 0, modalOpenSteps: st.modalOpenSteps || 0, chestResumes: st.chestResumes || [], modalDrainedRestored: st.modalDrainedRestored || 0 },
+        stress: { throws: st.throws || 0, teleports: st.teleports || 0, blinkCalls: st.blinkCalls || 0, slashCalls: st.slashCalls || 0, checkpoints: st.cps || [], deaths: st.deaths || 0, modalOpenSteps: st.modalOpenSteps || 0, chestResumes: st.chestResumes || [], modalDrainedRestored: st.modalDrainedRestored || 0, commandTrace: st.cmd || [], layoutSetup: st.layoutSetup || null, layoutFinal: st.layoutFinal || null },
         rafDeltas: window.__rafRecStop ? window.__rafRecStop() : [],
         firstUpdT: c.firstUpdT ?? null, lastUpdT: c.lastUpdT ?? null,
         logicalIdx: c.logicalIdx || 0, drained: c.drained || 0,
@@ -882,6 +938,12 @@ function evaluateCriteria(baseR, interpR, hz) {
     c7Detail = div || `all ${n} synchronized checkpoints identical (kills/score/wave/hp/portal/bossHp/enemyHp/sideSwords/sword/credits/chestsRemaining/state/chestOpen/full-buffs/positions)`;
   }
   push('C7', 'Checkpoint determinism: baseline ≡ interpolation at equal sim steps', c7Status, c7Detail);
+  // C9 (F7): identical-input gate. Driver commands and viewport/canvas layout must be identical between
+  // modes at every step; otherwise the run is INVALID (the gate result is also written into both JSONs).
+  const gateF7 = compareInputGate(baseR?.stress?.commandTrace, interpR?.stress?.commandTrace);
+  if (baseR) baseR.inputGate = gateF7;
+  if (interpR) interpR.inputGate = gateF7;
+  push('C9', 'Identical input gate: commands and viewport/canvas layout equal between modes (else run INVALID)', gateF7.status, gateF7.detail);
   // C8 (Mission F2 validity gate): both runs must be autonomously COMPLETE
   // and uninterrupted — full step target reached, every scenario chest
   // modal detected+closed+verified, combat resumed after each chest

@@ -96,17 +96,19 @@ await page.evaluate((src) => { (0, eval)(src); }, INSTRUMENT);
 // the renderer draws world at (world - camX) * scale, so the engine's world aim is mouseX + camX. The driver's
 // original formula (world - camX) / viewW * clientW equals (world - camX) * scale, which is off by `scale`.
 // This override sets mouseX = world - camX directly. Physical-capture.mjs is NOT modified by this flag.
-if (process.env.SB_AIM_FIX === '1') await page.evaluate(() => {
+const AIM_FIX = process.env.SB_AIM_FIX || '0'; // '1' = world-camX; '2' = world-camX+shake (exact inverse of render transform)
+if (AIM_FIX !== '0') await page.evaluate((mode) => {
   window.__aimNearest = () => {
     const g = SB.getGame(); const inp = window.__sbInput;
     if (!g || !inp || !g.enemies.length) return;
     let best = null, bd = Infinity;
     for (const e of g.enemies) { const dx = e.x - g.px, dy = e.y - g.py, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = e; } }
     if (!best) return;
-    inp.mouseX = best.x - g.camX; inp.mouseY = best.y - g.camY;
+    const sx = mode === 2 ? g.shakeX : 0, sy = mode === 2 ? g.shakeY : 0;
+    inp.mouseX = best.x - g.camX + sx; inp.mouseY = best.y - g.camY + sy;
     inp.usingMouse = true; inp.hasAim = true;
   };
-});
+}, Number(AIM_FIX));
 // DOM-only clicks (no rAF-based actionability waits — rAF is virtual here)
 const clickText = (t) => page.waitForFunction((txt) => {
   const b = [...document.querySelectorAll('button')].find((x) => x.textContent && x.textContent.includes(txt));
@@ -131,7 +133,7 @@ if (inst !== 'ok') throw new Error(`instrumentation: ${inst}`);
 
 // Identical pre-scenario pumps (virtual 60 Hz), then the physical scenario setup.
 await page.evaluate(([n, pat]) => { const d = ({ fixed60: () => 1000 / 60, fixed144: () => 1000 / 144, jitter145: (() => { let s = 777; return () => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return 6.0 + 3.0 * (s / 4294967296); }; })() })[pat]; for (let i = 0; i < n; i++) window.__fakePump(d()); }, [PRE_PUMPS, PRE_PATTERN]);
-await page.evaluate(([a, m]) => { window.__f3Audit = a; window.__f3Magnet = m; }, [AUDIT, process.env.SB_DIAG_MAGNET === '1']);
+await page.evaluate(([a, m, alt]) => { window.__f3Audit = a; window.__f3Magnet = m; window.__f7AlterStep = alt; }, [AUDIT, process.env.SB_DIAG_MAGNET === '1', process.env.SB_F7_ALTER_STEP ? Number(process.env.SB_F7_ALTER_STEP) : undefined]);
 const setup = await page.evaluate(([seed, steps]) => {
   const g = SB.getGame();
   if (window.__reseed) window.__reseed(seed);
@@ -293,7 +295,13 @@ const run = await page.evaluate(({ pattern, audit, modalPumps, patternsSrc, mous
   };
 }, { pattern: PATTERN, audit: AUDIT, modalPumps: MODAL_PUMPS, patternsSrc: '(' + PATTERNS + ')', mouseEvery: Number(process.env.SB_MOUSE_EVERY || 0), resizeAt: RESIZE_AT, resizeTo: RESIZE_TO });
 
+const f7 = await page.evaluate(() => ({
+  commandTrace: window.__stress ? (window.__stress.cmd || []) : [],
+  layoutSetup: window.__stress ? (window.__stress.layoutSetup || null) : null,
+  layoutFinal: window.__stress ? (window.__stress.layoutFinal || null) : null,
+}));
 const out = {
+  stress: f7,
   mode: MODE, pattern: PATTERN, steps: STEPS, audit: AUDIT, seed: SEED, sandbox: true,
   setup, pageErrors, ...run,
 };
