@@ -30,6 +30,8 @@
  *   npm run validate:physical
  * Optional env: SB_CHANNEL=msedge|chrome, SB_CHROMIUM_PATH=<exe>,
  *   SB_SEED=424242, SB_SECONDS=8, SB_HEADLESS=1, SB_KEEP_TRACE=1.
+ *   SB_TAG=mission-f2- prefixes output files so a rerun preserves prior captures.
+ *   SB_STEPS=420 sim steps per run (physical default).
  */
 import fs from 'node:fs';
 import http from 'node:http';
@@ -44,6 +46,7 @@ const SECONDS = Number(process.env.SB_SECONDS || 8);
 const PROBE_DRAWS = Number(process.env.SB_PROBE_DRAWS || 200);
 const STEPS = Number(process.env.SB_STEPS || 420); // sim steps per run (physical default 420 = 7s; rehearsal may lower)
 const HEADLESS = process.env.SB_HEADLESS === '1';
+const TAG = process.env.SB_TAG || ''; // output-file prefix (e.g. 'mission-f2-') — preserves earlier captures on rerun
 // Sandbox rehearsal: bypasses the GPU gate so the scenario/criteria/report
 // machinery can be exercised under SwiftShader. NEVER certifies: reports are
 // labeled rehearsal and the exit code is forced to 2 (NOT PERFORMED).
@@ -168,6 +171,8 @@ const SEED_SHIM = `
     // Re-seed at scenario setup: real-time boot/menu phases consume the stream
     // variably (wall-clock driven), which would desync A/B before step 0.
     window.__reseed = (n) => { a = n >>> 0; };
+    window.__rngGet = () => a >>> 0;
+    window.__rngSet = (n) => { a = n | 0; };
     window.__longtasks = [];
     try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__longtasks.push({ s: Math.round(e.startTime), d: Math.round(e.duration) }); }).observe({ entryTypes: ['longtask'] }); } catch {}
   })();
@@ -199,7 +204,7 @@ const INSTRUMENT = `
   window.__instrument = () => {
     const g = SB.getGame(); if (!g) return 'no game';
     const R = window.__findRenderer(); if (!R) return 'no renderer';
-    window.__cap = { draws: [], updates: [], rec: false, hitStopSteps: 0, stateCounts: {}, maxSide: 0 };
+    window.__cap = { draws: [], updates: [], rec: false, hitStopSteps: 0, stateCounts: {}, maxSide: 0, firstUpdT: null, lastUpdT: null };
     const od = R.draw.bind(R);
     R.draw = (game, input, ui) => {
       const c = window.__cap; const t0 = performance.now();
@@ -210,12 +215,25 @@ const INSTRUMENT = `
     const ou = g.update.bind(g);
     g.update = (...a) => {
       const c = window.__cap;
-      const idx = c.updates.length;
-      if (c.rec && window.__stressHook) { try { window.__stressHook(g, idx); } catch (e) {} }
+      // Mission F2: a drained fx-only update (chest modal already open from an
+      // earlier update in the same App frame) is NOT a sim step: it gets no
+      // driver actions and does not advance the logical step index. Its
+      // sim-visible side effects are reverted by __stressPostHook.
+      const recNow = !!c.rec;
+      const drained = !!(recNow && window.__stress && window.__stress.modalBase && g.chestPick);
+      // idx: logical sim-step index (drained steps get -1 and never advance it).
+      // Counted only while recording (c.rec sampled at entry), so post-end steps don't count.
+      const idx = drained ? -1 : (c.logicalIdx || 0);
+      if (recNow) { if (drained) c.drained = (c.drained || 0) + 1; else c.logicalIdx = (c.logicalIdx || 0) + 1; }
+      if (c.rec && !drained && window.__stressHook) { try { window.__stressHook(g, idx); } catch (e) {} }
       const t0 = c.rec ? performance.now() : 0;
       const r = ou(...a);
+      if (c.rec && window.__stressPostHook) { try { window.__stressPostHook(g, idx); } catch (e) {} }
       if (c.rec) {
-        c.updates.push(performance.now() - t0);
+        const tEnd = performance.now();
+        c.updates.push(tEnd - t0);
+        if (c.firstUpdT === null) c.firstUpdT = t0;
+        c.lastUpdT = tEnd;
         if (g.hitStop > 0) c.hitStopSteps++;
         c.stateCounts[g.state] = (c.stateCounts[g.state] || 0) + 1;
         if (g.sideSwords.length > c.maxSide) c.maxSide = g.sideSwords.length;
@@ -256,6 +274,8 @@ const INSTRUMENT = `
     // Throw immediately before the burst (same task): side swords live ~0.4s
     // of sim time, so any sleep between throw and probe lets them expire.
     try { window.__aimNearest(); } catch (e) {}
+    let chestClosedInProbe = false;
+    try { if (g.chestPick) { g.chooseChest(window.__chestChoiceFor(g.chestPick)); chestClosedInProbe = !g.chestPick; } } catch (e) {}
     try { g.blink(); } catch (e) {}
     const durs = []; let errs = 0;
     for (let i = 0; i < n; i++) {
@@ -263,7 +283,7 @@ const INSTRUMENT = `
       try { R.draw(g, inp, 1); } catch (e) { errs++; continue; }
       durs.push(performance.now() - t0);
     }
-    return { durations: durs, errors: errs, enemies: g.enemies.length, particles: g.particles.length, sideSwords: g.sideSwords.length };
+    return { durations: durs, errors: errs, enemies: g.enemies.length, particles: g.particles.length, sideSwords: g.sideSwords.length, chestClosedInProbe };
   };
   window.__aimNearest = () => {
     const g = SB.getGame(); const inp = window.__sbInput;
@@ -275,6 +295,56 @@ const INSTRUMENT = `
     inp.mouseX = ((best.x - g.camX) / g.viewW) * cv.clientWidth;
     inp.mouseY = ((best.y - g.camY) / g.viewH) * cv.clientHeight;
     inp.usingMouse = true; inp.hasAim = true;
+  };
+  // Mission F2: deterministic chest automation. Opening a chest sets
+  // timeScale=0 (engine), so the App loop stops calling game.update() and
+  // the pre-update stress hook can NEVER run to close the modal — the
+  // Mission F physical-run deadlock (only a human click resumed play).
+  // This 25ms in-page watcher instead detects chestPick, picks via the
+  // SAME engine entry the overlay button calls (App onPick ->
+  // game.chooseChest(i)), verifies closure, and records the event. The
+  // sim is frozen while a modal is open, so detection latency consumes
+  // no sim steps and no sim RNG (draws/music run on separate streams):
+  // wall-clock jitter cannot desync baseline vs interpolation. The
+  // choice rule is a fixed preference list, identical in both modes.
+  window.__chestEvents = [];
+  window.__chestWatchOn = false;
+  window.__chestChoiceFor = (cp) => {
+    if (!cp || !cp.options || !cp.options.length) return -1; // keep-current close
+    const PREF = ['might', 'crit', 'atkSpd', 'twin', 'returnThrow', 'throwSpeed', 'siphon', 'chain', 'rift', 'venom', 'bounty', 'fortitude', 'reach', 'armor', 'swiftness', 'thorns', 'aura', 'flameGround'];
+    for (const id of PREF) { const i = cp.options.indexOf(id); if (i >= 0) return i; }
+    return 0;
+  };
+  window.__chestWatchStart = () => {
+    if (window.__chestWatchOn) return 'already-on';
+    window.__chestWatchOn = true;
+    const tick = () => {
+      if (!window.__chestWatchOn) return;
+      try {
+        const g = SB.getGame();
+        if (g && g.chestPick) {
+          const ev = { detectedAtMs: Math.round(performance.now()), stepAtDetection: window.__cap ? (window.__cap.logicalIdx || 0) : null, kind: g.chestPick.kind, tier: g.chestPick.tier || 0, options: g.chestPick.options.slice(), choiceIndex: null, choiceId: null, attempts: 0, closedVerified: false, closedAtMs: null, timeScaleAfter: null, error: null };
+          for (let a = 1; a <= 3 && g.chestPick; a++) {
+            ev.choiceIndex = window.__chestChoiceFor(g.chestPick);
+            ev.choiceId = ev.choiceIndex >= 0 ? (g.chestPick.options[ev.choiceIndex] ?? null) : null;
+            ev.attempts = a;
+            try { g.chooseChest(ev.choiceIndex); } catch (e) { ev.error = String(e); }
+          }
+          ev.closedAtMs = Math.round(performance.now());
+          ev.closedVerified = !g.chestPick;
+          ev.timeScaleAfter = g.timeScale;
+          window.__chestEvents.push(ev);
+        }
+      } catch (e) { try { window.__chestEvents.push({ error: String(e), detectedAtMs: Math.round(performance.now()) }); } catch (e2) {} }
+      window.__chestWatchTimer = setTimeout(tick, 25);
+    };
+    window.__chestWatchTimer = setTimeout(tick, 25);
+    return 'started';
+  };
+  window.__chestWatchStop = () => {
+    window.__chestWatchOn = false;
+    if (window.__chestWatchTimer) clearTimeout(window.__chestWatchTimer);
+    return window.__chestEvents;
   };
   window.__stressSnap = (idx) => {
     const g = SB.getGame();
@@ -291,12 +361,56 @@ const INSTRUMENT = `
       triActive: g.triT > 0, sideSwords: g.sideSwords.length, sw: g.sw ? g.sw.state : null,
       shards: g.shards.length, particles: g.particles.length,
       heapMB: performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(2) : null,
+      state: g.state, chestOpen: !!g.chestPick, timeScale: g.timeScale,
+      credits: g.credits ?? null, chestsRemaining: g.chests ? g.chests.length : null,
+      buffsFull: { ...g.buffs },
+      chestEventsSoFar: window.__chestEvents ? window.__chestEvents.length : 0,
     };
   };
   window.__runStressSetup = (endStep) => {
-    window.__stress = { throws: 0, teleports: 0, blinkCalls: 0, slashCalls: 0, prevSw: null, prevX: 0, prevY: 0, cps: [] };
+    window.__stress = { throws: 0, teleports: 0, blinkCalls: 0, slashCalls: 0, prevSw: null, prevX: 0, prevY: 0, cps: [], deaths: 0, prevState: 'playing', modalOpenSteps: 0, chestEventsSeen: 0, chestResumes: [], modalBase: null, modalDrainedRestored: 0 };
+    window.__chestEvents = [];
+    try { window.__chestWatchStart(); } catch (e) {}
     window.__stressEnd = endStep;
     window.__stressDone = false;
+    // Wall-clock boot/menu frames accumulate g.time (update() adds dt before the
+    // state check); zero it so the scenario's time base is identical across modes.
+    SB.getGame().time = 0;
+    // Mission F2 drained-step neutralization: when a chest opens mid-frame,
+    // the App loop may run additional fx-only updates in the SAME frame
+    // (accumulator remainder >= STEP). Each drained update still advances
+    // g.time, consumes 2 sim-RNG draws (shakeX/shakeY roll before the
+    // chestPick early-return), steps the smoothed camera (aim depends on
+    // it), and decays fx timers — a count set by wall-clock frame grouping,
+    // not by sim steps, desyncing baseline/interp by 2 RNG draws per drained
+    // step. Snapshot the sim-visible scalars at the end of the opening
+    // update and restore them after each drained step so drained steps are
+    // no-ops identically in both modes. Residual (documented): fx particle
+    // aging during drained steps — cosmetic only, never compared. The count
+    // is recorded (modalDrainedRestored) so the effect size stays visible.
+    window.__stressPostHook = (g, idx) => {
+      const st = window.__stress;
+      if (!st) return;
+      void idx;
+      if (!g.chestPick) { st.modalBase = null; return; }
+      // Cosmetic fx arrays are part of the sim: engine canSpawn() gates spawns on
+      // particles.length (MAX_PARTICLES) and spawn budget, so drained aging of
+      // particles would change later spawn decisions. Snapshot/restore them too.
+      const FX = ['particles', 'rings', 'bolts', 'texts', 'blinkGhosts'];
+      const snapFx = () => { const o = {}; for (const k of FX) o[k] = (g[k] || []).map((e) => ({ ...e })); o.spawnBudget = g.spawnBudget; return o; };
+      if (!st.modalBase) {
+        st.modalBase = { rng: window.__rngGet ? window.__rngGet() : null, time: g.time, camX: g.camX, camY: g.camY, trauma: g.trauma, shakeX: g.shakeX, shakeY: g.shakeY, flash: g.flash, hurtFlash: g.hurtFlash, vignettePulse: g.vignettePulse, siphonTextT: g.siphonTextT, fx: snapFx() };
+        return;
+      }
+      const b = st.modalBase;
+      if (b.rng !== null && window.__rngSet) window.__rngSet(b.rng);
+      g.time = b.time; g.camX = b.camX; g.camY = b.camY;
+      g.trauma = b.trauma; g.shakeX = b.shakeX; g.shakeY = b.shakeY;
+      g.flash = b.flash; g.hurtFlash = b.hurtFlash; g.vignettePulse = b.vignettePulse; g.siphonTextT = b.siphonTextT;
+      for (const k of FX) { const arr = g[k]; arr.length = 0; for (const e of b.fx[k]) arr.push({ ...e }); }
+      g.spawnBudget = b.fx.spawnBudget;
+      st.modalDrainedRestored++;
+    };
     window.__stressHook = (g, idx) => {
       const st = window.__stress; const c = window.__cap;
       // player protection only — spawns/waves/director untouched (Mission E pin over-suppressed)
@@ -308,6 +422,22 @@ const INSTRUMENT = `
       const dx = g.px - st.prevX, dy = g.py - st.prevY;
       if (idx > 0 && dx * dx + dy * dy > 120 * 120) st.teleports++;
       st.prevX = g.px; st.prevY = g.py;
+      // Mission F2: chest-modal / death / resume bookkeeping. Runs only on
+      // real update calls; while a modal is open updates halt entirely —
+      // the watcher closes it within ~25ms wall, consuming no sim steps.
+      if (g.chestPick) st.modalOpenSteps++;
+      if (g.state === 'over' && st.prevState !== 'over') st.deaths++;
+      st.prevState = g.state;
+      const evs = window.__chestEvents || [];
+      if (evs.length > st.chestEventsSeen) {
+        for (let i = st.chestEventsSeen; i < evs.length; i++) {
+          st.chestResumes.push({ step: evs[i].stepAtDetection, kind: evs[i].kind, throwsAtResume: st.throws, teleportsAtResume: st.teleports, verified: false, exemptNoSteps: (evs[i].stepAtDetection ?? 0) >= window.__stressEnd - 18 });
+        }
+        st.chestEventsSeen = evs.length;
+      }
+      for (const r of st.chestResumes) {
+        if (!r.verified && (st.throws > r.throwsAtResume || st.teleports > r.teleportsAtResume)) r.verified = true;
+      }
       const inp = window.__sbInput;
       if (inp) {
         const want = ['d', 'w', 'a', 's'][Math.floor(idx / 60) % 4];
@@ -452,11 +582,29 @@ async function runOnce(label, query) {
       return info;
     }, [SEED, STEPS]);
     let stressDone = false;
+    const automationFailures = [];
+    let lastStepSeen = -1, lastStepProgressAt = Date.now();
     while (!stressDone && Date.now() - t0 < 240000) {
       await sleep(300);
-      stressDone = await page.evaluate(() => !!window.__stressDone).catch(() => false);
+      const poll = await page.evaluate(() => {
+        let steps = null, chestOpen = null;
+        try { steps = window.__cap ? window.__cap.updates.length : null; } catch (e) {}
+        try { const g = SB.getGame(); chestOpen = g ? !!g.chestPick : null; } catch (e) {}
+        return { done: !!window.__stressDone, steps, chestOpen };
+      }).catch(() => ({ done: false, steps: null, chestOpen: null }));
+      stressDone = poll.done;
+      if (poll.steps !== null && poll.steps !== lastStepSeen) { lastStepSeen = poll.steps; lastStepProgressAt = Date.now(); }
+      // Mission F2 stall watchdog: no sim-step progress for >20s wall while
+      // incomplete = automation failure (the chest watcher closes any modal
+      // within ~25ms, freezing zero sim steps). Never silently wait: the
+      // run is marked invalid via automationFailures and C8 fails.
+      if (!stressDone && Date.now() - lastStepProgressAt > 20000 && lastStepSeen >= 0) {
+        automationFailures.push(`no sim-step progress for >20s at step ${lastStepSeen} (chestOpen=${poll.chestOpen}) — run invalid`);
+        break;
+      }
     }
     if (!stressDone) out.unavailable.stress = 'stress driver did not reach target steps within 240s wall (very slow environment); partial data collected';
+    out.automationFailures = automationFailures;
     const scenarioMs = Date.now() - t0;
     // Capture the true end-of-scenario state BEFORE the extreme-probe reset
     // (collect-time finalState would otherwise read the post-reset game).
@@ -475,7 +623,7 @@ async function runOnce(label, query) {
         draws: d.length, errors: probe.errors || 0,
         mean: mean(d), p50: pct(d, 0.5), p95: pct(d, 0.95), p99: pct(d, 0.99),
         max: d.length ? +Math.max(...d).toFixed(3) : null,
-        scene: { enemies: probe.enemies, particles: probe.particles, sideSwords: probe.sideSwords },
+        scene: { enemies: probe.enemies, particles: probe.particles, sideSwords: probe.sideSwords, chestClosedInProbe: probe.chestClosedInProbe ?? null },
       };
     } else {
       out.forceProbe = null;
@@ -498,8 +646,11 @@ async function runOnce(label, query) {
         hitStopSteps: c.hitStopSteps || 0,
         stateCounts: c.stateCounts || {},
         maxSide: c.maxSide || 0,
-        stress: { throws: st.throws || 0, teleports: st.teleports || 0, blinkCalls: st.blinkCalls || 0, slashCalls: st.slashCalls || 0, checkpoints: st.cps || [] },
+        stress: { throws: st.throws || 0, teleports: st.teleports || 0, blinkCalls: st.blinkCalls || 0, slashCalls: st.slashCalls || 0, checkpoints: st.cps || [], deaths: st.deaths || 0, modalOpenSteps: st.modalOpenSteps || 0, chestResumes: st.chestResumes || [], modalDrainedRestored: st.modalDrainedRestored || 0 },
         rafDeltas: window.__rafRecStop ? window.__rafRecStop() : [],
+        firstUpdT: c.firstUpdT ?? null, lastUpdT: c.lastUpdT ?? null,
+        logicalIdx: c.logicalIdx || 0, drained: c.drained || 0,
+        chestEvents: window.__chestWatchStop ? window.__chestWatchStop() : (window.__chestEvents || []),
       };
     });
     const iv = [];
@@ -512,7 +663,12 @@ async function runOnce(label, query) {
     out.timings = {
       scenarioMs,
       steps: cap.updates.length,
+      simSteps: cap.logicalIdx || 0,
+      drainedFxUpdates: cap.drained || 0,
       stepsPerSec: +(cap.updates.length / sec).toFixed(1),
+      stepsPerSecRawWall: +(cap.updates.length / sec).toFixed(1),
+      stepsPerSecActive: (cap.firstUpdT !== null && cap.lastUpdT !== null && cap.lastUpdT > cap.firstUpdT) ? +(cap.updates.length / ((cap.lastUpdT - cap.firstUpdT) / 1000)).toFixed(1) : null,
+      firstToLastStepMs: (cap.firstUpdT !== null && cap.lastUpdT !== null) ? Math.round(cap.lastUpdT - cap.firstUpdT) : null,
       drawInvocations: cap.draws.length,
       drawInvocationsPerSec: +(cap.draws.length / sec).toFixed(1),
       drawIntervalMs: { p50: pct(iv, 0.5), p95: pct(iv, 0.95), p99: pct(iv, 0.99), max: iv.length ? +Math.max(...iv).toFixed(3) : null },
@@ -522,6 +678,33 @@ async function runOnce(label, query) {
       intervalMissPct: misses !== null && iv.length ? +(100 * misses / iv.length).toFixed(2) : null,
     };
     if (misses === null) out.unavailable.intervalMisses = 'display refresh not measured, so no vsync budget exists to compare against';
+    // Mission F2: chest-modal windows freeze the sim (timeScale=0). Baseline
+    // draws halt (paint gate: not stepped); interpolation keeps drawing
+    // every rAF (interpDraw gate) — modal wall-time contaminates raw draw
+    // intervals DIFFERENTIALLY (Mission F: seconds of human think time;
+    // now ~25ms watcher latency). Report modal-excluded interval stats and
+    // per-mode draws inside modal windows alongside the raw figures.
+    const chestEvents = cap.chestEvents || [];
+    const modalWindows = chestEvents.filter((e) => e && e.detectedAtMs !== null && e.closedAtMs !== null && e.closedAtMs !== undefined).map((e) => [e.detectedAtMs, e.closedAtMs]);
+    const inModal = (t) => modalWindows.some(([a, b]) => t >= a && t <= b);
+    const ivExcl = [];
+    let drawsInModal = 0;
+    for (let i2 = 1; i2 < cap.draws.length; i2++) {
+      if (inModal(cap.draws[i2].t)) drawsInModal++;
+      else if (!inModal(cap.draws[i2 - 1].t)) ivExcl.push(cap.draws[i2].t - cap.draws[i2 - 1].t);
+    }
+    out.timings.drawIntervalMsExclModal = { p50: pct(ivExcl, 0.5), p95: pct(ivExcl, 0.95), p99: pct(ivExcl, 0.99), max: ivExcl.length ? +Math.max(...ivExcl).toFixed(3) : null, intervalsUsed: ivExcl.length, intervalsExcluded: iv.length - ivExcl.length };
+    out.timings.drawsDuringChestModal = drawsInModal;
+    out.automation = {
+      chestEvents,
+      chestEventCount: chestEvents.length,
+      scenarioChestEvents: chestEvents.filter((e) => e && (e.stepAtDetection ?? Infinity) < STEPS).length,
+      probeWindowChestEvents: chestEvents.filter((e) => e && (e.stepAtDetection ?? Infinity) >= STEPS).length,
+      modalTotalMs: modalWindows.reduce((acc, [a, b]) => acc + (b - a), 0),
+      allClosedVerified: chestEvents.length ? chestEvents.every((e) => e && e.closedVerified) : true,
+      failures: out.automationFailures || [],
+    };
+    if (chestEvents.some((e) => e && !e.closedVerified)) out.automation.failures.push('a chest modal was detected but NOT verified closed (see chestEvents)');
     const ltDurs = cap.longtasks.map((e) => (typeof e === 'object' ? e.d : e));
     const ltEntries = cap.longtasks.filter((e) => typeof e === 'object');
     out.longtasks = {
@@ -622,13 +805,39 @@ function evaluateCriteria(baseR, interpR, hz) {
   push('C2', 'Display refresh measured and ≥144 Hz native',
     hz === null ? 'UNAVAILABLE' : hz >= 144 ? 'PASS' : 'FAIL',
     hz === null ? 'rAF refresh measurement unavailable in this browser context' : `measured ~${hz} Hz`);
-  const sane = (r) => r && !r.errors.length && r.timings && r.timings.stepsPerSec >= 45 && r.timings.stepsPerSec <= 75 &&
-    (r.finalState?.kills ?? 0) > 0 && (r.finalState?.score ?? 0) > 0 &&
-    (r.stress?.throws ?? 0) >= 10 && (r.stress?.maxSide ?? 0) > 0 &&
-    (r.stress?.checkpoints?.length ?? 0) >= 4;
-  push('C3', 'Real gameplay demonstrated both modes (kills>0, score>0, ≥10 sword throws, side swords seen, checkpoints taken)',
+  // Mission F2 C3 audit: the Mission F predicate hid two conjuncts NOT in
+  // its label/detail — errors==0 and stepsPerSec in [45,75] — and the rate
+  // was WALL-clock based, so seconds frozen at a chest modal (human think
+  // time) dragged a completed run below 45 and failed C3 while every
+  // PRINTED value met its threshold. Thresholds unchanged; the rate is now
+  // first-to-last update invocation (active stepping window; raw wall rate
+  // retained in JSON), and the detail lists EVERY conjunct per mode. New
+  // conjunct (chest automation closed every modal, zero failures)
+  // STRENGTHENS C3: uninterrupted autonomous play is part of the claim.
+  const chestOkOf = (r) => {
+    const evs = (r?.automation?.chestEvents || []).filter((e) => e && (e.stepAtDetection ?? Infinity) < STEPS);
+    return evs.every((e) => e.closedVerified) && !(r?.automation?.failures || []).length && !(r?.automationFailures || []).length;
+  };
+  const saneParts = (r) => ({
+    noErrors: !!(r && !r.errors.length),
+    stepsPerSecActiveInRange: !!((r?.timings?.stepsPerSecActive ?? r?.timings?.stepsPerSec) >= 45 && (r?.timings?.stepsPerSecActive ?? r?.timings?.stepsPerSec) <= 75),
+    killsGt0: (r?.finalState?.kills ?? 0) > 0,
+    scoreGt0: (r?.finalState?.score ?? 0) > 0,
+    throwsGe10: (r?.stress?.throws ?? 0) >= 10,
+    maxSideGt0: (r?.stress?.maxSide ?? 0) > 0,
+    checkpointsGe4: (r?.stress?.checkpoints?.length ?? 0) >= 4,
+    chestAutomationOk: chestOkOf(r),
+  });
+  const sane = (r) => r && Object.values(saneParts(r)).every(Boolean);
+  const saneDetail = (label, r) => {
+    const pt = saneParts(r);
+    const rate = r?.timings?.stepsPerSecActive ?? r?.timings?.stepsPerSec ?? 'unavailable';
+    const raw = r?.timings?.stepsPerSecRawWall ?? r?.timings?.stepsPerSec ?? 'unavailable';
+    return `${label}: errors=${r?.errors?.length ?? 'unavailable'}${pt.noErrors ? '' : '(FAIL)'} steps/sActive=${rate}${pt.stepsPerSecActiveInRange ? '' : '(FAIL, need 45-75)'} steps/sRawWall=${raw} kills=${r?.finalState?.kills ?? 'unavailable'}${pt.killsGt0 ? '' : '(FAIL)'} score=${r?.finalState?.score ?? 'unavailable'}${pt.scoreGt0 ? '' : '(FAIL)'} throws=${r?.stress?.throws ?? 'unavailable'}${pt.throwsGe10 ? '' : '(FAIL, need >=10)'} maxSide=${r?.stress?.maxSide ?? 'unavailable'}${pt.maxSideGt0 ? '' : '(FAIL)'} checkpoints=${r?.stress?.checkpoints?.length ?? 'unavailable'}${pt.checkpointsGe4 ? '' : '(FAIL, need >=4)'} chestAutomationOk=${pt.chestAutomationOk}`;
+  };
+  push('C3', 'Real uninterrupted gameplay both modes (no page errors; steps/sActive(first-to-last update) 45-75; kills>0; score>0; throws>=10; side swords seen; >=4 checkpoints; chest automation closed every modal, zero automation failures)',
     sane(baseR) && sane(interpR) ? 'PASS' : 'FAIL',
-    `base: kills=${baseR?.finalState?.kills ?? 'unavailable'} score=${baseR?.finalState?.score ?? 'unavailable'} throws=${baseR?.stress?.throws ?? 'unavailable'} maxSide=${baseR?.stress?.maxSide ?? 'unavailable'} | interp: kills=${interpR?.finalState?.kills ?? 'unavailable'} score=${interpR?.finalState?.score ?? 'unavailable'} throws=${interpR?.stress?.throws ?? 'unavailable'} maxSide=${interpR?.stress?.maxSide ?? 'unavailable'}`);
+    `${saneDetail('base', baseR)} | ${saneDetail('interp', interpR)}`);
   // C7: synchronized checkpoint equivalence (step-indexed actions ⇒ identical
   // step sequences; any divergence is a genuine interp/RNG effect to investigate)
   const cpB = baseR?.stress?.checkpoints || [], cpI = interpR?.stress?.checkpoints || [];
@@ -636,15 +845,44 @@ function evaluateCriteria(baseR, interpR, hz) {
   if (cpB.length >= 4 && cpI.length >= 4) {
     const n = Math.min(cpB.length, cpI.length);
     let div = null;
-    const exactKeys = ['kills', 'score', 'wave', 'hp', 'portalKills', 'bossHp', 'enemyHpSum', 'sideSwords', 'sw', 'enemies'];
+    const exactKeys = ['kills', 'score', 'wave', 'hp', 'portalKills', 'bossHp', 'enemyHpSum', 'sideSwords', 'sw', 'enemies', 'credits', 'chestsRemaining', 'state', 'chestOpen'];
+    const canon = (o) => o ? JSON.stringify(Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]))) : 'null';
     for (let i = 0; i < n && !div; i++) {
       for (const k of exactKeys) if (cpB[i][k] !== cpI[i][k]) { div = `cp${i} field ${k}: base=${cpB[i][k]} interp=${cpI[i][k]}`; break; }
+      if (!div && canon(cpB[i].buffsFull) !== canon(cpI[i].buffsFull)) div = `cp${i} field buffsFull: base=${canon(cpB[i].buffsFull)} interp=${canon(cpI[i].buffsFull)}`;
       if (!div && (Math.abs(cpB[i].px - cpI[i].px) > 0.01 || Math.abs(cpB[i].py - cpI[i].py) > 0.01)) div = `cp${i} player pos drift (${cpB[i].px},${cpB[i].py}) vs (${cpI[i].px},${cpI[i].py})`;
     }
     c7Status = div ? 'FAIL' : 'PASS';
-    c7Detail = div || `all ${n} synchronized checkpoints identical (kills/score/wave/hp/portal/bossHp/enemyHp/sideSwords/sword/positions)`;
+    c7Detail = div || `all ${n} synchronized checkpoints identical (kills/score/wave/hp/portal/bossHp/enemyHp/sideSwords/sword/credits/chestsRemaining/state/chestOpen/full-buffs/positions)`;
   }
   push('C7', 'Checkpoint determinism: baseline ≡ interpolation at equal sim steps', c7Status, c7Detail);
+  // C8 (Mission F2 validity gate): both runs must be autonomously COMPLETE
+  // and uninterrupted — full step target reached, every scenario chest
+  // modal detected+closed+verified, combat resumed after each chest
+  // (new throw/teleport after resume, or exempt: too few steps remained),
+  // zero scenario deaths, zero automation failures, no modal left open at
+  // the final snapshot. Any unmet conjunct marks the run INVALID and its
+  // performance figures must not be compared.
+  const validityOf = (r) => {
+    const reasons = [];
+    const evs = (r?.automation?.chestEvents || []).filter((e) => e && (e.stepAtDetection ?? Infinity) < STEPS);
+    if (!((r?.timings?.steps ?? 0) >= STEPS)) reasons.push(`steps=${r?.timings?.steps ?? 'unavailable'} < target ${STEPS}`);
+    if ((r?.stress?.checkpoints?.length ?? 0) < 4) reasons.push(`checkpoints=${r?.stress?.checkpoints?.length ?? 'unavailable'} < 4`);
+    evs.forEach((e, i) => {
+      if (!e.closedVerified) reasons.push(`chest#${i} not verified closed (step ${e.stepAtDetection})`);
+      const rsm = (r?.stress?.chestResumes || [])[i];
+      if (rsm && !rsm.verified && !rsm.exemptNoSteps) reasons.push(`no throw/teleport resumed after chest#${i} (step ${e.stepAtDetection})`);
+    });
+    if ((r?.stress?.deaths ?? 0) > 0) reasons.push(`deaths=${r.stress.deaths}`);
+    for (const f of (r?.automation?.failures || [])) reasons.push(`automation: ${f}`);
+    for (const f of (r?.automationFailures || [])) reasons.push(`automation: ${f}`);
+    if (r?.finalState?.chestOpen) reasons.push('chest modal still open at final snapshot');
+    return reasons;
+  };
+  const vB = validityOf(baseR), vI = validityOf(interpR);
+  push('C8', 'F2 run validity: autonomous completion both modes (full steps, every chest modal auto-closed, combat resumed, zero deaths/failures)',
+    !vB.length && !vI.length ? 'PASS' : 'FAIL',
+    (!vB.length && !vI.length) ? `both runs valid (base scenario chests=${baseR?.automation?.scenarioChestEvents ?? 'unavailable'}, interp scenario chests=${interpR?.automation?.scenarioChestEvents ?? 'unavailable'})` : `base INVALID: ${vB.join('; ') || 'unavailable'} | interp INVALID: ${vI.join('; ') || 'unavailable'}`);
   const budgetNative = hz ? 1000 / hz : null;
   const headroom = (T) => (T ? (T.drawDurationMs.p95 ?? 1e9) + (T.updateDurationMs.p95 ?? 1e9) : null);
   const hb = headroom(bT), hi = headroom(iT);
@@ -718,7 +956,9 @@ function buildReport({ gatePassed: gp, hz, b, i, crit, code, rehearsal }) {
     L.push('| Metric | Baseline | Interpolation |');
     L.push('| --- | ---: | ---: |');
     const row2 = (label, a, b2) => L.push(`| ${label} | ${a} | ${b2} |`);
-    row2('Sim steps/s (update invocations)', fmt(b?.timings?.stepsPerSec), fmt(i?.timings?.stepsPerSec));
+    row2('Sim steps/s active (first-to-last update) / raw wall', `${fmt(b?.timings?.stepsPerSecActive)} / ${fmt(b?.timings?.stepsPerSecRawWall)}`, `${fmt(i?.timings?.stepsPerSecActive)} / ${fmt(i?.timings?.stepsPerSecRawWall)}`);
+    row2('Draw interval p50/p95/p99 EXCL chest-modal windows (ms)', `${fmt(b?.timings?.drawIntervalMsExclModal?.p50)} / ${fmt(b?.timings?.drawIntervalMsExclModal?.p95)} / ${fmt(b?.timings?.drawIntervalMsExclModal?.p99)} (excluded ${b?.timings?.drawIntervalMsExclModal?.intervalsExcluded ?? 'unavailable'})`, `${fmt(i?.timings?.drawIntervalMsExclModal?.p50)} / ${fmt(i?.timings?.drawIntervalMsExclModal?.p95)} / ${fmt(i?.timings?.drawIntervalMsExclModal?.p99)} (excluded ${i?.timings?.drawIntervalMsExclModal?.intervalsExcluded ?? 'unavailable'})`);
+    row2('Draws inside chest-modal windows / modal total ms', `${b?.timings?.drawsDuringChestModal ?? 'unavailable'} / ${b?.automation?.modalTotalMs ?? 'unavailable'}`, `${i?.timings?.drawsDuringChestModal ?? 'unavailable'} / ${i?.automation?.modalTotalMs ?? 'unavailable'}`);
     row2('draw() invocations/s', fmt(b?.timings?.drawInvocationsPerSec), fmt(i?.timings?.drawInvocationsPerSec));
     row2('Draw interval p50/p95/p99 (ms)', `${fmt(b?.timings?.drawIntervalMs?.p50)} / ${fmt(b?.timings?.drawIntervalMs?.p95)} / ${fmt(b?.timings?.drawIntervalMs?.p99)}`, `${fmt(i?.timings?.drawIntervalMs?.p50)} / ${fmt(i?.timings?.drawIntervalMs?.p95)} / ${fmt(i?.timings?.drawIntervalMs?.p99)}`);
     row2('Draw duration mean/p95/p99 (ms, JS-side)', `${fmt(b?.timings?.drawDurationMs?.mean)} / ${fmt(b?.timings?.drawDurationMs?.p95)} / ${fmt(b?.timings?.drawDurationMs?.p99)}`, `${fmt(i?.timings?.drawDurationMs?.mean)} / ${fmt(i?.timings?.drawDurationMs?.p95)} / ${fmt(i?.timings?.drawDurationMs?.p99)}`);
@@ -749,6 +989,22 @@ function buildReport({ gatePassed: gp, hz, b, i, crit, code, rehearsal }) {
     row2('Portal kills (Outlands progression) first→last', `${cp0(b)?.portalKills ?? 'unavailable'} → ${cpN(b)?.portalKills ?? 'unavailable'} (need ${cpN(b)?.portalNeed ?? 'unavailable'})`, `${cp0(i)?.portalKills ?? 'unavailable'} → ${cpN(i)?.portalKills ?? 'unavailable'} (need ${cpN(i)?.portalNeed ?? 'unavailable'})`);
     row2('Wave first→last (Outlands wave is minute-based; 7s run expected to stay 1)', `${cp0(b)?.wave ?? 'unavailable'} → ${cpN(b)?.wave ?? 'unavailable'}`, `${cp0(i)?.wave ?? 'unavailable'} → ${cpN(i)?.wave ?? 'unavailable'}`);
     row2('Buffs (twin/crit/atkSpd/might/returnThrow)', cpN(b) ? `${cpN(b).buffs.twin}/${cpN(b).buffs.crit}/${cpN(b).buffs.atkSpd}/${cpN(b).buffs.might}/${cpN(b).buffs.returnThrow}` : 'unavailable', cpN(i) ? `${cpN(i).buffs.twin}/${cpN(i).buffs.crit}/${cpN(i).buffs.atkSpd}/${cpN(i).buffs.might}/${cpN(i).buffs.returnThrow}` : 'unavailable');
+    row2('Chest modals encountered (scenario events)', b?.automation?.scenarioChestEvents ?? 'unavailable', i?.automation?.scenarioChestEvents ?? 'unavailable');
+    row2('Chest automation failures / scenario deaths', `${(b?.automation?.failures || []).length} / ${b?.stress?.deaths ?? 'unavailable'}`, `${(i?.automation?.failures || []).length} / ${i?.stress?.deaths ?? 'unavailable'}`);
+    L.push('');
+    // ---------------- chest automation & validity (Mission F2) ----------------
+    L.push('## Chest automation & run validity (Mission F2)');
+    L.push('');
+    const chestLine = (r, label) => {
+      const evs = r?.automation?.chestEvents || [];
+      const scen = evs.filter((e) => e && (e.stepAtDetection ?? Infinity) < STEPS);
+      const desc = scen.length ? scen.map((e, idx) => `#${idx}@step${e.stepAtDetection} ${e.kind}t${e.tier} [${(e.options || []).join(',')}] -> #${e.choiceIndex} ${e.choiceId} closed=${e.closedVerified}`).join('; ') : 'none encountered';
+      const rsm = (r?.stress?.chestResumes || []).map((x) => `step${x.step}:verified=${x.verified}${x.exemptNoSteps ? '(exempt-no-steps)' : ''}`).join('; ') || 'none';
+      return `- **${label}**: scenario chest events=${scen.length} (${desc}); combat-resume=${rsm}; deaths=${r?.stress?.deaths ?? 'unavailable'}; modalOpenSteps=${r?.stress?.modalOpenSteps ?? 'unavailable'}; failures=${JSON.stringify(r?.automation?.failures || [])}`;
+    };
+    L.push(chestLine(b, 'Baseline'));
+    L.push(chestLine(i, 'Interpolation'));
+    L.push('- A chest opens the engine modal (timeScale=0): the sim freezes and the pre-update driver hook cannot run; the in-page watcher closes every modal via game.chooseChest under a fixed preference rule (identical in both modes) and verifies chestPick===null. Modal windows are excluded from the draw-interval row above; raw intervals remain in the JSON. If either mode records an automation failure, C8 marks the run INVALID and its performance figures must not be compared.');
     L.push('');
     // ---------------- draw-rate diagnosis (Mission F Phase 4) ----------------
     L.push('## Draw-rate diagnosis (why draws/s ≪ refresh?)');
@@ -839,12 +1095,12 @@ if (gatePassed) {
 
 const baseOut = gatePassed ? base : { label: 'base', status: 'gate-failed-not-performed', hardware: gateHardware, refreshHz: gateRefreshHz, launchMode, errors: operationalErrors, unavailable: { timings: 'not measured — GPU gate refused on a software/virtual renderer' } };
 const interpOut = gatePassed ? interp : { label: 'interp', status: 'skipped-gate-failed', hardware: gateHardware, refreshHz: gateRefreshHz, launchMode, errors: [], unavailable: { timings: 'not measured — GPU gate refused' } };
-fs.writeFileSync('gfx-audit/physical-results-base.json', JSON.stringify(baseOut, null, 2));
-fs.writeFileSync('gfx-audit/physical-results-interp.json', JSON.stringify(interpOut, null, 2));
-fs.writeFileSync('PHYSICAL-CAPTURE-REPORT.md', buildReport({ gatePassed, hz: gateRefreshHz, b: base, i: interp, crit: criteria, code: exitCode, rehearsal: REHEARSAL }));
+fs.writeFileSync(`gfx-audit/${TAG}physical-results-base.json`, JSON.stringify(baseOut, null, 2));
+fs.writeFileSync(`gfx-audit/${TAG}physical-results-interp.json`, JSON.stringify(interpOut, null, 2));
+fs.writeFileSync(`${TAG}PHYSICAL-CAPTURE-REPORT.md`, buildReport({ gatePassed, hz: gateRefreshHz, b: base, i: interp, crit: criteria, code: exitCode, rehearsal: REHEARSAL }));
 
 console.log(`[validate:physical] verdict: ${REHEARSAL ? 'SANDBOX REHEARSAL (never certifies)' : gatePassed ? (exitCode === 0 ? 'PASS' : 'FAIL') : 'NOT PERFORMED'} (exit ${exitCode})`);
-console.log('[validate:physical] wrote PHYSICAL-CAPTURE-REPORT.md + gfx-audit/physical-results-{base,interp}.json');
+console.log(`[validate:physical] wrote ${TAG}PHYSICAL-CAPTURE-REPORT.md + gfx-audit/${TAG}physical-results-{base,interp}.json`);
 
 await browser.close().catch(() => {});
 if (staticServer) stopStatic(staticServer);
