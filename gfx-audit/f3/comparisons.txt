@@ -1,0 +1,48 @@
+base-fixed60-r1 vs base-fixed60-r2
+   gameplayFirstDiff=NONE | hitStopFirstDiff=NONE | checkpointsDiff=null | chestOptions+picks equal=true | finalEqual=true
+base-fixed60-r1 vs base-fixed60-r3
+   gameplayFirstDiff=NONE | hitStopFirstDiff=NONE | checkpointsDiff=null | chestOptions+picks equal=true | finalEqual=true
+base-jitter145-r1 vs base-jitter145-r2
+   gameplayFirstDiff=NONE | hitStopFirstDiff=NONE | checkpointsDiff=null | chestOptions+picks equal=true | finalEqual=true
+base-hitch60-r1 vs base-wide4to34-r1
+   gameplayFirstDiff=NONE | hitStopFirstDiff=step4 | checkpointsDiff=null | chestOptions+picks equal=true | finalEqual=true
+interp-fixed60-r1 vs interp-fixed60-r2
+   gameplayFirstDiff=NONE | hitStopFirstDiff=NONE | checkpointsDiff=null | chestOptions+picks equal=true | finalEqual=true
+interp-jitter145-r1 vs interp-jitter145-r2
+   gameplayFirstDiff=NONE | hitStopFirstDiff=NONE | checkpointsDiff=null | chestOptions+picks equal=true | finalEqual=true
+interp-hitch60-r1 vs interp-wide4to34-r1
+   gameplayFirstDiff=NONE | hitStopFirstDiff=step4 | checkpointsDiff=null | chestOptions+picks equal=true | finalEqual=true
+base-fixed60-r1 vs interp-fixed60-r1
+   gameplayFirstDiff=NONE | hitStopFirstDiff=NONE | checkpointsDiff=null | chestOptions+picks equal=true | finalEqual=true
+base-jitter145-r1 vs interp-jitter145-r1
+   gameplayFirstDiff=NONE | hitStopFirstDiff=NONE | checkpointsDiff=null | chestOptions+picks equal=true | finalEqual=true
+base-hitch60-r1 vs interp-hitch60-r1
+   gameplayFirstDiff=NONE | hitStopFirstDiff=NONE | checkpointsDiff=null | chestOptions+picks equal=true | finalEqual=true
+base-wide4to34-r1 vs interp-wide4to34-r1
+   gameplayFirstDiff=NONE | hitStopFirstDiff=NONE | checkpointsDiff=null | chestOptions+picks equal=true | finalEqual=true
+base-fixed60-r1 vs base-fixed144-r1
+   gameplayFirstDiff=NONE | hitStopFirstDiff=step4 | checkpointsDiff=null | chestOptions+picks equal=true | finalEqual=true
+base-fixed60-r1 vs base-jitter145-r1
+   gameplayFirstDiff=NONE | hitStopFirstDiff=step4 | checkpointsDiff=null | chestOptions+picks equal=true | finalEqual=true
+base-fixed60-r1 vs base-hitch60-r1
+   gameplayFirstDiff=NONE | hitStopFirstDiff=step41 | checkpointsDiff=null | chestOptions+picks equal=true | finalEqual=false
+base-fixed60-r1 vs base-wide4to34-r1
+   gameplayFirstDiff=NONE | hitStopFirstDiff=step4 | checkpointsDiff=null | chestOptions+picks equal=true | finalEqual=false
+base-fixed60-pre31 vs base-fixed60-r1
+   gameplayFirstDiff=NONE | hitStopFirstDiff=NONE | checkpointsDiff=null | chestOptions+picks equal=true | finalEqual=true
+base-fixed60-pre150j vs base-fixed60-r1
+   gameplayFirstDiff=NONE | hitStopFirstDiff=NONE | checkpointsDiff=null | chestOptions+picks equal=true | finalEqual=true
+interp-fixed60-pre150j vs base-fixed60-pre150j
+   gameplayFirstDiff=NONE | hitStopFirstDiff=NONE | checkpointsDiff=null | chestOptions+picks equal=true | finalEqual=true
+iso-base-nomouse vs iso-interp-nomouse
+   gameplayFirstDiff=NONE | hitStopFirstDiff=NONE | checkpointsDiff=null | chestOptions+picks equal=true | finalEqual=true
+iso-base-nomouse vs iso2-base-mouse23
+   gameplayFirstDiff=NONE | hitStopFirstDiff=NONE | checkpointsDiff=null | chestOptions+picks equal=true | finalEqual=true
+iso-interp-nomouse vs iso2-interp-mouse23
+   gameplayFirstDiff=NONE | hitStopFirstDiff=NONE | checkpointsDiff=null | chestOptions+picks equal=true | finalEqual=true
+nomouse-base vs mouse-base
+   gameplayFirstDiff={"step":18,"field":"px","a":2442.077929428737,"b":2444.2183323136223} | hitStopFirstDiff=step32 | checkpointsDiff={"cp":0,"keys":["kills","score","portalKills","px","py","bossHp","enemyHpSum","enemies","sideSwords","sw","shards","particles","credits"]} | chestOptions+picks equal=false | finalEqual=false
+nomouse-interp vs mouse-interp
+   gameplayFirstDiff={"step":18,"field":"px","a":2442.077929428737,"b":2444.2183323136223} | hitStopFirstDiff=step32 | checkpointsDiff={"cp":0,"keys":["kills","score","portalKills","px","py","bossHp","enemyHpSum","enemies","sideSwords","sw","shards","particles","credits"]} | chestOptions+picks equal=false | finalEqual=false
+diag-base-magnet vs diag-interp-magnet
+   gameplayFirstDiff={"step":253,"field":"orbXY","a":[[3538.9379411359055,1014.6308073683413],[1880.034744782839,926.8239449369721]],"b":[[3538.9379411359173,1014.6308073683404],[1880.034744782839,926.8239449369721]]} | hitStopFirstDiff=NONE | checkpointsDiff=null | chestOptions+picks equal=true | finalEqual=true

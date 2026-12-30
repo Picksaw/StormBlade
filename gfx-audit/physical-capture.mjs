@@ -367,7 +367,30 @@ const INSTRUMENT = `
       chestEventsSoFar: window.__chestEvents ? window.__chestEvents.length : 0,
     };
   };
+  // Mission F3 input isolation: during the scenario the simulation must receive
+  // ONLY harness-driven input. Real pointer/mouse/touch/key events reach the game
+  // through window listeners (input.ts) and change aim (engine updatePlayer reads
+  // input.mouseX/usingMouse every step), so a physical mouse twitch or key press
+  // alters gameplay. Block them at window capture and reset input state so every
+  // run starts from the same input state. Harness drives keys/aim directly.
+  window.__inputIsolate = () => {
+    if (window.__inputIsolated) return 'already';
+    window.__inputIsolated = true;
+    window.__inputBlockedCount = {};
+    const block = (e) => { window.__inputBlockedCount[e.type] = (window.__inputBlockedCount[e.type] || 0) + 1; e.stopImmediatePropagation(); };
+    for (const t of ['pointermove', 'pointerdown', 'pointerup', 'pointercancel', 'mousemove', 'mousedown', 'mouseup', 'click', 'keydown', 'keyup', 'touchstart', 'touchmove', 'touchend', 'wheel']) {
+      window.addEventListener(t, block, true);
+    }
+    const inp = window.__sbInput;
+    if (inp) {
+      inp.keys.clear();
+      inp.usingMouse = false; inp.hasAim = false; inp.isTouch = false;
+      inp.mouseX = 0; inp.mouseY = 0; inp.moveX = 0; inp.moveY = 0;
+    }
+    return 'ok';
+  };
   window.__runStressSetup = (endStep) => {
+    window.__inputIsolate();
     window.__stress = { throws: 0, teleports: 0, blinkCalls: 0, slashCalls: 0, prevSw: null, prevX: 0, prevY: 0, cps: [], deaths: 0, prevState: 'playing', modalOpenSteps: 0, chestEventsSeen: 0, chestResumes: [], modalBase: null, modalDrainedRestored: 0 };
     window.__chestEvents = [];
     try { window.__chestWatchStart(); } catch (e) {}
@@ -605,6 +628,9 @@ async function runOnce(label, query) {
     }
     if (!stressDone) out.unavailable.stress = 'stress driver did not reach target steps within 240s wall (very slow environment); partial data collected';
     out.automationFailures = automationFailures;
+    // Mission F3: real input events that were blocked during the scenario (should be 0 on an unattended run;
+    // any count means a human/OS input reached the page and the run is NOT input-equivalent by construction)
+    out.inputBlocked = await page.evaluate(() => window.__inputBlockedCount || {}).catch(() => null);
     const scenarioMs = Date.now() - t0;
     // Capture the true end-of-scenario state BEFORE the extreme-probe reset
     // (collect-time finalState would otherwise read the post-reset game).
