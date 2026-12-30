@@ -1,0 +1,59 @@
+# F9 sandbox matrix — C9 verdicts (virtual clock, SANDBOX ONLY; not physical)
+
+baseline A/B fixed60
+  base-a vs base-b: C9=PASS | F7=PASS | updateCalls=[421,421] drained=[0,0] simAdvanced=[421,421] paused=[0,0] events=[0,0]
+
+interp A/B fixed60
+  interp-a vs interp-b: C9=PASS | F7=PASS | updateCalls=[421,421] drained=[0,0] simAdvanced=[421,421] paused=[0,0] events=[0,0]
+
+base vs interp fixed60
+  base-a vs interp-a: C9=PASS | F7=PASS | updateCalls=[421,421] drained=[0,0] simAdvanced=[421,421] paused=[0,0] events=[0,0]
+
+reverse order base
+  rev-base vs base-a: C9=PASS | F7=PASS | updateCalls=[421,421] drained=[0,0] simAdvanced=[421,421] paused=[0,0] events=[0,0]
+
+reverse order interp
+  rev-interp vs interp-a: C9=PASS | F7=PASS | updateCalls=[421,421] drained=[0,0] simAdvanced=[421,421] paused=[0,0] events=[0,0]
+
+fixed 144 Hz base vs interp
+  fixed144-base vs fixed144-interp: C9=PASS | F7=PASS | updateCalls=[421,421] drained=[0,0] simAdvanced=[421,421] paused=[0,0] events=[0,0]
+
+hitch60 base vs interp
+  hitch60-base vs hitch60-interp: C9=PASS | F7=PASS | updateCalls=[421,421] drained=[0,0] simAdvanced=[421,421] paused=[0,0] events=[0,0]
+
+wide4to34 base vs interp (drained)
+  wide-base vs wide-interp: C9=PASS | F7=PASS | updateCalls=[424,424] drained=[3,3] simAdvanced=[421,421] paused=[0,0] events=[0,0]
+
+jitter145 base vs interp
+  jit-base vs jit-interp: C9=PASS | F7=PASS | updateCalls=[421,421] drained=[0,0] simAdvanced=[421,421] paused=[0,0] events=[0,0]
+
+pause@36 base vs interp
+  p36-base vs p36-interp: C9=PASS | F7=PASS | updateCalls=[421,421] drained=[0,0] simAdvanced=[417,417] paused=[4,4] events=[3,3]
+
+pause@35 base vs interp
+  p35-base vs p35-interp: C9=PASS | F7=PASS | updateCalls=[421,421] drained=[0,0] simAdvanced=[417,417] paused=[4,4] events=[3,3]
+
+visibility change@36 base vs interp
+  vis-base vs vis-interp: C9=PASS | F7=PASS | updateCalls=[421,421] drained=[0,0] simAdvanced=[416,416] paused=[5,5] events=[4,4]
+
+chest drained base vs interp
+  chest-base vs chest-interp: C9=PASS | F7=PASS | updateCalls=[423,423] drained=[2,2] simAdvanced=[421,421] paused=[0,0] events=[0,0]
+
+traced vs untraced base (F9 gate: expect UNAVAILABLE)
+  tr-base vs un-base: C9=UNAVAILABLE | F7=PASS | updateCalls=undefined drained=undefined simAdvanced=undefined paused=undefined events=undefined
+
+traced vs untraced interp (expect UNAVAILABLE)
+  tr-interp vs un-interp: C9=UNAVAILABLE | F7=PASS | updateCalls=undefined drained=undefined simAdvanced=undefined paused=undefined events=undefined
+
+base vs base+pause@36 (expect FAIL)
+  base-a vs p36-base: C9=FAIL | F7=FAIL | updateCalls=[421,421] drained=[0,0] simAdvanced=[421,417] paused=[0,4] events=[0,3]
+  earliest differing update call: {"call":36,"field":"dt","base":0.016666666666666666,"interp":0.016666666666666743,"allFields":["dt","state","paused","simAdvanced","stateAfter","updDraws","post.shakeX","post.shakeY","post.trauma","post.camX","post.camY"
+  earliest differing logical step: {"simStep":36,"call":{"base":36,"interp":40},"field":"harnessStep","base":36,"interp":40,"allFields":["harnessStep","pre.shakeX","pre.shakeY","pre.trauma","pre.time","pre.rng","pre.draws","hookDraws","updDraws","post.sha
+  earliest event diff: {"index":0,"field":"eventCount","base":0,"interp":3}
+
+base vs base+pause@35 (expect FAIL)
+  base-a vs p35-base: C9=FAIL | F7=FAIL | updateCalls=[421,421] drained=[0,0] simAdvanced=[421,417] paused=[0,4] events=[0,3]
+  earliest differing update call: {"call":35,"field":"dt","base":0.016666666666666666,"interp":0.016666666666666743,"allFields":["dt","state","paused","simAdvanced","stateAfter","updDraws","post.shakeX","post.shakeY","post.trauma","post.camX","post.camY"
+  earliest differing logical step: {"simStep":35,"call":{"base":35,"interp":39},"field":"harnessStep","base":35,"interp":39,"allFields":["harnessStep","pre.shakeX","pre.shakeY","pre.trauma","pre.time","pre.rng","pre.draws","updDraws","post.shakeX","post.s
+  earliest event diff: {"index":0,"field":"eventCount","base":0,"interp":3}
+

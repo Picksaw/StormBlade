@@ -61,6 +61,7 @@ const INIT = `
     window.__rngGet = () => a >>> 0;
     window.__rngSet = (n) => { a = n | 0; };
     window.__rngDraws = () => draws;
+    window.__f9Enabled = ${process.env.SB_F9_TRACE === '0' ? 'false' : 'true'};
     let fakeNow = 0;
     const q = [];
     performance.now = () => fakeNow;
@@ -262,7 +263,7 @@ const PATTERNS = `{
   jitter60: (() => { let s = 991; return () => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return 15.0 + 2.0 * (s / 4294967296); }; })(),
 }`;
 
-const run = await page.evaluate(({ pattern, audit, modalPumps, patternsSrc, mouseEvery, resizeAt, resizeTo, pauseAt, pauseFrames, chestAt }) => {
+const run = await page.evaluate(({ pattern, audit, modalPumps, patternsSrc, mouseEvery, resizeAt, resizeTo, pauseAt, pauseFrames, chestAt, visAt, visFrames }) => {
   let resizeLog = null;
   const nextDt = eval(patternsSrc)[pattern];
   if (!nextDt) throw new Error('unknown pattern ' + pattern);
@@ -308,6 +309,18 @@ const run = await page.evaluate(({ pattern, audit, modalPumps, patternsSrc, mous
     if (window.__f8PauseFrame && !window.__f8Resumed && i >= window.__f8PauseFrame + pauseFrames) {
       window.__f8Resumed = true; window.__f8ResumeLogical = c.logicalIdx || 0; window.__sbInput.onPause();
     }
+    // Mission F9 visibility injection: document.hidden -> visibilitychange (App pauses), resumed via the App's own onPause
+    if (visAt > 0 && !window.__f9VisFrame && (c.logicalIdx || 0) >= visAt) {
+      window.__f9VisFrame = i + 1; window.__f9VisLogical = c.logicalIdx || 0;
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+    if (window.__f9VisFrame && !window.__f9VisDone && i >= window.__f9VisFrame + visFrames) {
+      window.__f9VisDone = true; window.__f9VisResumeLogical = c.logicalIdx || 0;
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.__sbInput.onPause();
+    }
     window.__fakePump(dt);
     const updRan = c.updates.length - upd0;
     if (audit && updRan === 0) {
@@ -349,9 +362,10 @@ const run = await page.evaluate(({ pattern, audit, modalPumps, patternsSrc, mous
     failures: window.__automationFailures || [],
     finalState: { kills: g.kills, score: Math.floor(g.score), hp: g.hp, px: g.px, py: g.py, state: g.state, chestPick: !!g.chestPick },
   };
-}, { pattern: PATTERN, audit: AUDIT, modalPumps: MODAL_PUMPS, patternsSrc: '(' + PATTERNS + ')', mouseEvery: Number(process.env.SB_MOUSE_EVERY || 0), resizeAt: RESIZE_AT, resizeTo: RESIZE_TO, pauseAt: Number(process.env.SB_PAUSE_AT || 0), pauseFrames: Number(process.env.SB_PAUSE_FRAMES || 0), chestAt: Number(process.env.SB_F8_CHEST_AT || 0) });
+}, { pattern: PATTERN, audit: AUDIT, modalPumps: MODAL_PUMPS, patternsSrc: '(' + PATTERNS + ')', mouseEvery: Number(process.env.SB_MOUSE_EVERY || 0), resizeAt: RESIZE_AT, resizeTo: RESIZE_TO, pauseAt: Number(process.env.SB_PAUSE_AT || 0), pauseFrames: Number(process.env.SB_PAUSE_FRAMES || 0), chestAt: Number(process.env.SB_F8_CHEST_AT || 0), visAt: Number(process.env.SB_VIS_AT || 0), visFrames: Number(process.env.SB_VIS_FRAMES || 0) });
 
 const f8 = F8 ? await page.evaluate(() => ({ calls: window.__f8, outsideDraws: window.__f8Out || 0, totalDraws: window.__rngDraws() })) : null;
+const f9 = await page.evaluate(() => ({ enabled: window.__f9Enabled !== false, updates: window.__f9Updates || [], events: window.__f9Events || [], calls: window.__f9Calls || 0 })).catch(() => null);
 const f7 = await page.evaluate(() => ({
   commandTrace: window.__stress ? (window.__stress.cmd || []) : [],
   layoutSetup: window.__stress ? (window.__stress.layoutSetup || null) : null,
@@ -360,7 +374,8 @@ const f7 = await page.evaluate(() => ({
 const out = {
   stress: f7,
   mode: MODE, pattern: PATTERN, steps: STEPS, audit: AUDIT, seed: SEED, sandbox: true,
-  setup, pageErrors, ...run, f8,
+  setup, pageErrors, ...run, f8, f9,
+  visInjection: await page.evaluate(() => ({ atLogical: window.__f9VisLogical ?? null, resumeLogical: window.__f9VisResumeLogical ?? null, })),
 };
 fs.writeFileSync(OUT, JSON.stringify(out));
 console.log(`[f3] mode=${MODE} pattern=${PATTERN} done=${run.done} simSteps=${run.simSteps} frames=${run.frames.length} chests=${run.chestEvents.length} auditMismatches=${run.mismatches.length} betweenStep=${run.betweenStepMismatches.length} pageErrors=${pageErrors.length} -> ${OUT}`);

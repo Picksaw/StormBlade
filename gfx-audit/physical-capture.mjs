@@ -39,6 +39,7 @@ import { spawnSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import sparticuz from '@sparticuz/chromium';
 import { compareInputGate } from './f7/input-gate.mjs'; // F7 identical-input gate
+import { compareUpdateGate, combineGates } from './f9/update-gate.mjs'; // F9 per-update gate (extends C9)
 import { startStatic, stopStatic } from '../testing/server.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -52,6 +53,8 @@ const TAG = process.env.SB_TAG || ''; // output-file prefix (e.g. 'mission-f2-')
 // machinery can be exercised under SwiftShader. NEVER certifies: reports are
 // labeled rehearsal and the exit code is forced to 2 (NOT PERFORMED).
 const REHEARSAL = process.env.SB_REHEARSAL === '1';
+// Mission F9: per-update trace (read-only; default ON). SB_F9_TRACE=0 disables it for traced-vs-untraced checks.
+const F9_ON = process.env.SB_F9_TRACE !== '0';
 
 const EXIT = { PASS: 0, FAIL: 1, NOT_PERFORMED: 2, ERROR: 3 };
 let exitCode = EXIT.ERROR;
@@ -163,7 +166,11 @@ if (!browser || operationalErrors.length) {
 const SEED_SHIM = `
   (() => {
     let a = ${SEED} >>> 0;
+    let draws = 0;
+    window.__rngDraws = () => draws;
+    window.__f9Enabled = ${F9_ON};
     Math.random = () => {
+      draws++;
       a |= 0; a = (a + 0x6D2B79F5) | 0;
       let t = Math.imul(a ^ (a >>> 15), 1 | a);
       t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
@@ -171,8 +178,11 @@ const SEED_SHIM = `
     };
     // Re-seed at scenario setup: real-time boot/menu phases consume the stream
     // variably (wall-clock driven), which would desync A/B before step 0.
-    window.__reseed = (n) => { a = n >>> 0; };
+    // F9: the draw counter is rebased at reseed so it counts only scenario draws (boot draws are wall-clock dependent). Stream values are unchanged.
+    window.__reseed = (n) => { a = n >>> 0; draws = 0; };
     window.__rngGet = () => a >>> 0;
+    // F9: rewinding the counter together with the state keeps draws = consumed stream positions after a drained-chest restore.
+    window.__rngRewind = (n) => { draws = n; };
     window.__rngSet = (n) => { a = n | 0; };
     window.__longtasks = [];
     try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__longtasks.push({ s: Math.round(e.startTime), d: Math.round(e.duration) }); }).observe({ entryTypes: ['longtask'] }); } catch {}
@@ -213,6 +223,19 @@ const INSTRUMENT = `
       if (c.rec) c.draws.push({ t: t0, dur: performance.now() - t0 });
       return r;
     };
+    // Mission F9: per-update record (read-only snapshots; recorded only while the scenario records)
+    window.__f9Updates = window.__f9Updates || []; window.__f9Events = window.__f9Events || [];
+    window.__f9Calls = window.__f9Calls || 0; window.__f9SimSteps = window.__f9SimSteps || 0;
+    const f9snap = () => ({ state: g.state, shakeX: g.shakeX, shakeY: g.shakeY, trauma: g.trauma, camX: g.camX, camY: g.camY, px: g.px, py: g.py, hitStop: g.hitStop, time: g.time, timeScale: g.timeScale, chest: !!g.chestPick, rng: window.__rngGet ? window.__rngGet() : null, draws: window.__rngDraws ? window.__rngDraws() : null });
+    const f9ev = (type, extra) => {
+      if (window.__f9Enabled === false || !(window.__cap && window.__cap.rec)) return;
+      const e = { type: type, t: Math.round(performance.now() * 10) / 10, call: window.__f9Calls, logical: (window.__cap && window.__cap.logicalIdx) || 0, state: g.state, hidden: document.hidden };
+      if (extra) Object.assign(e, extra);
+      window.__f9Events.push(e);
+    };
+    window.addEventListener('blur', () => f9ev('blur'));
+    window.addEventListener('focus', () => f9ev('focus'));
+    document.addEventListener('visibilitychange', () => f9ev('visibilitychange'));
     const ou = g.update.bind(g);
     g.update = (...a) => {
       const c = window.__cap;
@@ -226,10 +249,33 @@ const INSTRUMENT = `
       // Counted only while recording (c.rec sampled at entry), so post-end steps don't count.
       const idx = drained ? -1 : (c.logicalIdx || 0);
       if (recNow) { if (drained) c.drained = (c.drained || 0) + 1; else c.logicalIdx = (c.logicalIdx || 0) + 1; }
+      const f9on = window.__f9Enabled !== false && !!c.rec;
+      const f9pre = f9on ? f9snap() : null;
+      if (f9on) {
+        if (window.__f9Prev !== undefined && window.__f9Prev !== f9pre.state) f9ev('state', { from: window.__f9Prev, to: f9pre.state });
+        window.__f9Prev = f9pre.state;
+        f9pre.dt = a[0];
+      }
+      const f9call = f9on ? window.__f9Calls++ : -1;
+      const f9simAdv = f9on && f9pre.state === 'playing' && !f9pre.chest;
+      const f9simStep = f9simAdv ? window.__f9SimSteps++ : null;
       if (c.rec && !drained && window.__stressHook) { try { window.__stressHook(g, idx); } catch (e) {} }
+      const f9mid = f9on ? f9snap() : null;
       const t0 = c.rec ? performance.now() : 0;
       const r = ou(...a);
       if (c.rec && window.__stressPostHook) { try { window.__stressPostHook(g, idx); } catch (e) {} }
+      if (f9on) {
+        const q = f9snap();
+        window.__f9Updates.push({
+          call: f9call, harnessStep: idx, drained: drained, dt: a[0], state: f9pre.state, paused: f9pre.state === 'paused',
+          chest: f9pre.chest, simAdvanced: f9simAdv, simStep: f9simStep,
+          pre: { shakeX: f9pre.shakeX, shakeY: f9pre.shakeY, trauma: f9pre.trauma, camX: f9pre.camX, camY: f9pre.camY, px: f9pre.px, py: f9pre.py, hitStop: f9pre.hitStop, time: f9pre.time, timeScale: f9pre.timeScale, rng: f9pre.rng, draws: f9pre.draws },
+          hookDraws: f9mid.draws - f9pre.draws, updDraws: q.draws - f9mid.draws,
+          post: { shakeX: q.shakeX, shakeY: q.shakeY, trauma: q.trauma, camX: q.camX, camY: q.camY, px: q.px, py: q.py, hitStop: q.hitStop, rng: q.rng, draws: q.draws },
+          stateAfter: q.state,
+        });
+        window.__f9Calls = f9call + 1;
+      }
       if (c.rec) {
         const tEnd = performance.now();
         c.updates.push(tEnd - t0);
@@ -455,11 +501,12 @@ const INSTRUMENT = `
       const FX = ['particles', 'rings', 'bolts', 'texts', 'blinkGhosts'];
       const snapFx = () => { const o = {}; for (const k of FX) o[k] = (g[k] || []).map((e) => ({ ...e })); o.spawnBudget = g.spawnBudget; return o; };
       if (!st.modalBase) {
-        st.modalBase = { rng: window.__rngGet ? window.__rngGet() : null, time: g.time, camX: g.camX, camY: g.camY, trauma: g.trauma, shakeX: g.shakeX, shakeY: g.shakeY, flash: g.flash, hurtFlash: g.hurtFlash, vignettePulse: g.vignettePulse, siphonTextT: g.siphonTextT, fx: snapFx() };
+        st.modalBase = { rng: window.__rngGet ? window.__rngGet() : null, draws: window.__rngDraws ? window.__rngDraws() : null, time: g.time, camX: g.camX, camY: g.camY, trauma: g.trauma, shakeX: g.shakeX, shakeY: g.shakeY, flash: g.flash, hurtFlash: g.hurtFlash, vignettePulse: g.vignettePulse, siphonTextT: g.siphonTextT, fx: snapFx() };
         return;
       }
       const b = st.modalBase;
       if (b.rng !== null && window.__rngSet) window.__rngSet(b.rng);
+      if (b.draws !== null && window.__rngRewind) window.__rngRewind(b.draws);
       g.time = b.time; g.camX = b.camX; g.camY = b.camY;
       g.trauma = b.trauma; g.shakeX = b.shakeX; g.shakeY = b.shakeY;
       g.flash = b.flash; g.hurtFlash = b.hurtFlash; g.vignettePulse = b.vignettePulse; g.siphonTextT = b.siphonTextT;
@@ -687,6 +734,8 @@ async function runOnce(label, query) {
     // Mission F3: real input events that were blocked during the scenario (should be 0 on an unattended run;
     // any count means a human/OS input reached the page and the run is NOT input-equivalent by construction)
     out.inputBlocked = await page.evaluate(() => window.__inputBlockedCount || {}).catch(() => null);
+    // Mission F9: per-update trace + blur/focus/visibility/state events (collected before the extreme probe)
+    out.f9 = await page.evaluate(() => ({ enabled: window.__f9Enabled !== false, updates: window.__f9Updates || [], events: window.__f9Events || [], calls: window.__f9Calls || 0 })).catch(() => null);
     const scenarioMs = Date.now() - t0;
     // Capture the true end-of-scenario state BEFORE the extreme-probe reset
     // (collect-time finalState would otherwise read the post-reset game).
@@ -941,9 +990,11 @@ function evaluateCriteria(baseR, interpR, hz) {
   // C9 (F7): identical-input gate. Driver commands and viewport/canvas layout must be identical between
   // modes at every step; otherwise the run is INVALID (the gate result is also written into both JSONs).
   const gateF7 = compareInputGate(baseR?.stress?.commandTrace, interpR?.stress?.commandTrace);
-  if (baseR) baseR.inputGate = gateF7;
-  if (interpR) interpR.inputGate = gateF7;
-  push('C9', 'Identical input gate: commands and viewport/canvas layout equal between modes (else run INVALID)', gateF7.status, gateF7.detail);
+  const gateF9 = compareUpdateGate(baseR?.f9, interpR?.f9);
+  const gateC9 = combineGates(gateF7, gateF9);
+  if (baseR) baseR.inputGate = gateC9;
+  if (interpR) interpR.inputGate = gateC9;
+  push('C9', 'Identical input gate (F7 commands+layout, extended by F9 per-update state/timing/RNG/shake/camera/player/pause-event checks): equal between modes (else run INVALID; missing trace = UNAVAILABLE)', gateC9.status, gateC9.detail);
   // C8 (Mission F2 validity gate): both runs must be autonomously COMPLETE
   // and uninterrupted — full step target reached, every scenario chest
   // modal detected+closed+verified, combat resumed after each chest
