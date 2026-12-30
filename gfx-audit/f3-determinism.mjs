@@ -49,7 +49,9 @@ const SBH = fs.readFileSync('gfx-audit/sb-harness.js', 'utf8');
 const INIT = `
   (() => {
     let a = ${SEED} >>> 0;
+    let draws = 0;
     Math.random = () => {
+      draws++; if (window.__f8On && !window.__f8InUpd) window.__f8Out = (window.__f8Out || 0) + 1;
       a |= 0; a = (a + 0x6D2B79F5) | 0;
       let t = Math.imul(a ^ (a >>> 15), 1 | a);
       t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
@@ -58,6 +60,7 @@ const INIT = `
     window.__reseed = (n) => { a = n >>> 0; };
     window.__rngGet = () => a >>> 0;
     window.__rngSet = (n) => { a = n | 0; };
+    window.__rngDraws = () => draws;
     let fakeNow = 0;
     const q = [];
     performance.now = () => fakeNow;
@@ -210,6 +213,46 @@ const setup = await page.evaluate(([seed, steps]) => {
   return { modeNow: 'outlands', enemies: g.enemies.length, buffs: { ...g.buffs } };
 }, [SEED, STEPS]);
 
+// Mission F8 (opt-in, SB_F8=1): trace EVERY game.update() call (logical and unlogged) with RNG
+// position, draw count, shake, trauma, camera, player, hit-stop. Outer wrapper: does not change
+// what update() does; the stream values are unchanged (the counter is read-only).
+const F8 = process.env.SB_F8 === '1';
+if (F8) await page.evaluate((chestAt) => {
+  const g = SB.getGame(); const inner = g.update; const c = window.__cap;
+  window.__f8 = []; window.__f8On = true; window.__f8InUpd = false; window.__f8Out = 0;
+  // test-only: preset a chest in the pre-update hook of step chestAt (engine's chestPick shape)
+  if (chestAt > 0) {
+    const hk = window.__stressHook;
+    window.__stressHook = (gg, idx) => {
+      if (idx === chestAt && !window.__f8ChestDone) {
+        window.__f8ChestDone = true;
+        gg.chestPick = { kind: 'buff', options: ['might', 'crit', 'atkSpd'], tier: 1, now: { might: 0, crit: 0, atkSpd: 0 }, caps: {}, next: { might: 1, crit: 1, atkSpd: 1 } };
+        gg.timeScale = 0;
+      }
+      if (hk) hk(gg, idx);
+    };
+  }
+  g.update = (...a) => {
+    if (!window.__f8On) return inner(...a);
+    const rec = {
+      call: window.__f8.length, dt: a[0], logicalBefore: c.logicalIdx || 0,
+      rng: window.__rngGet(), draws: window.__rngDraws(),
+      shakePreX: g.shakeX, shakePreY: g.shakeY, trauma: g.trauma, camX: g.camX, camY: g.camY,
+      px: g.px, py: g.py, hitStop: g.hitStop, timeScale: g.timeScale, chest: !!g.chestPick, state: g.state,
+    };
+    window.__f8InUpd = true;
+    const r = inner(...a);
+    window.__f8InUpd = false;
+    rec.logicalAfter = c.logicalIdx || 0;
+    rec.shakeX = g.shakeX; rec.shakeY = g.shakeY; rec.trauma2 = g.trauma; rec.camX2 = g.camX; rec.camY2 = g.camY;
+    rec.px2 = g.px; rec.py2 = g.py; rec.hitStop2 = g.hitStop; rec.rng2 = window.__rngGet(); rec.draws2 = window.__rngDraws();
+    window.__f8.push(rec);
+    return r;
+  };
+}, Number(process.env.SB_F8_CHEST_AT || 0));
+// Mission F8 isolation (opt-in SB_NOAIM=1): remove the scenario's aim driver so shake/RNG cannot
+// depend on aim; blink/slash still fire at the same steps. Test-only.
+if (process.env.SB_NOAIM === '1') await page.evaluate(() => { window.__aimNearest = () => {}; });
 const PATTERNS = `{
   fixed60: () => 1000 / 60,
   fixed144: () => 1000 / 144,
@@ -219,7 +262,7 @@ const PATTERNS = `{
   jitter60: (() => { let s = 991; return () => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return 15.0 + 2.0 * (s / 4294967296); }; })(),
 }`;
 
-const run = await page.evaluate(({ pattern, audit, modalPumps, patternsSrc, mouseEvery, resizeAt, resizeTo }) => {
+const run = await page.evaluate(({ pattern, audit, modalPumps, patternsSrc, mouseEvery, resizeAt, resizeTo, pauseAt, pauseFrames, chestAt }) => {
   let resizeLog = null;
   const nextDt = eval(patternsSrc)[pattern];
   if (!nextDt) throw new Error('unknown pattern ' + pattern);
@@ -233,7 +276,10 @@ const run = await page.evaluate(({ pattern, audit, modalPumps, patternsSrc, mous
   let pending = null; // chest waiting to close
   let i = 0;
   while (!window.__stressDone && i < 20000) {
-    const dt = nextDt();
+    let dt = nextDt();
+    // Mission F8 (opt-in SB_F8_CHEST_AT=N): force the frame that starts at logical step N to hold 3 steps,
+    // so a chest preset in step N's pre-update hook is followed by two DRAINED (fx-only) updates in the same frame.
+    if (chestAt > 0 && !window.__f8Forced && (c.logicalIdx || 0) === chestAt) { dt = 3000 / 60; window.__f8Forced = true; }
     // diagnostic: synthetic real-mouse movement (window pointermove, the same path a physical mouse uses)
     if (mouseEvery > 0 && i % mouseEvery === 0) { const k = i / mouseEvery; const tgt = document.querySelector('canvas') || document.body; tgt.dispatchEvent(new PointerEvent('pointermove', { clientX: 300 + ((k * 137) % 700), clientY: 200 + ((k * 91) % 400), pointerType: 'mouse', bubbles: true, composed: true })); }
     const stepsBefore = c.logicalIdx || 0;
@@ -252,6 +298,15 @@ const run = await page.evaluate(({ pattern, audit, modalPumps, patternsSrc, mous
       g.resize(cssW / scale, cssH / scale);
       window.__sbInput.resize(cssW, cssH, scale);
       resizeLog = { frame: i, viewWBefore: vb, viewWAfter: g.viewW, clientW: cv.clientWidth, scale };
+    }
+    // Mission F8 (opt-in, SB_PAUSE_AT / SB_PAUSE_FRAMES): a real window blur (App.tsx onBlur -> togglePause)
+    // at logical step pauseAt, resumed via the App's own input.onPause after pauseFrames frames.
+    if (pauseAt > 0 && !window.__f8PauseFrame && (c.logicalIdx || 0) >= pauseAt) {
+      window.__f8PauseLogical = c.logicalIdx || 0; window.__f8PauseFrame = i + 1;
+      window.dispatchEvent(new Event('blur'));
+    }
+    if (window.__f8PauseFrame && !window.__f8Resumed && i >= window.__f8PauseFrame + pauseFrames) {
+      window.__f8Resumed = true; window.__f8ResumeLogical = c.logicalIdx || 0; window.__sbInput.onPause();
     }
     window.__fakePump(dt);
     const updRan = c.updates.length - upd0;
@@ -284,6 +339,7 @@ const run = await page.evaluate(({ pattern, audit, modalPumps, patternsSrc, mous
     i++;
   }
   return {
+    pause: { atLogical: window.__f8PauseLogical ?? null, resumeLogical: window.__f8ResumeLogical ?? null, startFrame: window.__f8PauseFrame ?? null, frames: pauseFrames, phaseAtEnd: undefined },
     frames, chestEvents, mismatches, resizeLog,
     betweenStepMismatches: window.__f3Mismatch || [],
     trace: window.__f3Trace,
@@ -293,8 +349,9 @@ const run = await page.evaluate(({ pattern, audit, modalPumps, patternsSrc, mous
     failures: window.__automationFailures || [],
     finalState: { kills: g.kills, score: Math.floor(g.score), hp: g.hp, px: g.px, py: g.py, state: g.state, chestPick: !!g.chestPick },
   };
-}, { pattern: PATTERN, audit: AUDIT, modalPumps: MODAL_PUMPS, patternsSrc: '(' + PATTERNS + ')', mouseEvery: Number(process.env.SB_MOUSE_EVERY || 0), resizeAt: RESIZE_AT, resizeTo: RESIZE_TO });
+}, { pattern: PATTERN, audit: AUDIT, modalPumps: MODAL_PUMPS, patternsSrc: '(' + PATTERNS + ')', mouseEvery: Number(process.env.SB_MOUSE_EVERY || 0), resizeAt: RESIZE_AT, resizeTo: RESIZE_TO, pauseAt: Number(process.env.SB_PAUSE_AT || 0), pauseFrames: Number(process.env.SB_PAUSE_FRAMES || 0), chestAt: Number(process.env.SB_F8_CHEST_AT || 0) });
 
+const f8 = F8 ? await page.evaluate(() => ({ calls: window.__f8, outsideDraws: window.__f8Out || 0, totalDraws: window.__rngDraws() })) : null;
 const f7 = await page.evaluate(() => ({
   commandTrace: window.__stress ? (window.__stress.cmd || []) : [],
   layoutSetup: window.__stress ? (window.__stress.layoutSetup || null) : null,
@@ -303,7 +360,7 @@ const f7 = await page.evaluate(() => ({
 const out = {
   stress: f7,
   mode: MODE, pattern: PATTERN, steps: STEPS, audit: AUDIT, seed: SEED, sandbox: true,
-  setup, pageErrors, ...run,
+  setup, pageErrors, ...run, f8,
 };
 fs.writeFileSync(OUT, JSON.stringify(out));
 console.log(`[f3] mode=${MODE} pattern=${PATTERN} done=${run.done} simSteps=${run.simSteps} frames=${run.frames.length} chests=${run.chestEvents.length} auditMismatches=${run.mismatches.length} betweenStep=${run.betweenStepMismatches.length} pageErrors=${pageErrors.length} -> ${OUT}`);
