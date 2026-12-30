@@ -52,9 +52,14 @@ const operationalErrors = [];
 let buildPerformed = false;
 if (process.env.SB_SKIP_BUILD !== '1') {
   console.log('[validate:physical] building production app…');
-  const res = spawnSync(process.platform === 'win32' ? 'npm run build' : 'npm', ['run', 'build'], {
+  // NB: file must be just the executable — under a shell, Node concatenates
+  // file+args, so passing 'npm run build' AS the file (plus args) executed
+  // `npm run build run build` and Vite treated `run` as its root directory
+  // ("Could not resolve entry module run/index.html" on Windows).
+  const isWin = process.platform === 'win32';
+  const res = spawnSync(isWin ? 'npm.cmd' : 'npm', ['run', 'build'], {
     stdio: 'inherit',
-    shell: process.platform === 'win32',
+    shell: isWin,
   });
   if (res.status !== 0) {
     operationalErrors.push(`production build failed (exit ${res.status})`);
