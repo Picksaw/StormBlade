@@ -80,7 +80,11 @@ const browser = await chromium.launch({
   args: ['--no-sandbox', '--disable-gpu', '--autoplay-policy=no-user-gesture-required', '--ignore-certificate-errors'],
   env: { ...process.env, LD_LIBRARY_PATH: '/tmp/al2023/lib:/tmp/al2023' },
 });
-const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+const VIEW = (process.env.SB_VIEW || '1280x720').split('x').map(Number);
+const DPR = Number(process.env.SB_DPR || 1);
+const RESIZE_AT = Number(process.env.SB_RESIZE_AT || 0); // frame index for a mid-run viewport change (0 = off)
+const RESIZE_TO = (process.env.SB_RESIZE_TO || '1281x720').split('x').map(Number);
+const ctx = await browser.newContext({ viewport: { width: VIEW[0], height: VIEW[1] }, deviceScaleFactor: DPR });
 await ctx.addInitScript(INIT);
 const page = await ctx.newPage();
 const pageErrors = [];
@@ -88,6 +92,21 @@ page.on('pageerror', (e) => pageErrors.push(e.message));
 const query = MODE === 'interp' ? '?interp=1' : '';
 await page.goto(`http://127.0.0.1:8080/StormBlade/${query}`, { waitUntil: 'domcontentloaded' });
 await page.evaluate((src) => { (0, eval)(src); }, INSTRUMENT);
+// F4 test-only override (SB_AIM_FIX=1). Real input sets mouseX = cssX / scale (input.ts onPointerMove) and
+// the renderer draws world at (world - camX) * scale, so the engine's world aim is mouseX + camX. The driver's
+// original formula (world - camX) / viewW * clientW equals (world - camX) * scale, which is off by `scale`.
+// This override sets mouseX = world - camX directly. Physical-capture.mjs is NOT modified by this flag.
+if (process.env.SB_AIM_FIX === '1') await page.evaluate(() => {
+  window.__aimNearest = () => {
+    const g = SB.getGame(); const inp = window.__sbInput;
+    if (!g || !inp || !g.enemies.length) return;
+    let best = null, bd = Infinity;
+    for (const e of g.enemies) { const dx = e.x - g.px, dy = e.y - g.py, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = e; } }
+    if (!best) return;
+    inp.mouseX = best.x - g.camX; inp.mouseY = best.y - g.camY;
+    inp.usingMouse = true; inp.hasAim = true;
+  };
+});
 // DOM-only clicks (no rAF-based actionability waits — rAF is virtual here)
 const clickText = (t) => page.waitForFunction((txt) => {
   const b = [...document.querySelectorAll('button')].find((x) => x.textContent && x.textContent.includes(txt));
@@ -111,7 +130,7 @@ const inst = await page.evaluate(() => window.__instrument());
 if (inst !== 'ok') throw new Error(`instrumentation: ${inst}`);
 
 // Identical pre-scenario pumps (virtual 60 Hz), then the physical scenario setup.
-await page.evaluate(([n, pat]) => { const d = ({ fixed60: () => 1000 / 60, jitter145: (() => { let s = 777; return () => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return 6.0 + 3.0 * (s / 4294967296); }; })() })[pat]; for (let i = 0; i < n; i++) window.__fakePump(d()); }, [PRE_PUMPS, PRE_PATTERN]);
+await page.evaluate(([n, pat]) => { const d = ({ fixed60: () => 1000 / 60, fixed144: () => 1000 / 144, jitter145: (() => { let s = 777; return () => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return 6.0 + 3.0 * (s / 4294967296); }; })() })[pat]; for (let i = 0; i < n; i++) window.__fakePump(d()); }, [PRE_PUMPS, PRE_PATTERN]);
 await page.evaluate(([a, m]) => { window.__f3Audit = a; window.__f3Magnet = m; }, [AUDIT, process.env.SB_DIAG_MAGNET === '1']);
 const setup = await page.evaluate(([seed, steps]) => {
   const g = SB.getGame();
@@ -160,6 +179,8 @@ const setup = await page.evaluate(([seed, steps]) => {
     const boss = gg.enemies.find((e) => e.kind === 'boss_gargoyle' || (e.id && /boss/.test(String(e.kind || ''))));
     window.__f3Trace.push({
       idx, px: gg.px, py: gg.py, pvx: gg.pvx, pvy: gg.pvy,
+      mT: +gg.magnetT.toFixed(4), orbInRange: gg.orbs.filter((o) => Math.hypot(o.x - gg.px, o.y - gg.py) < 340).length,
+      vW: gg.viewW, vH: gg.viewH, cW: (document.querySelector('canvas')||{clientWidth:-1}).clientWidth, cH: (document.querySelector('canvas')||{clientHeight:-1}).clientHeight,
       swS: gg.sw.state, swX: gg.sw.x, swY: gg.sw.y, swVX: gg.sw.vx, swVY: gg.sw.vy,
       hp: gg.hp, kills: gg.kills, score: Math.floor(gg.score), nEn: gg.enemies.length, enHpSum: +sum.toFixed(6),
       bossHp: boss ? +boss.hp.toFixed(6) : null, nOrb: gg.orbs.length, nSide: gg.sideSwords.length,
@@ -196,7 +217,8 @@ const PATTERNS = `{
   jitter60: (() => { let s = 991; return () => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return 15.0 + 2.0 * (s / 4294967296); }; })(),
 }`;
 
-const run = await page.evaluate(({ pattern, audit, modalPumps, patternsSrc, mouseEvery }) => {
+const run = await page.evaluate(({ pattern, audit, modalPumps, patternsSrc, mouseEvery, resizeAt, resizeTo }) => {
+  let resizeLog = null;
   const nextDt = eval(patternsSrc)[pattern];
   if (!nextDt) throw new Error('unknown pattern ' + pattern);
   const g = SB.getGame();
@@ -217,6 +239,18 @@ const run = await page.evaluate(({ pattern, audit, modalPumps, patternsSrc, mous
     const hsB = g.hitStop;
     const stateB = g.state;
     const fpB = audit ? fp() : null;
+    if (resizeAt > 0 && i === resizeAt) {
+      // Emulates App.applyResize() synchronously at a fixed frame boundary: CSS size -> canvas clientWidth,
+      // game.resize(cssW/scale, cssH/scale), input.resize(cssW, cssH, scale). Same formulas as src/App.tsx L1065-1072.
+      const cv = document.querySelector('canvas');
+      const vb = g.viewW;
+      const cssW = resizeTo[0], cssH = resizeTo[1];
+      const scale = Math.min(1.4, Math.max(0.62, Math.hypot(cssW, cssH) / 1150));
+      cv.style.width = cssW + 'px'; cv.style.height = cssH + 'px';
+      g.resize(cssW / scale, cssH / scale);
+      window.__sbInput.resize(cssW, cssH, scale);
+      resizeLog = { frame: i, viewWBefore: vb, viewWAfter: g.viewW, clientW: cv.clientWidth, scale };
+    }
     window.__fakePump(dt);
     const updRan = c.updates.length - upd0;
     if (audit && updRan === 0) {
@@ -248,7 +282,7 @@ const run = await page.evaluate(({ pattern, audit, modalPumps, patternsSrc, mous
     i++;
   }
   return {
-    frames, chestEvents, mismatches,
+    frames, chestEvents, mismatches, resizeLog,
     betweenStepMismatches: window.__f3Mismatch || [],
     trace: window.__f3Trace,
     cps: st ? st.cps : [],
@@ -257,7 +291,7 @@ const run = await page.evaluate(({ pattern, audit, modalPumps, patternsSrc, mous
     failures: window.__automationFailures || [],
     finalState: { kills: g.kills, score: Math.floor(g.score), hp: g.hp, px: g.px, py: g.py, state: g.state, chestPick: !!g.chestPick },
   };
-}, { pattern: PATTERN, audit: AUDIT, modalPumps: MODAL_PUMPS, patternsSrc: '(' + PATTERNS + ')', mouseEvery: Number(process.env.SB_MOUSE_EVERY || 0) });
+}, { pattern: PATTERN, audit: AUDIT, modalPumps: MODAL_PUMPS, patternsSrc: '(' + PATTERNS + ')', mouseEvery: Number(process.env.SB_MOUSE_EVERY || 0), resizeAt: RESIZE_AT, resizeTo: RESIZE_TO });
 
 const out = {
   mode: MODE, pattern: PATTERN, steps: STEPS, audit: AUDIT, seed: SEED, sandbox: true,

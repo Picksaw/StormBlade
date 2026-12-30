@@ -1,0 +1,25 @@
+--- a/gfx-audit/physical-capture.mjs
++++ b/gfx-audit/physical-capture.mjs
+@@ -292,8 +292,10 @@
+     for (const e of g.enemies) { const dx = e.x - g.px, dy = e.y - g.py, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = e; } }
+     if (!best) return;
+     const cv = document.querySelector('canvas'); if (!cv) return;
+-    inp.mouseX = ((best.x - g.camX) / g.viewW) * cv.clientWidth;
+-    inp.mouseY = ((best.y - g.camY) / g.viewH) * cv.clientHeight;
++    // F4: input.ts maps real mouse to mouseX = cssX / scale; the engine reads world aim as mouseX + camX.
++    // The previous formula multiplied the offset by clientWidth / viewW (= scale), which made aim layout-dependent.
++    inp.mouseX = best.x - g.camX;
++    inp.mouseY = best.y - g.camY;
+     inp.usingMouse = true; inp.hasAim = true;
+   };
+   // Mission F2: deterministic chest automation. Opening a chest sets
+@@ -365,6 +367,9 @@
+       credits: g.credits ?? null, chestsRemaining: g.chests ? g.chests.length : null,
+       buffsFull: { ...g.buffs },
+       chestEventsSoFar: window.__chestEvents ? window.__chestEvents.length : 0,
++      // F4: layout inputs to the simulation (viewW drives camera follow, spawn radii, and reset position)
++      viewW: g.viewW, viewH: g.viewH,
++      canvasCssW: (document.querySelector('canvas') || {}).clientWidth ?? null, canvasCssH: (document.querySelector('canvas') || {}).clientHeight ?? null,
+     };
+   };
+   // Mission F3 input isolation: during the scenario the simulation must receive
