@@ -42,7 +42,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SEED = Number(process.env.SB_SEED || 424242) >>> 0;
 const SECONDS = Number(process.env.SB_SECONDS || 8);
 const PROBE_DRAWS = Number(process.env.SB_PROBE_DRAWS || 200);
+const STEPS = Number(process.env.SB_STEPS || 420); // sim steps per run (physical default 420 = 7s; rehearsal may lower)
 const HEADLESS = process.env.SB_HEADLESS === '1';
+// Sandbox rehearsal: bypasses the GPU gate so the scenario/criteria/report
+// machinery can be exercised under SwiftShader. NEVER certifies: reports are
+// labeled rehearsal and the exit code is forced to 2 (NOT PERFORMED).
+const REHEARSAL = process.env.SB_REHEARSAL === '1';
 
 const EXIT = { PASS: 0, FAIL: 1, NOT_PERFORMED: 2, ERROR: 3 };
 let exitCode = EXIT.ERROR;
@@ -160,8 +165,11 @@ const SEED_SHIM = `
       t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
+    // Re-seed at scenario setup: real-time boot/menu phases consume the stream
+    // variably (wall-clock driven), which would desync A/B before step 0.
+    window.__reseed = (n) => { a = n >>> 0; };
     window.__longtasks = [];
-    try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__longtasks.push(Math.round(e.duration)); }).observe({ entryTypes: ['longtask'] }); } catch {}
+    try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__longtasks.push({ s: Math.round(e.startTime), d: Math.round(e.duration) }); }).observe({ entryTypes: ['longtask'] }); } catch {}
   })();
 `;
 
@@ -191,7 +199,7 @@ const INSTRUMENT = `
   window.__instrument = () => {
     const g = SB.getGame(); if (!g) return 'no game';
     const R = window.__findRenderer(); if (!R) return 'no renderer';
-    window.__cap = { draws: [], updates: [], rec: false };
+    window.__cap = { draws: [], updates: [], rec: false, hitStopSteps: 0, stateCounts: {}, maxSide: 0 };
     const od = R.draw.bind(R);
     R.draw = (game, input, ui) => {
       const c = window.__cap; const t0 = performance.now();
@@ -200,7 +208,20 @@ const INSTRUMENT = `
       return r;
     };
     const ou = g.update.bind(g);
-    g.update = (...a) => { const c = window.__cap; const t0 = c.rec ? performance.now() : 0; const r = ou(...a); if (c.rec) c.updates.push(performance.now() - t0); return r; };
+    g.update = (...a) => {
+      const c = window.__cap;
+      const idx = c.updates.length;
+      if (c.rec && window.__stressHook) { try { window.__stressHook(g, idx); } catch (e) {} }
+      const t0 = c.rec ? performance.now() : 0;
+      const r = ou(...a);
+      if (c.rec) {
+        c.updates.push(performance.now() - t0);
+        if (g.hitStop > 0) c.hitStopSteps++;
+        c.stateCounts[g.state] = (c.stateCounts[g.state] || 0) + 1;
+        if (g.sideSwords.length > c.maxSide) c.maxSide = g.sideSwords.length;
+      }
+      return r;
+    };
     return 'ok';
   };
   window.__measureRefresh = () => new Promise((res) => {
@@ -224,11 +245,18 @@ const INSTRUMENT = `
     try { if (g.buffs) g.buffs.twin = 8; } catch (e) {}
     try { SB.spawnPack(25); } catch (e) {}
     try { g.spawnEnemy('boss_gargoyle', g.px + 300, g.py + 80); } catch (e) {}
-    return { mode: mode, enemies: g.enemies.length };
+    let aimErr = null, blinkErr = null;
+    try { window.__aimNearest(); } catch (e) { aimErr = String(e); }
+    try { g.blink(); } catch (e) { blinkErr = String(e); } // swords out during the probe burst (sim frozen while probing)
+    return { mode: mode, enemies: g.enemies.length, sideSwordsAfterBlink: g.sideSwords.length, swState: g.sw ? g.sw.state : null, aimErr, blinkErr };
   };
   window.__forceDrawProbe = (n) => {
     const g = SB.getGame(); const R = window.__findRenderer(); const inp = window.__sbInput;
     if (!g || !R) return { error: 'no game/renderer' };
+    // Throw immediately before the burst (same task): side swords live ~0.4s
+    // of sim time, so any sleep between throw and probe lets them expire.
+    try { window.__aimNearest(); } catch (e) {}
+    try { g.blink(); } catch (e) {}
     const durs = []; let errs = 0;
     for (let i = 0; i < n; i++) {
       const t0 = performance.now();
@@ -237,6 +265,78 @@ const INSTRUMENT = `
     }
     return { durations: durs, errors: errs, enemies: g.enemies.length, particles: g.particles.length, sideSwords: g.sideSwords.length };
   };
+  window.__aimNearest = () => {
+    const g = SB.getGame(); const inp = window.__sbInput;
+    if (!g || !inp || !g.enemies.length) return;
+    let best = null, bd = Infinity;
+    for (const e of g.enemies) { const dx = e.x - g.px, dy = e.y - g.py, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = e; } }
+    if (!best) return;
+    const cv = document.querySelector('canvas'); if (!cv) return;
+    inp.mouseX = ((best.x - g.camX) / g.viewW) * cv.clientWidth;
+    inp.mouseY = ((best.y - g.camY) / g.viewH) * cv.clientHeight;
+    inp.usingMouse = true; inp.hasAim = true;
+  };
+  window.__stressSnap = (idx) => {
+    const g = SB.getGame();
+    const r3 = (v) => Math.round(v * 1000) / 1000;
+    let bossHp = null, hpSum = 0;
+    for (const e of g.enemies) { hpSum += e.hp; if (e.kind && e.kind.startsWith('boss')) bossHp = e.hp; }
+    let portalNeed = null;
+    try { portalNeed = g.portalKillsNeed(); } catch (e) {}
+    return {
+      step: idx, time: +g.time.toFixed(3), kills: g.kills, score: Math.floor(g.score), wave: g.wave, hp: g.hp,
+      portalKills: g.portalKills ?? null, portalNeed,
+      px: r3(g.px), py: r3(g.py), bossHp, enemyHpSum: hpSum, enemies: g.enemies.length,
+      buffs: { twin: g.buffs?.twin || 0, crit: g.buffs?.crit || 0, atkSpd: g.buffs?.atkSpd || 0, might: g.buffs?.might || 0, returnThrow: g.buffs?.returnThrow || 0 },
+      triActive: g.triT > 0, sideSwords: g.sideSwords.length, sw: g.sw ? g.sw.state : null,
+      shards: g.shards.length, particles: g.particles.length,
+      heapMB: performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(2) : null,
+    };
+  };
+  window.__runStressSetup = (endStep) => {
+    window.__stress = { throws: 0, teleports: 0, blinkCalls: 0, slashCalls: 0, prevSw: null, prevX: 0, prevY: 0, cps: [] };
+    window.__stressEnd = endStep;
+    window.__stressDone = false;
+    window.__stressHook = (g, idx) => {
+      const st = window.__stress; const c = window.__cap;
+      // player protection only — spawns/waves/director untouched (Mission E pin over-suppressed)
+      if (g.iframes < 5) g.iframes = 5;
+      if (g.hp < g.maxHp) g.hp = g.maxHp;
+      const swNow = g.sw && g.sw.state;
+      if (st.prevSw === 'held' && swNow !== 'held') st.throws++;
+      st.prevSw = swNow;
+      const dx = g.px - st.prevX, dy = g.py - st.prevY;
+      if (idx > 0 && dx * dx + dy * dy > 120 * 120) st.teleports++;
+      st.prevX = g.px; st.prevY = g.py;
+      const inp = window.__sbInput;
+      if (inp) {
+        const want = ['d', 'w', 'a', 's'][Math.floor(idx / 60) % 4];
+        for (const k of ['d', 'w', 'a', 's']) { if (k === want) inp.keys.add(k); else inp.keys.delete(k); }
+        // Step-exact movement: sample() (per-rAF) derives moveX/moveY from keys
+        // at frame start, so key-only changes would apply ±1 step late depending
+        // on how steps group into frames on a real clock (cp1 drift, rehearsal).
+        // Setting the vector directly makes every step read hook-current values.
+        inp.moveX = want === 'd' ? 1 : want === 'a' ? -1 : 0;
+        inp.moveY = want === 's' ? 1 : want === 'w' ? -1 : 0;
+      }
+      if (idx % 9 === 0) { window.__aimNearest(); try { g.blink(); st.blinkCalls++; } catch (e) {} }
+      if (idx % 12 === 6 && g.sw && g.sw.state === 'held') { window.__aimNearest(); try { g.slash(); st.slashCalls++; } catch (e) {} }
+      if (idx % 60 === 30 && g.enemies.length < 10) { try { SB.spawnPack(8); } catch (e) {} }
+      if (idx > 0 && idx % 60 === 0 && idx < window.__stressEnd) st.cps.push(window.__stressSnap(idx));
+      if (idx >= window.__stressEnd) {
+        if (!st.cps.length || st.cps[st.cps.length - 1].step !== idx) st.cps.push(window.__stressSnap(idx));
+        c.rec = false;
+        window.__stressDone = true;
+      }
+    };
+  };
+  window.__rafRec = { on: false, deltas: [], last: 0 };
+  window.__rafRecStart = () => {
+    const r = window.__rafRec; r.on = true; r.deltas = []; r.last = performance.now();
+    const tick = (ts) => { if (!r.on) return; r.deltas.push(ts - r.last); r.last = ts; requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  };
+  window.__rafRecStop = () => { const r = window.__rafRec; r.on = false; return r.deltas; };
 `;
 
 async function probeHardware(page) {
@@ -292,6 +392,10 @@ async function runOnce(label, query) {
   const cdp = await ctx.newCDPSession(page);
   try {
     await page.goto(`http://127.0.0.1:8080/StormBlade/${query}`, { waitUntil: 'domcontentloaded' });
+    // INSTRUMENT must be injected BEFORE __measureRefresh exists to call —
+    // Mission E measured first (undefined -> null in JSON while the gate
+    // probe, which injected first, correctly saw ~145Hz).
+    await page.evaluate(INSTRUMENT);
     out.refreshHz = await page.evaluate(() => window.__measureRefresh()).catch(() => null);
     out.hardware = await probeHardware(page);
 
@@ -302,17 +406,12 @@ async function runOnce(label, query) {
     await page.locator('button[aria-label="pause"]').waitFor({ state: 'visible', timeout: 15000 });
     await sleep(300);
     await page.evaluate(fs.readFileSync('gfx-audit/sb-harness.js', 'utf8'));
-    await page.evaluate(INSTRUMENT);
     const inst = await page.evaluate(() => window.__instrument());
     if (inst !== 'ok') throw new Error(`instrumentation: ${inst}`);
-    await page.evaluate(() => {
-      const g = SB.getGame();
-      window.__pin = setInterval(() => { g.spawnCd = 9999; g.survSpawnT = 9999; g.queue.length = 0; g.iframes = 9999; if (g.hp < g.maxHp) g.hp = g.maxHp; }, 250);
-      SB.spawnPack(15);
-      try { g.spawnEnemy('boss_warden', g.px + 280, g.py); } catch {}
-      window.__cap.rec = true;
-    });
-    await page.mouse.move(640, 360);
+    // Deterministic Outlands setup moved into the atomic stress-start evaluate
+    // below (after Tracing.start): reseed → reset → buffs → spawns → hook+rec
+    // in ONE page task, so no uncounted sim steps or RNG consumption can creep
+    // in between setup and step 0 (Mission E/F rehearsal divergence cause).
 
     await cdp.send('Performance.enable');
     const m0 = await cdp.send('Performance.getMetrics');
@@ -326,23 +425,49 @@ async function runOnce(label, query) {
       options: 'sampling-frequency=10000',
       transferMode: 'ReportEvents',
     });
+    // Deterministic step-indexed stress driver (Mission F): actions fire
+    // inside the update wrapper at fixed step counts, so both modes execute
+    // the identical step/action sequence regardless of wall-clock pacing.
     const t0 = Date.now();
-    const endAt = t0 + SECONDS * 1000;
-    let tick = 0;
-    while (Date.now() < endAt) {
-      await page.keyboard.press(tick % 2 ? 'j' : 'k');
-      if (tick % 4 === 0) await page.mouse.move(200 + ((tick * 137) % 900), 120 + ((tick * 89) % 500));
-      tick++;
-      await sleep(400);
+    out.scenarioSetup = await page.evaluate(([seed, steps]) => {
+      const g = SB.getGame();
+      if (window.__reseed) window.__reseed(seed);
+      let modeNow = null, setupErr = null;
+      try { g.mode = 'outlands'; g.reset(); modeNow = g.mode; } catch (e) { setupErr = String(e); }
+      try { g.triT = 99999; } catch (e) {}
+      try {
+        g.buffs.twin = 8; g.buffs.crit = 4; g.buffs.atkSpd = 5;
+        g.buffs.might = 4; g.buffs.returnThrow = 8; g.buffs.throwSpeed = 8;
+      } catch (e) {}
+      try { SB.spawnPack(12); } catch (e) {}
+      try { g.spawnEnemy('boss_gargoyle', g.px + 320, g.py); } catch (e) {}
+      const info = {
+        modeNow, setupErr, enemies: g.enemies.length,
+        buffs: { twin: g.buffs?.twin || 0, crit: g.buffs?.crit || 0, atkSpd: g.buffs?.atkSpd || 0, might: g.buffs?.might || 0, returnThrow: g.buffs?.returnThrow || 0 },
+        triActive: g.triT > 0, wave: g.wave, time: g.time,
+      };
+      window.__runStressSetup(steps);
+      window.__rafRecStart();
+      window.__cap.rec = true;
+      return info;
+    }, [SEED, STEPS]);
+    let stressDone = false;
+    while (!stressDone && Date.now() - t0 < 240000) {
+      await sleep(300);
+      stressDone = await page.evaluate(() => !!window.__stressDone).catch(() => false);
     }
+    if (!stressDone) out.unavailable.stress = 'stress driver did not reach target steps within 240s wall (very slow environment); partial data collected';
     const scenarioMs = Date.now() - t0;
+    // Capture the true end-of-scenario state BEFORE the extreme-probe reset
+    // (collect-time finalState would otherwise read the post-reset game).
+    await page.evaluate(() => { try { window.__finalSnap = window.__stressSnap(window.__stressEnd); } catch (e) { window.__finalSnap = null; } }).catch(() => {});
 
     // ---- extreme-scene forced-draw probe (per-draw cost; rec off so the
     // scenario interval stats stay clean). Still under tracing so raster
     // evidence for these draws is captured too.
     await page.evaluate(() => { window.__cap.rec = false; });
     out.extremeSetup = await page.evaluate(() => window.__setupExtreme()).catch((e) => ({ error: String(e) }));
-    await sleep(800);
+    await sleep(50); // brief settle only — the throw happens inside the probe (see __forceDrawProbe)
     const probe = await page.evaluate((n) => window.__forceDrawProbe(n), PROBE_DRAWS).catch((e) => ({ error: String(e) }));
     if (probe && probe.durations) {
       const d = probe.durations;
@@ -365,10 +490,16 @@ async function runOnce(label, query) {
     const cap = await page.evaluate(() => {
       const c = window.__cap;
       const g = SB.getGame();
+      const st = window.__stress || {};
       return {
         draws: c.draws, updates: c.updates,
-        finalState: g ? { score: Math.floor(g.score), kills: g.kills, wave: g.wave, hp: g.hp, time: +g.time.toFixed(2), enemies: g.enemies.length } : null,
+        finalState: window.__finalSnap || (g ? { score: Math.floor(g.score), kills: g.kills, wave: g.wave, hp: g.hp, time: +g.time.toFixed(2), enemies: g.enemies.length } : null),
         longtasks: window.__longtasks || [],
+        hitStopSteps: c.hitStopSteps || 0,
+        stateCounts: c.stateCounts || {},
+        maxSide: c.maxSide || 0,
+        stress: { throws: st.throws || 0, teleports: st.teleports || 0, blinkCalls: st.blinkCalls || 0, slashCalls: st.slashCalls || 0, checkpoints: st.cps || [] },
+        rafDeltas: window.__rafRecStop ? window.__rafRecStop() : [],
       };
     });
     const iv = [];
@@ -391,12 +522,34 @@ async function runOnce(label, query) {
       intervalMissPct: misses !== null && iv.length ? +(100 * misses / iv.length).toFixed(2) : null,
     };
     if (misses === null) out.unavailable.intervalMisses = 'display refresh not measured, so no vsync budget exists to compare against';
+    const ltDurs = cap.longtasks.map((e) => (typeof e === 'object' ? e.d : e));
+    const ltEntries = cap.longtasks.filter((e) => typeof e === 'object');
     out.longtasks = {
       count: cap.longtasks.length,
-      maxMs: cap.longtasks.length ? Math.max(...cap.longtasks) : null,
-      sumMs: cap.longtasks.reduce((a, b) => a + b, 0),
+      maxMs: ltDurs.length ? Math.max(...ltDurs) : null,
+      sumMs: ltDurs.reduce((a, b) => a + b, 0),
+      entries: ltEntries,
     };
     out.finalState = cap.finalState;
+    out.stress = { ...cap.stress, maxSide: cap.maxSide, hitStopSteps: cap.hitStopSteps, stateCounts: cap.stateCounts };
+    out.timings.hitStopFraction = cap.updates.length ? +(cap.hitStopSteps / cap.updates.length).toFixed(4) : null;
+    const rd = (cap.rafDeltas || []).filter((v) => v > 0 && v < 1000);
+    out.rafCadence = rd.length >= 10 ? {
+      samples: rd.length,
+      hzMedian: Math.round(1000 / rd.slice().sort((a, b) => a - b)[Math.floor(rd.length / 2)]),
+      p95Ms: pct(rd, 0.95),
+    } : null;
+    if (!out.rafCadence) out.unavailable.rafCadence = 'concurrent rAF recorder collected <10 samples';
+    // p99 correlation: do >30ms draw intervals overlap main-thread longtasks?
+    let bigIv = 0, bigIvOverlap = 0;
+    for (let i2 = 1; i2 < cap.draws.length; i2++) {
+      const t1 = cap.draws[i2 - 1].t, t2 = cap.draws[i2].t;
+      if (t2 - t1 > 30) {
+        bigIv++;
+        if (ltEntries.some((e) => e.s < t2 && e.s + e.d > t1)) bigIvOverlap++;
+      }
+    }
+    out.p99Correlation = { intervalsOver30ms: bigIv, overlappingLongtask: bigIvOverlap, note: 'longtask overlap is correlational, not causal proof; draw timestamps and longtask startTimes share the performance clock' };
 
     const b0 = pick(m0.metrics, NAMES), b1 = pick(m1.metrics, NAMES);
     out.perfDelta = {
@@ -450,7 +603,7 @@ let gateHardware = null, gateRefreshHz = null, gateVirtual = true;
     await ctx.close().catch(() => {});
   }
 }
-const gatePassed = physicalCandidate && !gateVirtual && gateHardware && !operationalErrors.length;
+const gatePassed = (physicalCandidate && !gateVirtual && gateHardware && !operationalErrors.length) || REHEARSAL;
 console.log(`[validate:physical] renderer="${gateHardware?.webglRenderer || 'unavailable'}" refresh=${gateRefreshHz ?? 'unavailable'}Hz gate=${gatePassed ? 'PASS' : 'FAIL'}`);
 
 let base = null, interp = null, criteria = [];
@@ -469,10 +622,29 @@ function evaluateCriteria(baseR, interpR, hz) {
   push('C2', 'Display refresh measured and ≥144 Hz native',
     hz === null ? 'UNAVAILABLE' : hz >= 144 ? 'PASS' : 'FAIL',
     hz === null ? 'rAF refresh measurement unavailable in this browser context' : `measured ~${hz} Hz`);
-  const sane = (r) => r && !r.errors.length && r.timings && r.timings.stepsPerSec >= 50 && r.timings.stepsPerSec <= 70 && (r.finalState?.kills ?? 0) > 0;
-  push('C3', 'Gameplay sanity both modes (no errors; sim steps/s ≈60; kills occur)',
-    sane(baseR) && sane(interpR) ? 'PASS' : (baseR?.errors?.length || interpR?.errors?.length ? 'FAIL' : 'UNAVAILABLE'),
-    `steps/s base=${fmt(bT?.stepsPerSec)} interp=${fmt(iT?.stepsPerSec)}; kills base=${baseR?.finalState?.kills ?? 'unavailable'} interp=${interpR?.finalState?.kills ?? 'unavailable'} (distribution-level; bit-exactness proven under synthetic clock, Mission C/D)`);
+  const sane = (r) => r && !r.errors.length && r.timings && r.timings.stepsPerSec >= 45 && r.timings.stepsPerSec <= 75 &&
+    (r.finalState?.kills ?? 0) > 0 && (r.finalState?.score ?? 0) > 0 &&
+    (r.stress?.throws ?? 0) >= 10 && (r.stress?.maxSide ?? 0) > 0 &&
+    (r.stress?.checkpoints?.length ?? 0) >= 4;
+  push('C3', 'Real gameplay demonstrated both modes (kills>0, score>0, ≥10 sword throws, side swords seen, checkpoints taken)',
+    sane(baseR) && sane(interpR) ? 'PASS' : 'FAIL',
+    `base: kills=${baseR?.finalState?.kills ?? 'unavailable'} score=${baseR?.finalState?.score ?? 'unavailable'} throws=${baseR?.stress?.throws ?? 'unavailable'} maxSide=${baseR?.stress?.maxSide ?? 'unavailable'} | interp: kills=${interpR?.finalState?.kills ?? 'unavailable'} score=${interpR?.finalState?.score ?? 'unavailable'} throws=${interpR?.stress?.throws ?? 'unavailable'} maxSide=${interpR?.stress?.maxSide ?? 'unavailable'}`);
+  // C7: synchronized checkpoint equivalence (step-indexed actions ⇒ identical
+  // step sequences; any divergence is a genuine interp/RNG effect to investigate)
+  const cpB = baseR?.stress?.checkpoints || [], cpI = interpR?.stress?.checkpoints || [];
+  let c7Status = 'UNAVAILABLE', c7Detail = 'checkpoints missing (stress driver incomplete)';
+  if (cpB.length >= 4 && cpI.length >= 4) {
+    const n = Math.min(cpB.length, cpI.length);
+    let div = null;
+    const exactKeys = ['kills', 'score', 'wave', 'hp', 'portalKills', 'bossHp', 'enemyHpSum', 'sideSwords', 'sw', 'enemies'];
+    for (let i = 0; i < n && !div; i++) {
+      for (const k of exactKeys) if (cpB[i][k] !== cpI[i][k]) { div = `cp${i} field ${k}: base=${cpB[i][k]} interp=${cpI[i][k]}`; break; }
+      if (!div && (Math.abs(cpB[i].px - cpI[i].px) > 0.01 || Math.abs(cpB[i].py - cpI[i].py) > 0.01)) div = `cp${i} player pos drift (${cpB[i].px},${cpB[i].py}) vs (${cpI[i].px},${cpI[i].py})`;
+    }
+    c7Status = div ? 'FAIL' : 'PASS';
+    c7Detail = div || `all ${n} synchronized checkpoints identical (kills/score/wave/hp/portal/bossHp/enemyHp/sideSwords/sword/positions)`;
+  }
+  push('C7', 'Checkpoint determinism: baseline ≡ interpolation at equal sim steps', c7Status, c7Detail);
   const budgetNative = hz ? 1000 / hz : null;
   const headroom = (T) => (T ? (T.drawDurationMs.p95 ?? 1e9) + (T.updateDurationMs.p95 ?? 1e9) : null);
   const hb = headroom(bT), hi = headroom(iT);
@@ -493,15 +665,16 @@ function evaluateCriteria(baseR, interpR, hz) {
 }
 
 // -------------------------------------------------------------------- report
-function buildReport({ gatePassed: gp, hz, b, i, crit, code }) {
+function buildReport({ gatePassed: gp, hz, b, i, crit, code, rehearsal }) {
   const L = [];
   const hw = gateHardware || {};
-  const verdict = !gp ? 'NOT PERFORMED — no physical GPU/display in this environment' :
+  const verdict = rehearsal ? 'SANDBOX REHEARSAL — machinery exercised under SwiftShader; NOT physical evidence and NEVER a certification (exit forced to 2)' :
+    !gp ? 'NOT PERFORMED — no physical GPU/display in this environment' :
     crit.every((c) => c.status === 'PASS') ? 'PASS — all acceptance criteria met on physical hardware' :
     'FAIL — physical capture complete, ≥1 criterion not met (see checklist)';
-  L.push(`# Physical Validation Report — ${!gp ? '⛔ NOT PERFORMED (sandbox)' : crit.every((c) => c.status === 'PASS') ? '✅ PASS' : '❌ FAIL'}`);
+  L.push(`# Physical Validation Report — ${rehearsal ? '🟡 SANDBOX REHEARSAL (not physical evidence)' : !gp ? '⛔ NOT PERFORMED (sandbox)' : crit.every((c) => c.status === 'PASS') ? '✅ PASS' : '❌ FAIL'}`);
   L.push('');
-  L.push(`Generated ${new Date().toISOString()} by \`npm run validate:physical\` (\`gfx-audit/physical-capture.mjs\`, seed ${SEED}, scenario ${SECONDS}s).`);
+  L.push(`Generated ${new Date().toISOString()} by \`npm run validate:physical\` (\`gfx-audit/physical-capture.mjs\`, seed ${SEED}, deterministic ${STEPS}-step Outlands stress scenario).`);
   L.push(`Build: ${buildPerformed ? 'performed by workflow' : 'skipped (SB_SKIP_BUILD=1 or prebuilt dist)'}. Browser: ${launchMode}.`);
   L.push(`Draw figures are **draw() invocations** (JS-side), not presented frames. Missing metrics are listed as **unavailable** — never zero, never PASS.`);
   L.push('');
@@ -524,7 +697,7 @@ function buildReport({ gatePassed: gp, hz, b, i, crit, code }) {
     Math.abs(hw.canvasBacking.width / hw.canvasCss.width - hw.devicePixelRatio) < 0.05 : null;
   L.push(`| Backing ≈ CSS × DPR | ${backingOk === null ? 'unavailable' : backingOk ? 'yes' : 'NO — investigate'} |`);
   L.push(`| Measured display refresh | ${gp ? (hz ? `~${hz} Hz (median rAF delta over 150 frames)` : 'unavailable') : 'unavailable (virtual rAF cadence in sandbox fallback is not a display)'} |`);
-  L.push(`| GPU gate | ${gp ? 'PASS — physical renderer detected' : 'FAIL — software/virtual renderer or no physical browser; certification refused'} |`);
+  L.push(`| GPU gate | ${rehearsal ? 'BYPASSED (SB_REHEARSAL=1) — sandbox rehearsal only; never certifies' : gp ? 'PASS — physical renderer detected' : 'FAIL — software/virtual renderer or no physical browser; certification refused'} |`);
   L.push('');
   if (!gp) {
     L.push('## ⛔ Physical validation NOT PERFORMED');
@@ -558,6 +731,50 @@ function buildReport({ gatePassed: gp, hz, b, i, crit, code }) {
     row2('CDP GPU-category events', b?.trace?.gpuCategoryEvents ?? 'unavailable', i?.trace?.gpuCategoryEvents ?? 'unavailable');
     row2('Compositor frame submits', b?.trace?.compositorSubmits ?? 'unavailable', i?.trace?.compositorSubmits ?? 'unavailable');
     row2('Final state score/kills/wave', b?.finalState ? `${b.finalState.score}/${b.finalState.kills}/${b.finalState.wave}` : 'unavailable', i?.finalState ? `${i.finalState.score}/${i.finalState.kills}/${i.finalState.wave}` : 'unavailable');
+    L.push('');
+    // ---------------- scenario verification (Mission F) ----------------
+    L.push('## Scenario verification — real Outlands gameplay (step-indexed driver)');
+    L.push('');
+    L.push('| Metric | Baseline | Interpolation |');
+    L.push('| --- | ---: | ---: |');
+    const cp0 = (r) => r?.stress?.checkpoints?.[0];
+    const cpN = (r) => r?.stress?.checkpoints?.[r.stress.checkpoints.length - 1];
+    row2('Sword throws (held→released transitions)', b?.stress?.throws ?? 'unavailable', i?.stress?.throws ?? 'unavailable');
+    row2('Blink teleports detected', b?.stress?.teleports ?? 'unavailable', i?.stress?.teleports ?? 'unavailable');
+    row2('Max concurrent side swords', b?.stress?.maxSide ?? 'unavailable', i?.stress?.maxSide ?? 'unavailable');
+    row2('Score first→last checkpoint', `${cp0(b)?.score ?? 'unavailable'} → ${cpN(b)?.score ?? 'unavailable'}`, `${cp0(i)?.score ?? 'unavailable'} → ${cpN(i)?.score ?? 'unavailable'}`);
+    row2('Kills first→last checkpoint', `${cp0(b)?.kills ?? 'unavailable'} → ${cpN(b)?.kills ?? 'unavailable'}`, `${cp0(i)?.kills ?? 'unavailable'} → ${cpN(i)?.kills ?? 'unavailable'}`);
+    row2('Enemy HP sum first→last', `${cp0(b)?.enemyHpSum ?? 'unavailable'} → ${cpN(b)?.enemyHpSum ?? 'unavailable'}`, `${cp0(i)?.enemyHpSum ?? 'unavailable'} → ${cpN(i)?.enemyHpSum ?? 'unavailable'}`);
+    row2('Boss HP first→last', `${cp0(b)?.bossHp ?? 'unavailable'} → ${cpN(b)?.bossHp ?? 'unavailable'}`, `${cp0(i)?.bossHp ?? 'unavailable'} → ${cpN(i)?.bossHp ?? 'unavailable'}`);
+    row2('Portal kills (Outlands progression) first→last', `${cp0(b)?.portalKills ?? 'unavailable'} → ${cpN(b)?.portalKills ?? 'unavailable'} (need ${cpN(b)?.portalNeed ?? 'unavailable'})`, `${cp0(i)?.portalKills ?? 'unavailable'} → ${cpN(i)?.portalKills ?? 'unavailable'} (need ${cpN(i)?.portalNeed ?? 'unavailable'})`);
+    row2('Wave first→last (Outlands wave is minute-based; 7s run expected to stay 1)', `${cp0(b)?.wave ?? 'unavailable'} → ${cpN(b)?.wave ?? 'unavailable'}`, `${cp0(i)?.wave ?? 'unavailable'} → ${cpN(i)?.wave ?? 'unavailable'}`);
+    row2('Buffs (twin/crit/atkSpd/might/returnThrow)', cpN(b) ? `${cpN(b).buffs.twin}/${cpN(b).buffs.crit}/${cpN(b).buffs.atkSpd}/${cpN(b).buffs.might}/${cpN(b).buffs.returnThrow}` : 'unavailable', cpN(i) ? `${cpN(i).buffs.twin}/${cpN(i).buffs.crit}/${cpN(i).buffs.atkSpd}/${cpN(i).buffs.might}/${cpN(i).buffs.returnThrow}` : 'unavailable');
+    L.push('');
+    // ---------------- draw-rate diagnosis (Mission F Phase 4) ----------------
+    L.push('## Draw-rate diagnosis (why draws/s ≪ refresh?)');
+    L.push('');
+    const diag = (r, label) => {
+      const rafHz = r?.rafCadence?.hzMedian ?? null;
+      const dps = r?.timings?.drawInvocationsPerSec ?? null;
+      const sps = r?.timings?.stepsPerSec ?? null;
+      const hsF = r?.timings?.hitStopFraction ?? null;
+      let concl = 'unavailable';
+      if (rafHz && dps) {
+        const ratio = dps / rafHz;
+        concl = ratio >= 0.85 ? 'draws track the concurrent rAF cadence — browser/vsync-bound (occlusion, focus, or display pipeline), NOT the paint gate' :
+          hsF !== null && hsF > 0.15 ? 'draw shortfall tracks hit-stop fraction — interp gate suppresses draws during freeze frames (by design)' :
+          'draws below both rAF cadence and hit-stop explanation — inspect JSON stateCounts/trace';
+      }
+      return `- **${label}**: concurrent rAF ~${rafHz ?? 'unavailable'} Hz (${r?.rafCadence?.samples ?? 'unavailable'} samples), draws/s=${fmt(dps)}, steps/s=${fmt(sps)}, hit-stop fraction=${hsF ?? 'unavailable'}, state split=${r?.stress?.stateCounts ? JSON.stringify(r.stress.stateCounts) : 'unavailable'} → ${concl}`;
+    };
+    L.push(diag(b, 'Baseline'));
+    L.push(diag(i, 'Interpolation'));
+    L.push('');
+    L.push('## P99 outliers — longtask correlation');
+    L.push('');
+    L.push(`- Baseline: ${b?.p99Correlation?.intervalsOver30ms ?? 'unavailable'} draw intervals >30ms, ${b?.p99Correlation?.overlappingLongtask ?? 'unavailable'} overlapping a main-thread longtask.`);
+    L.push(`- Interpolation: ${i?.p99Correlation?.intervalsOver30ms ?? 'unavailable'} draw intervals >30ms, ${i?.p99Correlation?.overlappingLongtask ?? 'unavailable'} overlapping a main-thread longtask.`);
+    L.push('- Overlap is correlational (shared performance clock), not causal proof; non-overlapping outliers implicate GC, compositor/GPU, or OS scheduling — none assumed without the correlation above.');
     L.push('');
     L.push('## Acceptance criteria (native refresh)');
     L.push('');
@@ -615,6 +832,7 @@ if (gatePassed) {
   criteria = evaluateCriteria(base, interp, gateRefreshHz);
   const allPass = criteria.every((c) => c.status === 'PASS');
   exitCode = allPass ? EXIT.PASS : EXIT.FAIL;
+  if (REHEARSAL) exitCode = EXIT.NOT_PERFORMED; // rehearsal never certifies
 } else {
   exitCode = operationalErrors.length ? EXIT.ERROR : EXIT.NOT_PERFORMED;
 }
@@ -623,9 +841,9 @@ const baseOut = gatePassed ? base : { label: 'base', status: 'gate-failed-not-pe
 const interpOut = gatePassed ? interp : { label: 'interp', status: 'skipped-gate-failed', hardware: gateHardware, refreshHz: gateRefreshHz, launchMode, errors: [], unavailable: { timings: 'not measured — GPU gate refused' } };
 fs.writeFileSync('gfx-audit/physical-results-base.json', JSON.stringify(baseOut, null, 2));
 fs.writeFileSync('gfx-audit/physical-results-interp.json', JSON.stringify(interpOut, null, 2));
-fs.writeFileSync('PHYSICAL-CAPTURE-REPORT.md', buildReport({ gatePassed, hz: gateRefreshHz, b: base, i: interp, crit: criteria, code: exitCode }));
+fs.writeFileSync('PHYSICAL-CAPTURE-REPORT.md', buildReport({ gatePassed, hz: gateRefreshHz, b: base, i: interp, crit: criteria, code: exitCode, rehearsal: REHEARSAL }));
 
-console.log(`[validate:physical] verdict: ${gatePassed ? (exitCode === 0 ? 'PASS' : 'FAIL') : 'NOT PERFORMED'} (exit ${exitCode})`);
+console.log(`[validate:physical] verdict: ${REHEARSAL ? 'SANDBOX REHEARSAL (never certifies)' : gatePassed ? (exitCode === 0 ? 'PASS' : 'FAIL') : 'NOT PERFORMED'} (exit ${exitCode})`);
 console.log('[validate:physical] wrote PHYSICAL-CAPTURE-REPORT.md + gfx-audit/physical-results-{base,interp}.json');
 
 await browser.close().catch(() => {});
