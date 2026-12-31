@@ -137,6 +137,7 @@ if (inst !== 'ok') throw new Error(`instrumentation: ${inst}`);
 
 // Identical pre-scenario pumps (virtual 60 Hz), then the physical scenario setup.
 await page.evaluate(([n, pat]) => { const d = ({ fixed60: () => 1000 / 60, fixed144: () => 1000 / 144, jitter145: (() => { let s = 777; return () => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return 6.0 + 3.0 * (s / 4294967296); }; })() })[pat]; for (let i = 0; i < n; i++) window.__fakePump(d()); }, [PRE_PUMPS, PRE_PATTERN]);
+await page.evaluate(([v, b, fd]) => { window.__f10LatchAt = v; window.__f10Block = b; window.__f11Force = fd > 0 ? { dist: fd } : null; }, [Number(process.env.SB_F10_LATCH_AT ?? -1), process.env.SB_F10_BLOCK_PRIMARY === '1', Number(process.env.SB_F11_FORCE_DIST || 0)]);
 await page.evaluate(([a, m, alt]) => { window.__f3Audit = a; window.__f3Magnet = m; window.__f7AlterStep = alt; }, [AUDIT, process.env.SB_DIAG_MAGNET === '1', process.env.SB_F7_ALTER_STEP ? Number(process.env.SB_F7_ALTER_STEP) : undefined]);
 const setup = await page.evaluate(([seed, steps]) => {
   const g = SB.getGame();
@@ -179,6 +180,9 @@ const setup = await page.evaluate(([seed, steps]) => {
   const prevPost = window.__stressPostHook;
   window.__stressPostHook = (gg, idx) => {
     if (prevPost) prevPost(gg, idx);
+    // Mission F10 (opt-in, SB_F10_LATCH_AT): queue one App-level primary action (the App loop consumes it
+    // on its next frame, i.e. between update call idx and idx+1). Not set unless the env var is given.
+    const la = window.__f10LatchAt ?? -1; if (la >= 0 && idx === la && !window.__f10LatchDone && window.__sbInput) { window.__f11Src = 'harness'; window.__sbInput.primaryQueued = true; window.__f10LatchDone = true; if (window.__f10Block) window.__sbInput.consumePrimary = () => false; if (window.__f11Force) { const fd = window.__f11Force; gg.sw.state = 'flying'; gg.sw.x = gg.px + fd.dist; gg.sw.y = gg.py; gg.blinkCd = 9; gg.blinkFreeT = 0; gg.blinkLockout = 0; } window.__f11Src = 'harness'; window.__f10LatchSw = { state: gg.sw.state, x: gg.sw.x, y: gg.sw.y, px: gg.px, py: gg.py, blinkCd: gg.blinkCd, blinkFreeT: gg.blinkFreeT }; }
     if (window.__f3Audit) window.__f3Pend = window.__f3fp();
     if (idx < 0) return;
     let sum = 0; for (const e of gg.enemies) sum += e.hp;
@@ -263,7 +267,8 @@ const PATTERNS = `{
   jitter60: (() => { let s = 991; return () => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return 15.0 + 2.0 * (s / 4294967296); }; })(),
 }`;
 
-const run = await page.evaluate(({ pattern, audit, modalPumps, patternsSrc, mouseEvery, resizeAt, resizeTo, pauseAt, pauseFrames, chestAt, visAt, visFrames }) => {
+if (process.env.SB_F11 === '1') { const f11src = fs.readFileSync('gfx-audit/f11/f11-trace.js', 'utf8'); const f11r = await page.evaluate((src) => (0, eval)(src), f11src); if (f11r !== 'ok') throw new Error('f11 install: ' + f11r); }
+const run = await page.evaluate(({ pattern, audit, modalPumps, patternsSrc, mouseEvery, resizeAt, resizeTo, pauseAt, pauseFrames, chestAt, visAt, visFrames, latchAt }) => {
   let resizeLog = null;
   const nextDt = eval(patternsSrc)[pattern];
   if (!nextDt) throw new Error('unknown pattern ' + pattern);
@@ -362,10 +367,11 @@ const run = await page.evaluate(({ pattern, audit, modalPumps, patternsSrc, mous
     failures: window.__automationFailures || [],
     finalState: { kills: g.kills, score: Math.floor(g.score), hp: g.hp, px: g.px, py: g.py, state: g.state, chestPick: !!g.chestPick },
   };
-}, { pattern: PATTERN, audit: AUDIT, modalPumps: MODAL_PUMPS, patternsSrc: '(' + PATTERNS + ')', mouseEvery: Number(process.env.SB_MOUSE_EVERY || 0), resizeAt: RESIZE_AT, resizeTo: RESIZE_TO, pauseAt: Number(process.env.SB_PAUSE_AT || 0), pauseFrames: Number(process.env.SB_PAUSE_FRAMES || 0), chestAt: Number(process.env.SB_F8_CHEST_AT || 0), visAt: Number(process.env.SB_VIS_AT || 0), visFrames: Number(process.env.SB_VIS_FRAMES || 0) });
+}, { pattern: PATTERN, audit: AUDIT, modalPumps: MODAL_PUMPS, patternsSrc: '(' + PATTERNS + ')', mouseEvery: Number(process.env.SB_MOUSE_EVERY || 0), resizeAt: RESIZE_AT, resizeTo: RESIZE_TO, pauseAt: Number(process.env.SB_PAUSE_AT || 0), pauseFrames: Number(process.env.SB_PAUSE_FRAMES || 0), chestAt: Number(process.env.SB_F8_CHEST_AT || 0), visAt: Number(process.env.SB_VIS_AT || 0), visFrames: Number(process.env.SB_VIS_FRAMES || 0), latchAt: Number(process.env.SB_F10_LATCH_AT ?? -1) });
 
 const f8 = F8 ? await page.evaluate(() => ({ calls: window.__f8, outsideDraws: window.__f8Out || 0, totalDraws: window.__rngDraws() })) : null;
-const f9 = await page.evaluate(() => ({ enabled: window.__f9Enabled !== false, updates: window.__f9Updates || [], events: window.__f9Events || [], calls: window.__f9Calls || 0 })).catch(() => null);
+const f9 = await page.evaluate(() => ({ enabled: window.__f9Enabled !== false, updates: window.__f9Updates || [], events: window.__f9Events || [], calls: window.__f9Calls || 0, latch: window.__f10LatchSw || null })).catch(() => null);
+const f11 = process.env.SB_F11 === '1' ? await page.evaluate(() => window.__f11 || null).catch(() => null) : null;
 const f7 = await page.evaluate(() => ({
   commandTrace: window.__stress ? (window.__stress.cmd || []) : [],
   layoutSetup: window.__stress ? (window.__stress.layoutSetup || null) : null,
@@ -374,7 +380,7 @@ const f7 = await page.evaluate(() => ({
 const out = {
   stress: f7,
   mode: MODE, pattern: PATTERN, steps: STEPS, audit: AUDIT, seed: SEED, sandbox: true,
-  setup, pageErrors, ...run, f8, f9,
+  setup, pageErrors, ...run, f8, f9, f11,
   visInjection: await page.evaluate(() => ({ atLogical: window.__f9VisLogical ?? null, resumeLogical: window.__f9VisResumeLogical ?? null, })),
 };
 fs.writeFileSync(OUT, JSON.stringify(out));

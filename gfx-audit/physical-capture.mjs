@@ -664,6 +664,10 @@ async function runOnce(label, query) {
     await page.evaluate(fs.readFileSync('gfx-audit/sb-harness.js', 'utf8'));
     const inst = await page.evaluate(() => window.__instrument());
     if (inst !== 'ok') throw new Error(`instrumentation: ${inst}`);
+    // Mission F11 (opt-in, SB_F11=1, default OFF): page-side latch/sword/RNG attribution trace.
+    // Passive wrappers only (no RNG draws, no scheduling). Physical pages expose no __rngGet/logicalIdx,
+    // so rng state and logical step are recorded as null for this path.
+    if (process.env.SB_F11 === '1') { const f11src = fs.readFileSync('gfx-audit/f11/f11-trace.js', 'utf8'); const f11r = await page.evaluate((src) => (0, eval)(src), f11src); if (f11r !== 'ok') throw new Error('f11 install: ' + f11r); }
     // Deterministic Outlands setup moved into the atomic stress-start evaluate
     // below (after Tracing.start): reseed → reset → buffs → spawns → hook+rec
     // in ONE page task, so no uncounted sim steps or RNG consumption can creep
@@ -887,6 +891,7 @@ async function runOnce(label, query) {
       fs.writeFileSync(tf, JSON.stringify(traceEvents));
       out.traceFile = tf;
     }
+    if (process.env.SB_F11 === '1') out.f11 = await page.evaluate(() => window.__f11 || null).catch((e) => ({ error: String(e) }));
     out.virtualRenderer = isVirtualRenderer(out.hardware?.webglRenderer);
     out.physicalGpuCaptured = physicalCandidate && !out.virtualRenderer;
     out.unavailable.inputToPhoton = 'not measurable from inside the page; requires external tooling (PresentMon/FrameView/high-speed camera)';
